@@ -56,6 +56,37 @@ object Device {
 
     const val REQ_STORAGE = 4101
     const val REQ_NOTIFY = 4102
+    const val REQ_CAMERA = 4103
+    const val REQ_LOCATION = 4104
+
+    fun hasCameraHw(ctx: Context): Boolean = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+
+    fun hasCamera(ctx: Context): Boolean =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    fun requestCamera(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= 23) activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+    }
+
+    fun hasLocation(ctx: Context): Boolean =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun requestLocation(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= 23) activity.requestPermissions(
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION
+        )
+    }
+
+    /** Tên thiết bị người dùng đặt (nếu có), không thì hãng + model. */
+    fun deviceName(ctx: Context): String {
+        val n = try {
+            if (Build.VERSION.SDK_INT >= 25) Settings.Global.getString(ctx.contentResolver, Settings.Global.DEVICE_NAME) else null
+        } catch (_: Exception) { null }
+        return (n?.takeIf { it.isNotBlank() } ?: "$brand $model").trim()
+    }
+
+    fun androidShort(): String = "Android ${Build.VERSION.RELEASE}"
 
     /** Mở màn hình cấp quyền truy cập file phù hợp phiên bản Android. */
     fun requestAllFiles(activity: Activity) {

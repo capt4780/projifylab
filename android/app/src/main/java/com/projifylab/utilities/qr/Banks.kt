@@ -1,0 +1,62 @@
+package com.projifylab.utilities.qr
+
+/** Danh sách ngân hàng theo mã BIN NAPAS, dùng offline. */
+object Banks {
+    class Bank(val bin: String, val short: String, val name: String)
+
+    val all: List<Bank> = listOf(
+        Bank("970436", "Vietcombank", "Ngoại thương Việt Nam"),
+        Bank("970415", "VietinBank", "Công thương Việt Nam"),
+        Bank("970418", "BIDV", "Đầu tư và Phát triển Việt Nam"),
+        Bank("970405", "Agribank", "Nông nghiệp và Phát triển Nông thôn"),
+        Bank("970422", "MB", "Quân đội"),
+        Bank("970407", "Techcombank", "Kỹ Thương"),
+        Bank("970416", "ACB", "Á Châu"),
+        Bank("970432", "VPBank", "Việt Nam Thịnh Vượng"),
+        Bank("970423", "TPBank", "Tiên Phong"),
+        Bank("970403", "Sacombank", "Sài Gòn Thương Tín"),
+        Bank("970437", "HDBank", "Phát triển TP.HCM"),
+        Bank("970441", "VIB", "Quốc tế"),
+        Bank("970443", "SHB", "Sài Gòn - Hà Nội"),
+        Bank("970448", "OCB", "Phương Đông"),
+        Bank("970426", "MSB", "Hàng Hải"),
+        Bank("970431", "Eximbank", "Xuất Nhập khẩu"),
+        Bank("970440", "SeABank", "Đông Nam Á"),
+        Bank("970449", "LPBank", "Lộc Phát Việt Nam"),
+        Bank("970454", "BVBank", "Bản Việt"),
+        Bank("970429", "SCB", "Sài Gòn"),
+        Bank("970425", "ABBANK", "An Bình"),
+        Bank("970409", "BacABank", "Bắc Á"),
+        Bank("970412", "PVcomBank", "Đại Chúng Việt Nam"),
+        Bank("970419", "NCB", "Quốc Dân"),
+        Bank("970428", "Nam A Bank", "Nam Á"),
+        Bank("970427", "VietABank", "Việt Á"),
+        Bank("970433", "Vietbank", "Việt Nam Thương Tín"),
+        Bank("970452", "KienlongBank", "Kiên Long"),
+        Bank("970430", "PGBank", "Thịnh vượng và Phát triển"),
+        Bank("970438", "BaoViet Bank", "Bảo Việt"),
+        Bank("970400", "Saigonbank", "Sài Gòn Công Thương"),
+        Bank("970408", "GPBank", "Dầu Khí Toàn Cầu"),
+        Bank("970414", "OceanBank", "Đại Dương"),
+        Bank("970406", "DongA Bank", "Đông Á"),
+        Bank("970446", "Co-opBank", "Hợp tác xã Việt Nam"),
+        Bank("970444", "CBBank", "Xây dựng Việt Nam"),
+        Bank("970424", "Shinhan Bank", "Shinhan Việt Nam"),
+        Bank("970457", "Woori", "Woori Việt Nam"),
+        Bank("970458", "UOB", "United Overseas Bank"),
+        Bank("970410", "Standard Chartered", "Standard Chartered"),
+        Bank("970434", "Indovina", "Indovina"),
+        Bank("970439", "Public Bank", "Public Bank Việt Nam"),
+        Bank("970442", "Hong Leong", "Hong Leong Việt Nam"),
+        Bank("970421", "VRB", "Việt - Nga"),
+        Bank("458761", "HSBC", "HSBC Việt Nam"),
+        Bank("422589", "CIMB", "CIMB Việt Nam"),
+        Bank("546034", "CAKE", "CAKE by VPBank"),
+        Bank("546035", "Ubank", "Ubank by VPBank"),
+        Bank("963388", "Timo", "Timo by Bản Việt"),
+        Bank("971005", "Viettel Money", "Viettel Money"),
+        Bank("971011", "VNPT Money", "VNPT Money"),
+    )
+
+    fun byBin(bin: String?): Bank? = all.firstOrNull { it.bin == bin }
+}

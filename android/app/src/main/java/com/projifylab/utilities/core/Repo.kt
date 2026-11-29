@@ -58,6 +58,7 @@ object Repo {
         Utility("browser", "native", "Trình duyệt", "", ""),
         Utility("transfer", "native", "Gởi & nhận file", "", ""),
         Utility("cleanup", "native", "Dọn dẹp", "", ""),
+        Utility("qr", "native", "Tạo mã QR", "", ""),
     )
 
     @Volatile
@@ -152,6 +153,10 @@ object Repo {
                 val name = it.str("name").let { n -> if (n.isBlank() || (rawKey == "wifi" && n.contains("Wi-Fi", true))) defName else n }
                 utilities += Utility(key, type, name, it.str("url"), it.str("icon"))
             }
+        }
+        // Máy chủ cũ chưa biết tiện ích QR.
+        if (o.optInt("schema", 1) < 2 && utilities.isNotEmpty() && utilities.none { it.key == "qr" }) {
+            utilities += defaultUtilities.first { it.key == "qr" }
         }
         val apps = mutableListOf<StoreApp>()
         o.optJSONArray("apps")?.forEachObj {

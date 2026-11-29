@@ -8,7 +8,10 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.projifylab.utilities.qr.QrSheetHost
+import com.projifylab.utilities.core.hbox
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -40,13 +43,14 @@ import com.projifylab.utilities.core.vbox
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Quét mã QR của máy kia bằng camera. */
+/** Quét mã QR bằng camera hoặc từ ảnh. */
 class ScanActivity : AppCompatActivity() {
 
     private lateinit var preview: PreviewView
     private var camera: Camera? = null
     private var torch = false
     private val done = AtomicBoolean(false)
+    private var pick = false
     private val worker = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,16 +61,23 @@ class ScanActivity : AppCompatActivity() {
             addView(preview, FrameLayout.LayoutParams(MATCH, MATCH))
             addView(ScanFrame(context), FrameLayout.LayoutParams(dp(248), dp(248), Gravity.CENTER))
         }
-        val bottom = vbox().apply {
+        pick = intent.getBooleanExtra(EXTRA_PICK, false)
+        val bottom = hbox(12).apply {
             setBackgroundColor(C.CARD)
             val pad = pagePad()
             setPadding(pad, dp(16), pad, dp(20))
-            addView(button("Nhập mã", BtnKind.OUTLINE) { finish() }, lp(MATCH, dp(52)))
+            addView(button("Từ ảnh", BtnKind.OUTLINE) { pickImage() }.apply {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(tinted(R.drawable.ic_image), null, null, null)
+                compoundDrawablePadding = dp(8)
+            }, lp(0, dp(52), 1f))
+            if (pick) addView(button("Nhập mã", BtnKind.OUTLINE) { finish() }, lp(0, dp(52), 1f))
         }
+        val menu = if (pick) listOf(BarMenu("Nhập mã") { finish() }, BarMenu("Quét từ ảnh") { pickImage() })
+            else listOf(BarMenu("Quét từ ảnh") { pickImage() }, BarMenu("Tạo mã QR") { startActivity(Intent(this, com.projifylab.utilities.qr.QrActivity::class.java)) })
         val page = vbox().apply { setBackgroundColor(C.BG) }
         page.addView(appBar("Quét mã QR", { finish() },
             barButton(R.drawable.ic_flash, "Đèn flash") { toggleTorch() },
-            listOf(BarMenu("Nhập mã") { finish() })), lp(MATCH, WRAP))
+            menu, scan = false), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         page.addView(frame, lp(MATCH, 0, 1f))
         page.addView(bottom, lp(MATCH, WRAP))
@@ -80,8 +91,8 @@ class ScanActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera()
         else {
-            Toast.makeText(this, "Cần quyền camera để quét mã. Bạn có thể nhập mã thay thế.", Toast.LENGTH_LONG).show()
-            finish()
+            Toast.makeText(this, "Chưa có quyền camera", Toast.LENGTH_SHORT).show()
+            if (pick) finish()
         }
     }
 
@@ -152,15 +163,41 @@ class ScanActivity : AppCompatActivity() {
                 reader.reset()
             }
             val text = result?.text
-            if (text != null && done.compareAndSet(false, true)) {
-                runOnUiThread {
-                    setResult(RESULT_OK, Intent().putExtra(EXTRA_RESULT, text))
-                    finish()
-                }
-            }
+            if (text != null && done.compareAndSet(false, true)) runOnUiThread { deliver(text) }
         } catch (_: Exception) {
         } finally {
             img.close()
+        }
+    }
+
+    private fun deliver(text: String) {
+        if (pick) {
+            setResult(RESULT_OK, Intent().putExtra(EXTRA_RESULT, text))
+            finish()
+            return
+        }
+        QrSheetHost.show(this, text) { done.set(false) }
+    }
+
+    private fun tinted(res: Int) = ContextCompat.getDrawable(this, res)?.mutate()?.apply {
+        setTint(C.INK); setBounds(0, 0, dp(20), dp(20))
+    }
+
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Thread {
+            val text = try { com.projifylab.utilities.qr.QrCodec.decodeImage(this, uri) } catch (_: Throwable) { null }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (text == null) Toast.makeText(this, "Không tìm thấy mã QR", Toast.LENGTH_SHORT).show()
+                else if (done.compareAndSet(false, true)) deliver(text)
+            }
+        }.start()
+    }
+
+    private fun pickImage() {
+        try { imagePicker.launch("image/*") } catch (_: Exception) {
+            Toast.makeText(this, "Không mở được ảnh", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -187,5 +224,15 @@ class ScanActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_RESULT = "result"
+        const val EXTRA_PICK = "pick"
+
+        /** Quét chung toàn app: kết quả hiện ngay trong màn quét. */
+        fun open(ctx: android.content.Context) {
+            ctx.startActivity(Intent(ctx, ScanActivity::class.java).apply {
+                if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+
+        fun pickIntent(ctx: android.content.Context) = Intent(ctx, ScanActivity::class.java).putExtra(EXTRA_PICK, true)
     }
 }

@@ -247,6 +247,23 @@ fun Context.barButton(res: Int, desc: String, tint: Int = C.INK, active: Boolean
         setOnClickListener { onClick(it) }
     }
 
+/** Nút Quét QR nền xanh, luôn ở bên phải topbar. */
+fun Context.scanButton(): FrameLayout = FrameLayout(this).apply {
+    contentDescription = "Quét QR"
+    isFocusable = true
+    isClickable = true
+    val tv = Device.isTv(context)
+    val s = dp(if (tv) 48 else 44)
+    layoutParams = LinearLayout.LayoutParams(s, s).apply { leftMargin = dp(4); rightMargin = dp(2) }
+    background = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(C.BLUE_DARK),
+        roundRect(C.BLUE, dpf(14f)), roundRect(C.BLUE, dpf(14f)))
+    addView(icon(R.drawable.ic_scan, C.WHITE, 22).apply {
+        layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+    })
+    setOnClickListener { com.projifylab.utilities.transfer.ScanActivity.open(context) }
+}
+
 /** Một mục trong menu ⋮ của topbar. */
 class BarMenu(val label: String, val action: () -> Unit)
 
@@ -268,6 +285,7 @@ fun Context.appBar(
     primary: View?,
     menu: List<BarMenu>,
     middle: View? = null,
+    scan: Boolean = true,
 ): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
@@ -291,6 +309,7 @@ fun Context.appBar(
         })
     }
     primary?.let { addView(it) }
+    if (scan && Device.hasCameraHw(context)) addView(scanButton())
     val more = barButton(R.drawable.ic_more, "Menu") {}
     more.setOnClickListener { v -> showMenu(v, menu) }
     if (menu.isEmpty()) more.visibility = View.INVISIBLE

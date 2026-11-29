@@ -111,53 +111,39 @@ class SettingsFragment : Fragment() {
         val left = ctx.vbox()
         val right = if (wide) ctx.vbox() else left
 
-        left.addView(ctx.text("Quyền", 16f, C.INK, bold = true), lp().margins(b = ctx.dp(10)))
-        val perms = group()
+        // Chỉ hiện quyền chưa cấp.
         val rows = mutableListOf<View>()
-        rows += permRow(R.drawable.ic_store, "Cài ứng dụng", Device.canInstall(ctx), "Bật") {
+        if (!Device.canInstall(ctx)) rows += permRow(R.drawable.ic_store, "Cài ứng dụng", false, "Bật") {
             Device.safeStart(act, Device.installPermissionIntent(ctx))
         }
-        rows += permRow(R.drawable.ic_folder, "Truy cập mọi tệp", Device.hasAllFiles(ctx), "Bật") {
-            Device.requestAllFiles(act)
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            rows += permRow(R.drawable.ic_bell, "Thông báo", Device.hasNotify(ctx), "Bật") { Device.requestNotify(act) }
-        }
-        rows += permRow(R.drawable.ic_battery, "Chạy nền & pin", Device.ignoresBattery(ctx), "Hướng dẫn") {
-            Device.openBatteryGuide(act)
-        }
-        rows.forEachIndexed { i, v ->
-            if (i > 0) perms.addView(divider(), lp(MATCH, 1))
-            perms.addView(v)
-        }
-        left.addView(perms)
+        if (!Device.hasAllFiles(ctx)) rows += permRow(R.drawable.ic_folder, "Truy cập mọi tệp", false, "Bật") { Device.requestAllFiles(act) }
+        if (Device.hasCameraHw(ctx) && !Device.hasCamera(ctx)) rows += permRow(R.drawable.ic_camera, "Camera", false, "Bật") { Device.requestCamera(act) }
+        if (!Device.hasLocation(ctx)) rows += permRow(R.drawable.ic_location, "Vị trí", false, "Bật") { Device.requestLocation(act) }
+        if (Build.VERSION.SDK_INT >= 33 && !Device.hasNotify(ctx)) rows += permRow(R.drawable.ic_bell, "Thông báo", false, "Bật") { Device.requestNotify(act) }
 
-        right.addView(ctx.text("Thiết bị", 16f, C.INK, bold = true), lp().margins(t = if (wide) 0 else ctx.dp(24), b = ctx.dp(10)))
+        if (rows.isNotEmpty()) {
+            left.addView(ctx.text("Quyền", 16f, C.INK, bold = true), lp().margins(b = ctx.dp(10)))
+            val perms = group()
+            rows.forEachIndexed { i, v ->
+                if (i > 0) perms.addView(divider(), lp(MATCH, 1))
+                perms.addView(v)
+            }
+            left.addView(perms)
+        }
+
+        right.addView(ctx.text("Thiết bị", 16f, C.INK, bold = true), lp().margins(t = if (wide || rows.isEmpty()) 0 else ctx.dp(24), b = ctx.dp(10)))
         val dev = group()
         listOf(
-            "Máy" to "${Device.brand} ${Device.model}".trim(),
-            "Hệ điều hành" to Device.androidName(),
-            "Loại" to if (Device.isTv(ctx)) "TV / máy chiếu" else if (ctx.screenWidthDp >= 600) "Máy tính bảng" else "Điện thoại",
-            "Phiên bản app" to "${Device.appVersionName(ctx)} (${Device.appVersionCode(ctx)})",
+            "Tên thiết bị" to Device.deviceName(ctx),
+            "Hệ điều hành" to Device.androidShort(),
+            "ProjifyLab Utilities" to Device.appVersionName(ctx),
         ).forEachIndexed { i, (k, v) ->
             if (i > 0) dev.addView(divider(), lp(MATCH, 1))
             dev.addView(infoRow(k, v))
         }
         right.addView(dev)
 
-        right.addView(ctx.button("Kiểm tra cập nhật", BtnKind.SOFT) {
-            Toast.makeText(ctx, "Đang kiểm tra…", Toast.LENGTH_SHORT).show()
-            Repo.refresh(ctx) { ok ->
-                if (!isAdded) return@refresh
-                when {
-                    !ok -> Toast.makeText(ctx, "Không kết nối được máy chủ", Toast.LENGTH_LONG).show()
-                    Repo.updateAvailable(ctx) != null -> startActivity(Intent(ctx, UpdateActivity::class.java))
-                    else -> Toast.makeText(ctx, "Đang dùng bản mới nhất", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }, lp().margins(t = ctx.dp(16)))
-
-        if (wide) {
+        if (wide && rows.isNotEmpty()) {
             columns.addView(left, lp(0, WRAP, 1f))
             columns.addView(right, lp(0, WRAP, 1f).margins(l = ctx.dp(20)))
             body.addView(columns)

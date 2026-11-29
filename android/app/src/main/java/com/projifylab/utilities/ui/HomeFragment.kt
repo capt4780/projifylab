@@ -177,6 +177,7 @@ class HomeFragment : Fragment() {
             "browser" -> Triple(R.drawable.ic_globe, C.BLUE, C.BLUE_SOFT)
             "transfer" -> Triple(R.drawable.ic_xfer, C.PURPLE, C.PURPLE_SOFT)
             "cleanup" -> Triple(R.drawable.ic_cleanup, C.PURPLE, C.PURPLE_SOFT)
+            "qr" -> Triple(R.drawable.ic_qr, C.BLUE, C.BLUE_SOFT)
             else -> Triple(R.drawable.ic_globe, C.PURPLE, C.PURPLE_SOFT)
         }
         val box = if (tv) 64 else if (ctx.screenWidthDp >= 840) 60 else 52
@@ -217,6 +218,7 @@ class HomeFragment : Fragment() {
             "browser" -> startActivity(Intent(ctx, BrowserActivity::class.java))
             "transfer" -> startActivity(Intent(ctx, com.projifylab.utilities.transfer.TransferActivity::class.java))
             "cleanup" -> startActivity(Intent(ctx, CleanupActivity::class.java))
+            "qr" -> startActivity(Intent(ctx, com.projifylab.utilities.qr.QrActivity::class.java))
             else -> if (u.url.isNotBlank()) {
                 startActivity(
                     Intent(ctx, BrowserActivity::class.java)

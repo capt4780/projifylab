@@ -97,6 +97,18 @@ class TransferActivity : AppCompatActivity() {
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
         setContentView(page)
         Transfer.start(this)
+        handleQr(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleQr(intent)
+    }
+
+    private fun handleQr(i: Intent?) {
+        val qr = i?.getStringExtra(EXTRA_QR) ?: return
+        i.removeExtra(EXTRA_QR)
+        Transfer.connectByQr(qr) { msg -> toast(msg) }
     }
 
     override fun onStart() {
@@ -204,7 +216,7 @@ class TransferActivity : AppCompatActivity() {
             val hasCam = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
             if (hasCam && !tv) {
                 addView(button("Quét mã QR", BtnKind.SOFT) {
-                    scan.launch(Intent(this@TransferActivity, ScanActivity::class.java))
+                    scan.launch(ScanActivity.pickIntent(this@TransferActivity))
                 }.apply { setIconResource(R.drawable.ic_qr); iconTint = android.content.res.ColorStateList.valueOf(C.BLUE_DARK); iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START },
                     lp(MATCH, dp(52)).margins(t = dp(14)))
             }
@@ -395,4 +407,8 @@ class TransferActivity : AppCompatActivity() {
 
     @Suppress("unused")
     private fun frame() = FrameLayout(this)
+
+    companion object {
+        const val EXTRA_QR = "qr"
+    }
 }
