@@ -98,7 +98,12 @@ object Repo {
         Thread {
             var ok = false
             try {
-                val text = Net.getText(BuildConfig.API_URL)
+                // Đường dẫn chính /apps/utilities; nếu lỗi thì dùng đường dẫn cũ.
+                val text = try {
+                    Net.getText(BuildConfig.API_URL).also { if (!it.trimStart().startsWith("{")) throw java.io.IOException("Không phải dữ liệu app") }
+                } catch (e: Exception) {
+                    Net.getText(BuildConfig.API_URL_FALLBACK)
+                }
                 val obj = JSONObject(text)
                 manifest = parse(obj)
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
