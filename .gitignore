@@ -1,0 +1,17 @@
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/res/raw/*.pem
+*.iml
+.idea/
+
+# Khoá ký – KHÔNG đưa lên repo
+*.jks
+*.keystore
+keystore.properties
+
+# Khác
+dist/
+.DS_Store

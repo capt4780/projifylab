@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="page_pad">32dp</dimen>
+    <dimen name="content_max">1200dp</dimen>
+    <dimen name="tile_icon_box">60dp</dimen>
+    <dimen name="title_size">24sp</dimen>
+    <integer name="home_span">5</integer>
+    <integer name="list_span">2</integer>
+</resources>

@@ -1,0 +1,247 @@
+package com.projifylab.utilities.core
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.projifylab.utilities.R
+
+/** Bảng màu dùng chung (giao diện sáng duy nhất). */
+object C {
+    const val BG = 0xFFF3F5FC.toInt()
+    const val CARD = 0xFFFFFFFF.toInt()
+    const val INK = 0xFF0F1633.toInt()
+    const val INK2 = 0xFF3C4566.toInt()
+    const val MUTED = 0xFF5A6382.toInt()
+    const val LINE = 0xFFE4E8F4.toInt()
+    const val BLUE = 0xFF2B55F5.toInt()
+    const val BLUE_DARK = 0xFF1C3FD0.toInt()
+    const val BLUE_SOFT = 0xFFE8EDFF.toInt()
+    const val PURPLE = 0xFF6E45F0.toInt()
+    const val PURPLE_SOFT = 0xFFEFE9FF.toInt()
+    const val GREEN = 0xFF1E8A55.toInt()
+    const val GREEN_SOFT = 0xFFE3F6EC.toInt()
+    const val AMBER = 0xFFB26A00.toInt()
+    const val AMBER_SOFT = 0xFFFFF4DB.toInt()
+    const val RED = 0xFFB42318.toInt()
+    const val WHITE = 0xFFFFFFFF.toInt()
+}
+
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
+fun View.dp(v: Int): Int = context.dp(v)
+
+val Context.screenWidthDp: Int get() = resources.configuration.screenWidthDp
+
+/** Màn hình rộng (tablet ngang, PC, TV) dùng thanh điều hướng bên trái. */
+fun Context.isWide(): Boolean = screenWidthDp >= 840 || Device.isTv(this)
+
+/** Lề trang theo chiều rộng màn hình. */
+fun Context.pagePad(): Int = when {
+    Device.isTv(this) -> dp(48)
+    screenWidthDp >= 840 -> dp(32)
+    screenWidthDp >= 600 -> dp(24)
+    screenWidthDp < 360 -> dp(16)
+    else -> dp(20)
+}
+
+/** Nội dung rộng tối đa (dp). */
+fun Context.contentMaxDp(): Int = if (screenWidthDp >= 840 || Device.isTv(this)) 1200 else 720
+
+fun roundRect(color: Int, radiusPx: Float, strokeColor: Int = 0, strokePx: Int = 0): GradientDrawable =
+    GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radiusPx
+        setColor(color)
+        if (strokePx > 0) setStroke(strokePx, strokeColor)
+    }
+
+fun Context.text(
+    s: CharSequence = "",
+    sizeSp: Float = 14f,
+    color: Int = C.INK,
+    bold: Boolean = false,
+    lines: Int = 1,
+): TextView = TextView(this).apply {
+    text = s
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+    setTextColor(color)
+    if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+    maxLines = lines
+    if (lines == 1) isSingleLine = true
+    ellipsize = TextUtils.TruncateAt.END
+    includeFontPadding = true
+}
+
+fun Context.icon(res: Int, tint: Int = C.INK, sizeDp: Int = 24): ImageView = ImageView(this).apply {
+    setImageResource(res)
+    imageTintList = ColorStateList.valueOf(tint)
+    scaleType = ImageView.ScaleType.FIT_CENTER
+    layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+}
+
+/** Ô vuông bo góc chứa icon. */
+fun Context.iconBox(res: Int, tint: Int, bg: Int, boxDp: Int = 44, iconDp: Int = 22, radiusDp: Int = 12): FrameLayout =
+    FrameLayout(this).apply {
+        background = roundRect(bg, dpf(radiusDp.toFloat()))
+        layoutParams = LinearLayout.LayoutParams(dp(boxDp), dp(boxDp))
+        addView(icon(res, tint, iconDp).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER)
+        })
+    }
+
+fun Context.vbox(gapDp: Int = 0): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    if (gapDp > 0) {
+        showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        dividerDrawable = GradientDrawable().apply { setSize(1, dp(gapDp)); setColor(0) }
+    }
+}
+
+fun Context.hbox(gapDp: Int = 0): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    baselineAligned = false
+    if (gapDp > 0) {
+        showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        dividerDrawable = GradientDrawable().apply { setSize(dp(gapDp), 1); setColor(0) }
+    }
+}
+
+fun Context.card(padDp: Int = 16): LinearLayout = vbox().apply {
+    background = roundRect(C.CARD, dpf(20f))
+    setPadding(dp(padDp), dp(padDp), dp(padDp), dp(padDp))
+}
+
+fun lp(w: Int = ViewGroup.LayoutParams.MATCH_PARENT, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT, weight: Float = 0f) =
+    LinearLayout.LayoutParams(w, h, weight)
+
+fun LinearLayout.LayoutParams.margins(l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) = apply { setMargins(l, t, r, b) }
+
+const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+enum class BtnKind { PRIMARY, OUTLINE, SOFT, DANGER, PURPLE }
+
+fun Context.button(label: String, kind: BtnKind = BtnKind.PRIMARY, onClick: (() -> Unit)? = null): MaterialButton =
+    MaterialButton(this).apply {
+        text = label
+        isAllCaps = false
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        insetTop = 0
+        insetBottom = 0
+        cornerRadius = dp(14)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        letterSpacing = 0f
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(16), 0, dp(16), 0)
+        when (kind) {
+            BtnKind.PRIMARY -> {
+                backgroundTintList = ColorStateList.valueOf(C.BLUE); setTextColor(C.WHITE)
+            }
+            BtnKind.PURPLE -> {
+                backgroundTintList = ColorStateList.valueOf(C.PURPLE); setTextColor(C.WHITE)
+            }
+            BtnKind.SOFT -> {
+                backgroundTintList = ColorStateList.valueOf(C.BLUE_SOFT); setTextColor(C.BLUE_DARK)
+            }
+            BtnKind.OUTLINE, BtnKind.DANGER -> {
+                backgroundTintList = ColorStateList.valueOf(C.CARD)
+                setTextColor(if (kind == BtnKind.DANGER) C.RED else C.INK)
+                strokeColor = ColorStateList.valueOf(0xFFD5DBEE.toInt())
+                strokeWidth = dp(1)
+            }
+        }
+        stateListAnimator = null
+        elevation = 0f
+        // Viền chọn xanh nhạt khi điều khiển bằng remote.
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            foreground = ContextCompat.getDrawable(context, R.drawable.bg_focus_ring)
+        }
+        onClick?.let { cb -> setOnClickListener { cb() } }
+    }
+
+/** Nút chỉ có icon, cao 48dp. */
+fun Context.iconButton(res: Int, desc: String, tint: Int = C.INK, onClick: () -> Unit): FrameLayout =
+    FrameLayout(this).apply {
+        contentDescription = desc
+        isFocusable = true
+        isClickable = true
+        background = ContextCompat.getDrawable(context, R.drawable.bg_icon_btn)
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        addView(icon(res, tint, 22).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+        })
+        setOnClickListener { onClick() }
+    }
+
+fun Context.progress(): ProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+    progressDrawable = ContextCompat.getDrawable(context, R.drawable.progress_bar)
+    max = 1000
+    layoutParams = lp(MATCH, dp(6))
+}
+
+/**
+ * Khung giới hạn chiều rộng nội dung và căn giữa, để màn rộng không bị kéo dài hết chiều ngang.
+ */
+class MaxWidthFrame(context: Context, private val maxWidthPx: Int) : FrameLayout(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val mode = MeasureSpec.getMode(widthMeasureSpec)
+        val spec = if (mode != MeasureSpec.UNSPECIFIED && w > maxWidthPx) {
+            MeasureSpec.makeMeasureSpec(maxWidthPx, MeasureSpec.EXACTLY)
+        } else widthMeasureSpec
+        super.onMeasure(spec, heightMeasureSpec)
+        if (mode != MeasureSpec.UNSPECIFIED && w > maxWidthPx) {
+            setMeasuredDimension(w, measuredHeight)
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val total = right - left
+        val inner = minOf(total, maxWidthPx)
+        val offset = (total - inner) / 2
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            c.layout(offset, 0, offset + inner, c.measuredHeight)
+        }
+    }
+}
+
+/** Thanh tiêu đề trắng ở đầu mỗi màn hình. */
+fun Context.appBar(title: String, onBack: (() -> Unit)? = null, vararg actions: View): LinearLayout =
+    hbox(8).apply {
+        setBackgroundColor(C.CARD)
+        val pad = pagePad()
+        setPadding(if (onBack != null) pad - dp(8) else pad, dp(10), pad - dp(4), dp(10))
+        minimumHeight = dp(68)
+        if (onBack != null) addView(iconButton(R.drawable.ic_back, "Quay lại") { onBack() })
+        addView(text(title, if (screenWidthDp >= 840) 24f else 20f, C.INK, bold = true), lp(0, WRAP, 1f))
+        actions.forEach { addView(it) }
+    }
+
+/** Bọc nội dung cuộn: lề trang + giới hạn chiều rộng. */
+fun Context.scrollPage(content: View): android.widget.ScrollView =
+    android.widget.ScrollView(this).apply {
+        isFillViewport = true
+        clipToPadding = false
+        val frame = MaxWidthFrame(context, dp(contentMaxDp()))
+        val pad = pagePad()
+        content.setPadding(pad, dp(16), pad, dp(24))
+        frame.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
+        addView(frame, FrameLayout.LayoutParams(MATCH, WRAP))
+    }

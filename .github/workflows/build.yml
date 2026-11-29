@@ -1,0 +1,95 @@
+name: Build ProjifyLab Utilities
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PL_KEYSTORE_B64: ${{ secrets.PL_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Chứng chỉ gốc Let's Encrypt (cho Android 7.0 trở xuống)
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          curl -fsSL https://letsencrypt.org/certs/isrgrootx1.pem -o android/app/src/main/res/raw/isrg_root_x1.pem
+          curl -fsSL https://letsencrypt.org/certs/isrg-root-x2.pem -o android/app/src/main/res/raw/isrg_root_x2.pem
+
+      - name: Khoá ký app
+        id: sign
+        run: |
+          if [ -n "$PL_KEYSTORE_B64" ]; then
+            echo "$PL_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "PL_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        working-directory: android
+        env:
+          PL_KEYSTORE_PASSWORD: ${{ secrets.PL_KEYSTORE_PASSWORD }}
+          PL_KEY_ALIAS: ${{ secrets.PL_KEY_ALIAS }}
+          PL_KEY_PASSWORD: ${{ secrets.PL_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Đóng gói
+        id: pack
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/ProjifyLab-Utilities.apk"
+          zip -qr dist/wp-content.zip wp-content
+          SHA=$(sha256sum dist/ProjifyLab-Utilities.apk | cut -d' ' -f1)
+          SIZE=$(stat -c %s dist/ProjifyLab-Utilities.apk)
+          MB=$(awk "BEGIN{printf \"%.1f\", $SIZE/1048576}")
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "mb=$MB" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: projifylab-utilities-${{ github.run_number }}
+          path: dist/*
+
+      - name: Phát hành
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SIGNED="${{ steps.sign.outputs.signed }}"
+          if [ "$SIGNED" = "true" ]; then KEYNOTE="Đã ký bằng khoá chính thức."; else KEYNOTE="Bản thử: chưa có khoá ký chính thức trong Secrets nên KHÔNG cập nhật đè được lên bản này sau này."; fi
+          cat > notes.md <<NOTES
+          Thông tin để nhập vào wp-admin › Projifylab System › Utilities › Cập nhật app:
+
+          - Mã phiên bản (versionCode): **${{ github.run_number }}**
+          - Tên phiên bản: **1.0.${{ github.run_number }}**
+          - Dung lượng (MB): **${{ steps.pack.outputs.mb }}**
+          - SHA-256: \`${{ steps.pack.outputs.sha }}\`
+
+          $KEYNOTE
+          NOTES
+          gh release delete utilities-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create utilities-latest dist/ProjifyLab-Utilities.apk dist/wp-content.zip \
+            --title "ProjifyLab Utilities 1.0.${{ github.run_number }}" \
+            --notes-file notes.md --latest

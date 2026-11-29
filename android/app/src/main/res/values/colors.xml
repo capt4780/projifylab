@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#F3F5FC</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#0F1633</color>
+    <color name="ink2">#3C4566</color>
+    <color name="muted">#5A6382</color>
+    <color name="line">#E4E8F4</color>
+    <color name="blue">#2B55F5</color>
+    <color name="blue_dark">#1C3FD0</color>
+    <color name="blue_soft">#E8EDFF</color>
+    <color name="purple">#6E45F0</color>
+    <color name="purple_soft">#EFE9FF</color>
+    <color name="green">#1E8A55</color>
+    <color name="green_soft">#E3F6EC</color>
+    <color name="amber">#B26A00</color>
+    <color name="amber_soft">#FFF4DB</color>
+    <color name="red">#B42318</color>
+    <color name="focus_ring">#A9BCFF</color>
+    <color name="white">#FFFFFF</color>
+</resources>

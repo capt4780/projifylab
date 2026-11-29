@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="page_pad">24dp</dimen>
+    <dimen name="content_max">720dp</dimen>
+    <integer name="home_span">4</integer>
+    <integer name="list_span">2</integer>
+</resources>
