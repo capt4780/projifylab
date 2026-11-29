@@ -161,7 +161,7 @@ object Downloader {
             }
         }
         job.state = State.FAILED
-        job.error = lastError ?: "Không tải được"
+        job.error = lastError ?: tr("Không tải được")
         emit(job)
         main.post { DownloadService.refresh(ctx) }
     }
@@ -173,7 +173,7 @@ object Downloader {
     }
 
     private fun download(job: Job, url: String, depth: Int) {
-        if (depth > 3) throw IOException("Không lấy được link tải")
+        if (depth > 3) throw IOException(tr("Không lấy được link tải"))
         val part = File(job.file.path + ".part")
         part.parentFile?.mkdirs()
         var existing = if (part.exists()) part.length() else 0L
@@ -186,7 +186,7 @@ object Downloader {
                 job.done = existing; job.total = existing
                 return
             }
-            if (code !in 200..299) throw IOException("Máy chủ trả lỗi HTTP $code")
+            if (code !in 200..299) throw IOException(tr("Máy chủ trả lỗi HTTP $code"))
 
             val type = c.contentType ?: ""
             if (type.startsWith("text/html")) {
@@ -198,8 +198,8 @@ object Downloader {
                 val next = driveConfirmUrl(html, c.url.toString())
                     ?: throw IOException(
                         if (html.contains("quota", true) || html.contains("Too many users", true))
-                            "Google Drive đang giới hạn lượt tải, thử lại sau"
-                        else "Link tải không trả về file. Kiểm tra quyền chia sẻ trên Google Drive"
+                            tr("Google Drive đang giới hạn lượt tải, thử lại sau")
+                        else tr("Link tải không trả về file. Kiểm tra quyền chia sẻ trên Google Drive")
                     )
                 c.disconnect()
                 download(job, next, depth + 1)
@@ -230,7 +230,7 @@ object Downloader {
                     }
                 }
             }
-            if (len > 0 && job.done < existing + len) throw IOException("Kết nối bị ngắt, bấm Tiếp tục để tải tiếp")
+            if (len > 0 && job.done < existing + len) throw IOException(tr("Kết nối bị ngắt, bấm Tiếp tục để tải tiếp"))
         } finally {
             c.disconnect()
         }
@@ -259,7 +259,7 @@ object Downloader {
 
     private fun verifyAndFinish(job: Job) {
         val part = File(job.file.path + ".part")
-        if (!part.exists() || part.length() == 0L) throw IOException("File tải về bị trống")
+        if (!part.exists() || part.length() == 0L) throw IOException(tr("File tải về bị trống"))
         if (job.sha256.length == 64) {
             val md = MessageDigest.getInstance("SHA-256")
             part.inputStream().use { input ->
@@ -273,7 +273,7 @@ object Downloader {
             val hex = md.digest().joinToString("") { "%02x".format(it) }
             if (hex != job.sha256) {
                 part.delete()
-                throw IOException("File tải về không khớp SHA-256")
+                throw IOException(tr("File tải về không khớp SHA-256"))
             }
         }
         if (job.file.exists()) job.file.delete()

@@ -86,11 +86,11 @@ class TransferActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Gởi & nhận file", { finish() },
-            barButton(R.drawable.ic_folder, "Thư mục đã nhận") { com.projifylab.utilities.ui.HostActivity.openFiles(this, Transfer.saveDir.absolutePath) },
+        page.addView(appBar(tr("Gởi & nhận file"), { finish() },
+            barButton(R.drawable.ic_folder, tr("Thư mục đã nhận")) { com.projifylab.utilities.ui.HostActivity.openFiles(this, Transfer.saveDir.absolutePath) },
             listOf(
-                BarMenu("Ngắt kết nối") { Transfer.disconnect() },
-                BarMenu("Xem hoạt động") { com.projifylab.utilities.ui.MainActivity.openTab(this, com.projifylab.utilities.ui.MainActivity.TAB_ACTIVITY) },
+                BarMenu(tr("Ngắt kết nối")) { Transfer.disconnect() },
+                BarMenu(tr("Xem hoạt động")) { com.projifylab.utilities.ui.MainActivity.openTab(this, com.projifylab.utilities.ui.MainActivity.TAB_ACTIVITY) },
             )), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
@@ -170,8 +170,8 @@ class TransferActivity : AppCompatActivity() {
     private fun renderNoNetwork() {
         body.addView(card(24).apply {
             addView(iconBox(R.drawable.ic_xfer, C.AMBER, C.AMBER_SOFT, 48, 24, 14))
-            addView(text("Chưa kết nối mạng", 16f, C.INK, bold = true), lp().margins(t = dp(12)))
-            addView(button("Thử lại", BtnKind.PRIMARY) { Transfer.retry(this@TransferActivity) }, lp(WRAP, WRAP).margins(t = dp(14)))
+            addView(text(tr("Chưa kết nối mạng"), 16f, C.INK, bold = true), lp().margins(t = dp(12)))
+            addView(button(tr("Thử lại"), BtnKind.PRIMARY) { Transfer.retry(this@TransferActivity) }, lp(WRAP, WRAP).margins(t = dp(14)))
         })
     }
 
@@ -191,12 +191,12 @@ class TransferActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             background = roundRect(C.CARD, dpf(24f))
             setPadding(dp(20), dp(20), dp(20), dp(20))
-            addView(text("Mã của máy này", if (tv) 20f else 15f, C.INK, bold = true), lp())
+            addView(text(tr("Mã của máy này"), if (tv) 20f else 15f, C.INK, bold = true), lp())
             val size = dp(if (tv) 240 else if (wide) 220 else 184)
             Transfer.qrText()?.let { q ->
                 addView(ImageView(context).apply {
                     setImageBitmap(qrBitmap(q, size))
-                    contentDescription = "Mã QR kết nối"
+                    contentDescription = tr("Mã QR kết nối")
                 }, LinearLayout.LayoutParams(size, size).margins(t = dp(12)))
             }
             addView(text(code.chunked(3).joinToString(" "), if (tv) 44f else 32f, C.INK, bold = true).apply {
@@ -205,17 +205,17 @@ class TransferActivity : AppCompatActivity() {
             }, lp().margins(t = dp(10)))
             val ready = hbox(6).apply { gravity = Gravity.CENTER }
             ready.addView(View(context).apply { background = roundRect(C.GREEN, dpf(5f)) }, LinearLayout.LayoutParams(dp(9), dp(9)))
-            ready.addView(text("Sẵn sàng nhận kết nối", if (tv) 15f else 12f, C.GREEN, bold = true))
+            ready.addView(text(tr("Sẵn sàng nhận kết nối"), if (tv) 15f else 12f, C.GREEN, bold = true))
             addView(ready, lp().margins(t = dp(6)))
         }
 
         val other = vbox().apply {
             background = roundRect(C.CARD, dpf(24f))
             setPadding(dp(20), dp(20), dp(20), dp(20))
-            addView(text("Kết nối tới máy khác", if (tv) 20f else 15f, C.INK, bold = true))
+            addView(text(tr("Kết nối tới máy khác"), if (tv) 20f else 15f, C.INK, bold = true))
             val hasCam = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
             if (hasCam && !tv) {
-                addView(button("Quét mã QR", BtnKind.SOFT) {
+                addView(button(tr("Quét mã QR"), BtnKind.SOFT) {
                     scan.launch(ScanActivity.pickIntent(this@TransferActivity))
                 }.apply { setIconResource(R.drawable.ic_qr); iconTint = android.content.res.ColorStateList.valueOf(C.BLUE_DARK); iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START },
                     lp(MATCH, dp(52)).margins(t = dp(14)))
@@ -223,7 +223,7 @@ class TransferActivity : AppCompatActivity() {
             val prev = codeInput?.text?.toString() ?: ""
             val input = EditText(context).apply {
                 hint = "••••••"
-                contentDescription = "Mã kết nối"
+                contentDescription = tr("Mã kết nối")
                 setText(prev)
                 setSelection(prev.length)
                 inputType = InputType.TYPE_CLASS_NUMBER
@@ -245,7 +245,7 @@ class TransferActivity : AppCompatActivity() {
             codeInput = input
             addView(input, lp(MATCH, dp(if (tv) 72 else 56)).margins(t = dp(14)))
             if (tv) addView(keypad(input), lp().margins(t = dp(14)))
-            addView(button(if (connecting) "Đang kết nối…" else "Kết nối", BtnKind.PRIMARY) { doConnect() }.apply { isEnabled = !connecting },
+            addView(button(if (connecting) tr("Đang kết nối…") else tr("Kết nối"), BtnKind.PRIMARY) { doConnect() }.apply { isEnabled = !connecting },
                 lp(MATCH, dp(if (tv) 60 else 52)).margins(t = dp(14)))
         }
 
@@ -268,7 +268,7 @@ class TransferActivity : AppCompatActivity() {
                 minHeight = dp(60)
                 isFocusable = true; isClickable = true
                 background = ContextCompat.getDrawable(context, R.drawable.bg_tile)
-                contentDescription = when (k) { "⌫" -> "Xoá một số"; "C" -> "Xoá hết"; else -> k }
+                contentDescription = when (k) { "⌫" -> tr("Xoá một số"); "C" -> tr("Xoá hết"); else -> k }
                 setOnClickListener {
                     val t = input.text.toString()
                     when (k) {
@@ -286,7 +286,7 @@ class TransferActivity : AppCompatActivity() {
 
     private fun doConnect() {
         val c = codeInput?.text?.toString()?.trim() ?: ""
-        if (c.length != 6) { toast("Nhập đủ 6 số"); return }
+        if (c.length != 6) { toast(tr("Nhập đủ 6 số")); return }
         (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(codeInput?.windowToken, 0)
         Transfer.connectByCode(c) { msg -> toast(msg) }
     }
@@ -308,34 +308,34 @@ class TransferActivity : AppCompatActivity() {
                 addView(iconBox(icon, tint, bg, if (tv) 64 else 48, if (tv) 30 else 24, 14))
                 addView(text(label, if (tv) 15f else 12f, C.INK, bold = true).apply { gravity = Gravity.CENTER }, lp().margins(t = dp(6)))
             }
-            addView(dev(deviceIcon(Transfer.deviceType(context)), C.BLUE, C.BLUE_SOFT, "Máy này"), lp(0, WRAP, 1f))
+            addView(dev(deviceIcon(Transfer.deviceType(context)), C.BLUE, C.BLUE_SOFT, tr("Máy này")), lp(0, WRAP, 1f))
             val mid = vbox().apply { gravity = Gravity.CENTER_HORIZONTAL }
             mid.addView(icon(R.drawable.ic_xfer, C.GREEN, if (tv) 28 else 22))
-            mid.addView(text("Đã kết nối", if (tv) 13f else 11f, C.GREEN, bold = true), lp(WRAP, WRAP).margins(t = dp(4)))
+            mid.addView(text(tr("Đã kết nối"), if (tv) 13f else 11f, C.GREEN, bold = true), lp(WRAP, WRAP).margins(t = dp(4)))
             addView(mid)
             addView(dev(deviceIcon(Transfer.peerType), C.PURPLE, C.PURPLE_SOFT, Transfer.peerName), lp(0, WRAP, 1f))
         }
 
         val actions = vbox()
-        actions.addView(button("Chọn file để gởi", BtnKind.PRIMARY) { chooseFiles() }.apply {
+        actions.addView(button(tr("Chọn file để gởi"), BtnKind.PRIMARY) { chooseFiles() }.apply {
             setIconResource(R.drawable.ic_plus); iconTint = android.content.res.ColorStateList.valueOf(C.WHITE)
             iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START
         }, lp(MATCH, dp(if (tv) 60 else 54)))
         val two = hbox(10)
-        two.addView(button("Thư mục đã nhận", BtnKind.SOFT) {
+        two.addView(button(tr("Thư mục đã nhận"), BtnKind.SOFT) {
             com.projifylab.utilities.ui.HostActivity.openFiles(this, Transfer.saveDir.absolutePath)
         }, lp(0, dp(48), 1f))
-        two.addView(button("Ngắt kết nối", BtnKind.DANGER) { Transfer.disconnect() }, lp(0, dp(48), 1f))
+        two.addView(button(tr("Ngắt kết nối"), BtnKind.DANGER) { Transfer.disconnect() }, lp(0, dp(48), 1f))
         actions.addView(two, lp().margins(t = dp(10)))
 
         val files = vbox()
         val head = hbox(8)
-        head.addView(text("Đã gởi & nhận", if (tv) 20f else 15f, C.INK, bold = true), lp(0, WRAP, 1f))
+        head.addView(text(tr("Đã gởi & nhận"), if (tv) 20f else 15f, C.INK, bold = true), lp(0, WRAP, 1f))
         head.addView(text(if (list.isEmpty()) "" else "${list.size} file", if (tv) 16f else 12f, C.MUTED))
         files.addView(head, lp().margins(b = dp(10)))
         val box = vbox().apply { background = roundRect(C.CARD, dpf(22f)); setPadding(dp(4), dp(4), dp(4), dp(4)) }
         if (list.isEmpty()) {
-            box.addView(text("Chưa có file nào", 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, dp(64)))
+            box.addView(text(tr("Chưa có file nào"), 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, dp(64)))
         } else {
             list.take(200).forEachIndexed { i, it ->
                 if (i > 0) box.addView(View(this).apply { setBackgroundColor(0xFFEEF1F8.toInt()) }, lp(MATCH, 1).margins(l = dp(12), r = dp(12)))
@@ -372,8 +372,8 @@ class TransferActivity : AppCompatActivity() {
             val metaText: String
             val metaColor: Int
             when {
-                it.finished -> { metaText = (if (up) "Đã gởi · " else "Đã nhận · ") + Fmt.size(it.size); metaColor = C.MUTED }
-                it.failed -> { metaText = if (up) "Gởi không thành công" else "Nhận không thành công"; metaColor = C.RED }
+                it.finished -> { metaText = (if (up) tr("Đã gởi · ") else tr("Đã nhận · ")) + Fmt.size(it.size); metaColor = C.MUTED }
+                it.failed -> { metaText = if (up) tr("Gởi không thành công") else tr("Nhận không thành công"); metaColor = C.RED }
                 else -> {
                     bar = progress().apply { progress = (it.fraction * 1000).toInt() }
                     col.addView(bar, lp(MATCH, dp(6)).margins(t = dp(6), b = dp(2)))
@@ -398,7 +398,7 @@ class TransferActivity : AppCompatActivity() {
         if (Device.hasAllFiles(this)) {
             pick.launch(Intent(this, PickActivity::class.java))
         } else if (tv) {
-            toast("Cấp quyền truy cập file để chọn file")
+            toast(tr("Cấp quyền truy cập file để chọn file"))
             Device.requestAllFiles(this)
         } else {
             try { systemPick.launch("*/*") } catch (_: Exception) { Device.requestAllFiles(this) }

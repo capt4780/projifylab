@@ -53,9 +53,9 @@ class DownloadService : Service() {
     private fun build(): Notification {
         val active = Downloader.active()
         val title = when (active.size) {
-            0 -> "Đang chuẩn bị tải"
+            0 -> tr("Đang chuẩn bị tải")
             1 -> active[0].title
-            else -> "Đang tải ${active.size} file"
+            else -> tr("Đang tải ${active.size} file")
         }
         val total = active.sumOf { it.total.coerceAtLeast(0) }
         val done = active.sumOf { it.done }
@@ -109,7 +109,7 @@ class DownloadService : Service() {
         }
 
         fun notifyDone(ctx: Context, job: Downloader.Job) {
-            if (!Device.hasNotify(ctx)) return
+            if (!Device.hasNotify(ctx) || !com.projifylab.utilities.core.Prefs.notify(ctx, com.projifylab.utilities.core.Prefs.N_DOWNLOAD)) return
             val pi = PendingIntent.getActivity(
                 ctx, job.id.hashCode(), Installer.viewIntent(ctx, job.file),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -117,7 +117,7 @@ class DownloadService : Service() {
             val n = NotificationCompat.Builder(ctx, App.CHANNEL_INFO)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(job.title)
-                .setContentText("Đã tải xong · Chạm để cài đặt")
+                .setContentText(tr("Đã tải xong · Chạm để cài đặt"))
                 .setAutoCancel(true)
                 .setContentIntent(pi)
                 .build()

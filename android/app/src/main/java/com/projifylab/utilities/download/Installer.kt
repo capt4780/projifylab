@@ -32,18 +32,18 @@ object Installer {
 
     fun install(ctx: Context, file: File) {
         if (!file.exists()) {
-            Toast.makeText(ctx, "Không tìm thấy file cài đặt", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("Không tìm thấy file cài đặt"), Toast.LENGTH_SHORT).show()
             return
         }
         if (!Device.canInstall(ctx)) {
             pending = file
-            Toast.makeText(ctx, "Bật “Cho phép cài ứng dụng” cho Utilities rồi quay lại", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, tr("Bật “Cho phép cài ứng dụng” cho Utilities rồi quay lại"), Toast.LENGTH_LONG).show()
             Device.safeStart(ctx, Device.installPermissionIntent(ctx))
             return
         }
         pending = null
         if (!Device.safeStart(ctx, viewIntent(ctx, file))) {
-            Toast.makeText(ctx, "Máy không mở được trình cài đặt", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, tr("Máy không mở được trình cài đặt"), Toast.LENGTH_LONG).show()
         }
     }
 

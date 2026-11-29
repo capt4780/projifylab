@@ -44,7 +44,7 @@ import java.util.Locale
 /** Chọn một hoặc nhiều file trong máy để gởi. */
 class PickActivity : AppCompatActivity() {
 
-    private enum class Kind(val label: String) { ALL("Tất cả"), IMAGE("Ảnh"), VIDEO("Video"), APK("APK"), DOC("Tài liệu") }
+    private enum class Kind(val label: String) { ALL(tr("Tất cả")), IMAGE(tr("Ảnh")), VIDEO("Video"), APK("APK"), DOC(tr("Tài liệu")) }
 
     private val root = Environment.getExternalStorageDirectory()
     private var dir: File = root
@@ -58,12 +58,12 @@ class PickActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
 
-        val bar = appBar("Chọn file", { finish() },
-            barButton(R.drawable.ic_checkall, "Chọn tất cả") { toggleAll() },
+        val bar = appBar(tr("Chọn file"), { finish() },
+            barButton(R.drawable.ic_checkall, tr("Chọn tất cả")) { toggleAll() },
             listOf(
-                BarMenu("Bỏ chọn tất cả") { selected.clear(); render() },
-                BarMenu("Sắp xếp theo tên") { byName = true; render() },
-                BarMenu("Sắp xếp theo ngày") { byName = false; render() },
+                BarMenu(tr("Bỏ chọn tất cả")) { selected.clear(); render() },
+                BarMenu(tr("Sắp xếp theo tên")) { byName = true; render() },
+                BarMenu(tr("Sắp xếp theo ngày")) { byName = false; render() },
             ))
         page.addView(bar, lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
@@ -76,7 +76,7 @@ class PickActivity : AppCompatActivity() {
             val pad = pagePad()
             setPadding(pad, dp(12), pad, dp(16))
         }
-        sendBtn = button("Gởi", BtnKind.PRIMARY) { finishWithResult() }
+        sendBtn = button(tr("Gởi"), BtnKind.PRIMARY) { finishWithResult() }
         bottom.addView(sendBtn, FrameLayout.LayoutParams(MATCH, dp(54)))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         page.addView(bottom, lp(MATCH, WRAP))
@@ -120,7 +120,7 @@ class PickActivity : AppCompatActivity() {
 
     private fun updateBottom() {
         val total = selected.sumOf { File(it).length() }
-        sendBtn.text = if (selected.isEmpty()) "Gởi" else "Gởi ${selected.size} file · ${Fmt.size(total)}"
+        sendBtn.text = if (selected.isEmpty()) tr("Gởi") else tr("Gởi ${selected.size} file · ${Fmt.size(total)}")
         sendBtn.isEnabled = selected.isNotEmpty()
         sendBtn.alpha = if (selected.isEmpty()) 0.5f else 1f
     }
@@ -144,7 +144,7 @@ class PickActivity : AppCompatActivity() {
         body.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, lp().margins(b = dp(12)))
 
         val rel = dir.absolutePath.removePrefix(root.absolutePath).trim('/')
-        body.addView(text("Bộ nhớ trong" + if (rel.isNotEmpty()) " › " + rel.replace("/", " › ") else "", 13f, C.INK2, bold = true).apply {
+        body.addView(text(tr("Bộ nhớ trong") + if (rel.isNotEmpty()) " › " + rel.replace("/", " › ") else "", 13f, C.INK2, bold = true).apply {
             ellipsize = TextUtils.TruncateAt.START
         }, lp().margins(b = dp(10)))
 
@@ -160,7 +160,7 @@ class PickActivity : AppCompatActivity() {
                 addView(iconBox(R.drawable.ic_folder, C.AMBER, C.AMBER_SOFT, 40, 20, 12))
                 val col = vbox()
                 col.addView(text(f.name, 14f, C.INK, bold = true))
-                col.addView(text("${f.list()?.count { !it.startsWith(".") } ?: 0} mục", 12f, C.MUTED))
+                col.addView(text(tr("${f.list()?.count { !it.startsWith(".") } ?: 0} mục"), 12f, C.MUTED))
                 addView(col, lp(0, WRAP, 1f))
                 addView(icon(R.drawable.ic_forward, C.MUTED, 18))
                 setOnClickListener { dir = f; render() }
@@ -195,7 +195,7 @@ class PickActivity : AppCompatActivity() {
             })
         }
         if (folders.isEmpty() && files.isEmpty()) {
-            list.addView(text("Không có file", 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, dp(64)))
+            list.addView(text(tr("Không có file"), 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, dp(64)))
         }
         body.addView(list)
         updateBottom()

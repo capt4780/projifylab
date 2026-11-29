@@ -1,6 +1,7 @@
 package com.projifylab.utilities.transfer
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -10,6 +11,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
 import com.projifylab.utilities.core.Device
+import com.projifylab.utilities.core.tr
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -50,7 +52,7 @@ class Source(val name: String, val size: Long, val open: () -> InputStream) {
             } catch (_: Exception) {
             }
             val app = ctx.applicationContext
-            return Source(name, size) { app.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Không mở được file") }
+            return Source(name, size) { app.contentResolver.openInputStream(uri) ?: throw java.io.IOException(tr("Không mở được file")) }
         }
     }
 }
@@ -284,7 +286,7 @@ object Transfer {
     /** Nhập mã 6 số: tìm máy trong cùng mạng rồi kết nối. */
     fun connectByCode(target: String, onFail: (String) -> Unit) {
         val ctx = appCtx ?: return
-        if (target == code) { onFail("Đây là mã của chính máy này"); return }
+        if (target == code) { onFail(tr("Đây là mã của chính máy này")); return }
         state = State.CONNECTING
         changed()
         Thread {
@@ -314,7 +316,7 @@ object Transfer {
             }
             val f = found
             if (f == null) {
-                fail("Không tìm thấy máy có mã này. Hai máy cần dùng chung một mạng.", onFail)
+                fail(tr("Không tìm thấy máy có mã này. Hai máy cần dùng chung một mạng."), onFail)
             } else {
                 connect(ctx, f.first.hostAddress ?: "", f.second, target, onFail)
             }
@@ -328,8 +330,8 @@ object Transfer {
         val c = uri?.getQueryParameter("c")
         val h = uri?.getQueryParameter("h")
         val p = uri?.getQueryParameter("p")?.toIntOrNull()
-        if (uri?.scheme != "projifylab" || c.isNullOrBlank()) { onFail("Mã QR không phải của Utilities"); return }
-        if (c == code) { onFail("Đây là mã của chính máy này"); return }
+        if (uri?.scheme != "projifylab" || c.isNullOrBlank()) { onFail(tr("Mã QR không phải của Utilities")); return }
+        if (c == code) { onFail(tr("Đây là mã của chính máy này")); return }
         state = State.CONNECTING
         changed()
         Thread {
@@ -357,14 +359,14 @@ object Transfer {
             val res = JSONObject(input.readUTF())
             if (res.optString("t") != "ok") {
                 s.close()
-                fail(if (res.optBoolean("busy")) "Máy kia đang kết nối với máy khác" else "Mã không đúng", onFail)
+                fail(if (res.optBoolean("busy")) tr("Máy kia đang kết nối với máy khác") else tr("Mã không đúng"), onFail)
                 return onFail != null
             }
             begin(s, input, output, res.optString("name"), res.optString("type"))
             true
         } catch (e: Exception) {
             try { s.close() } catch (_: Exception) {}
-            if (onFail != null) fail("Không kết nối được tới máy kia", onFail)
+            if (onFail != null) fail(tr("Không kết nối được tới máy kia"), onFail)
             false
         }
     }
@@ -377,7 +379,7 @@ object Transfer {
         s.tcpNoDelay = true
         socket = s
         out = output
-        peerName = name.ifBlank { "Máy kia" }
+        peerName = name.ifBlank { tr("Máy kia") }
         peerType = type
         lastError = null
         state = State.CONNECTED
@@ -445,6 +447,23 @@ object Transfer {
         item.finished = ok
         item.failed = !ok
         changed()
+        if (ok) appCtx?.let { notifyReceived(it, target) }
+    }
+
+    private fun notifyReceived(ctx: Context, f: File) {
+        if (com.projifylab.utilities.App.foreground || !Device.hasNotify(ctx) ||
+            !com.projifylab.utilities.core.Prefs.notify(ctx, com.projifylab.utilities.core.Prefs.N_RECEIVE)) return
+        val i = Intent(ctx, TransferActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pi = android.app.PendingIntent.getActivity(ctx, 4301, i,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, com.projifylab.utilities.App.CHANNEL_INFO)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(tr("Đã nhận file"))
+            .setContentText(f.name)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        try { androidx.core.app.NotificationManagerCompat.from(ctx).notify(4301, n) } catch (_: SecurityException) { }
     }
 
     /** Gởi danh sách file cho máy kia (lần lượt từng file). */

@@ -53,7 +53,7 @@ object Net {
             for (tm in tms) {
                 try { tm.checkClientTrusted(chain, authType); return } catch (e: CertificateException) { last = e }
             }
-            throw last ?: CertificateException("Không tin cậy")
+            throw last ?: CertificateException(tr("Không tin cậy"))
         }
 
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
@@ -61,7 +61,7 @@ object Net {
             for (tm in tms) {
                 try { tm.checkServerTrusted(chain, authType); return } catch (e: CertificateException) { last = e }
             }
-            throw last ?: CertificateException("Không tin cậy")
+            throw last ?: CertificateException(tr("Không tin cậy"))
         }
 
         override fun getAcceptedIssuers(): Array<X509Certificate> = tms.flatMap { it.acceptedIssuers.toList() }.toTypedArray()
@@ -88,13 +88,13 @@ object Net {
             if (code in 300..399) {
                 val loc = c.getHeaderField("Location")
                 c.disconnect()
-                if (loc.isNullOrBlank()) throw java.io.IOException("Chuyển hướng không hợp lệ")
+                if (loc.isNullOrBlank()) throw java.io.IOException(tr("Chuyển hướng không hợp lệ"))
                 current = URL(URL(current), loc).toString()
             } else {
                 return c
             }
         }
-        throw java.io.IOException("Chuyển hướng quá nhiều lần")
+        throw java.io.IOException(tr("Chuyển hướng quá nhiều lần"))
     }
 
     fun getText(url: String): String {

@@ -11,13 +11,13 @@ import com.projifylab.utilities.core.Repo
 object Common {
 
     fun checkUpdate(a: Activity) {
-        Toast.makeText(a, "Đang kiểm tra…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(a, tr("Đang kiểm tra…"), Toast.LENGTH_SHORT).show()
         Repo.refresh(a) { ok ->
             if (a.isFinishing) return@refresh
             when {
-                !ok -> Toast.makeText(a, "Không kết nối được máy chủ", Toast.LENGTH_LONG).show()
+                !ok -> Toast.makeText(a, tr("Không kết nối được máy chủ"), Toast.LENGTH_LONG).show()
                 Repo.updateAvailable(a) != null -> a.startActivity(Intent(a, UpdateActivity::class.java))
-                else -> Toast.makeText(a, "Đang dùng bản mới nhất", Toast.LENGTH_SHORT).show()
+                else -> Toast.makeText(a, tr("Đang dùng bản mới nhất"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -25,8 +25,8 @@ object Common {
     fun about(a: Activity) {
         AlertDialog.Builder(a)
             .setTitle("Utilities")
-            .setMessage("Phiên bản ${Device.appVersionName(a)} (${Device.appVersionCode(a)})\nprojifylab.com")
-            .setPositiveButton("Đóng", null)
+            .setMessage(tr("Phiên bản ${Device.appVersionName(a)} (${Device.appVersionCode(a)})\nprojifylab.com"))
+            .setPositiveButton(tr("Đóng"), null)
             .show()
     }
 }

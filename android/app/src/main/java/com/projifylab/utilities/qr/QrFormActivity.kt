@@ -62,7 +62,7 @@ class QrFormActivity : AppCompatActivity() {
         val body = vbox()
         form = card(20).apply { }
         body.addView(form, lp(MATCH, WRAP))
-        body.addView(button(if (editing != null) "Lưu" else "Tạo mã", BtnKind.PRIMARY) { submit() },
+        body.addView(button(if (editing != null) tr("Lưu") else tr("Tạo mã"), BtnKind.PRIMARY) { submit() },
             lp(MATCH, dp(if (Device.isTv(this)) 56 else 52)).margins(t = dp(16)))
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
         setContentView(page)
@@ -95,19 +95,19 @@ class QrFormActivity : AppCompatActivity() {
         val cap = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         when (type) {
             QrType.LINK -> add("Link", "url", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-            QrType.TEXT -> add("Nội dung", "text", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 5)
+            QrType.TEXT -> add(tr("Nội dung"), "text", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 5)
             QrType.WIFI -> {
-                val fill = barButton(R.drawable.ic_location, "Wi-Fi đang dùng") { fillSsid() }
-                ssidInput = add("Tên Wi-Fi", "ssid", trailing = fill)
+                val fill = barButton(R.drawable.ic_location, tr("Wi-Fi đang dùng")) { fillSsid() }
+                ssidInput = add(tr("Tên Wi-Fi"), "ssid", trailing = fill)
                 if (ssidInput?.text.isNullOrEmpty()) currentSsid()?.let { ssidInput?.setText(it) }
-                if (f["sec"] != "nopass") add("Mật khẩu", "pass", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-                label("Bảo mật")
-                val opts = listOf("WPA" to "WPA/WPA2", "WEP" to "WEP", "nopass" to "Không")
+                if (f["sec"] != "nopass") add(tr("Mật khẩu"), "pass", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                label(tr("Bảo mật"))
+                val opts = listOf("WPA" to "WPA/WPA2", "WEP" to "WEP", "nopass" to tr("Không"))
                 form.addView(gridOf(opts.map { (k, l) -> QrUi.chip(this, l, f["sec"] == k) { f["sec"] = k; build() } }, 3, dp(8)),
                     lp(MATCH, WRAP).margins(b = dp(16)))
                 form.addView(hbox(12).apply {
                     minimumHeight = dp(48)
-                    addView(text("Mạng ẩn", 15f, C.INK, bold = true), lp(0, WRAP, 1f))
+                    addView(text(tr("Mạng ẩn"), 15f, C.INK, bold = true), lp(0, WRAP, 1f))
                     addView(SwitchCompat(context).apply {
                         isChecked = f["hidden"] == "1"
                         setOnCheckedChangeListener { _, c -> f["hidden"] = if (c) "1" else "0" }
@@ -115,7 +115,7 @@ class QrFormActivity : AppCompatActivity() {
                 })
             }
             QrType.BANK -> {
-                label("Ngân hàng")
+                label(tr("Ngân hàng"))
                 val b = Banks.byBin(f["bin"])
                 form.addView(hbox(12).apply {
                     minimumHeight = dp(52)
@@ -130,19 +130,19 @@ class QrFormActivity : AppCompatActivity() {
                     addView(icon(R.drawable.ic_down, C.MUTED, 20))
                     setOnClickListener { pickBank() }
                 }, lp(MATCH, WRAP).margins(b = dp(16)))
-                add("Số tài khoản", "acc", InputType.TYPE_CLASS_NUMBER)
-                add("Chủ tài khoản", "name", cap or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
-                add("Số tiền", "amount", InputType.TYPE_CLASS_NUMBER)
-                add("Nội dung", "note")
+                add(tr("Số tài khoản"), "acc", InputType.TYPE_CLASS_NUMBER)
+                add(tr("Chủ tài khoản"), "name", cap or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
+                add(tr("Số tiền"), "amount", InputType.TYPE_CLASS_NUMBER)
+                add(tr("Nội dung"), "note")
             }
             QrType.VCARD -> {
-                add("Họ tên", "name", cap)
-                add("Điện thoại", "phone", InputType.TYPE_CLASS_PHONE)
+                add(tr("Họ tên"), "name", cap)
+                add(tr("Điện thoại"), "phone", InputType.TYPE_CLASS_PHONE)
                 add("Email", "email", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-                add("Công ty", "org", cap)
-                add("Chức vụ", "job", cap)
+                add(tr("Công ty"), "org", cap)
+                add(tr("Chức vụ"), "job", cap)
                 add("Website", "web", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-                add("Địa chỉ", "addr", cap, 2)
+                add(tr("Địa chỉ"), "addr", cap, 2)
             }
             QrType.SOCIAL -> {
                 val cur = Social.of(f["net"])
@@ -173,7 +173,7 @@ class QrFormActivity : AppCompatActivity() {
     private fun fillSsid() {
         if (!Device.hasLocation(this)) { Device.requestLocation(this); return }
         val s = currentSsid()
-        if (s == null) Toast.makeText(this, "Chưa kết nối Wi-Fi", Toast.LENGTH_SHORT).show()
+        if (s == null) Toast.makeText(this, tr("Chưa kết nối Wi-Fi"), Toast.LENGTH_SHORT).show()
         else ssidInput?.setText(s)
     }
 
@@ -227,9 +227,9 @@ class QrFormActivity : AppCompatActivity() {
     private fun submit() {
         val clean = f.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() }.toMutableMap()
         if (type == QrType.WIFI && clean["sec"] == "nopass") clean.remove("pass")
-        if (!QrPayload.valid(type, clean)) { Toast.makeText(this, "Thiếu thông tin", Toast.LENGTH_SHORT).show(); return }
+        if (!QrPayload.valid(type, clean)) { Toast.makeText(this, tr("Thiếu thông tin"), Toast.LENGTH_SHORT).show(); return }
         val payload = try { QrPayload.build(type, clean) } catch (_: Exception) { "" }
-        if (payload.isEmpty() || payload.length > 2000) { Toast.makeText(this, "Nội dung quá dài", Toast.LENGTH_SHORT).show(); return }
+        if (payload.isEmpty() || payload.length > 2000) { Toast.makeText(this, tr("Nội dung quá dài"), Toast.LENGTH_SHORT).show(); return }
         val e = editing?.let { QrEntry(it.id, type, clean, it.color, it.logo, it.pinned, System.currentTimeMillis()) }
             ?: QrEntry(System.currentTimeMillis().toString(36), type, clean, QrStore.COLORS[0], "app", false, System.currentTimeMillis())
         QrStore.save(this, e)

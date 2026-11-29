@@ -67,12 +67,12 @@ class HomeFragment : Fragment() {
     private fun header(): View {
         val ctx = requireContext()
         return ctx.appBar("Utilities", null,
-            ctx.barButton(R.drawable.ic_refresh, "Làm mới") {
-                Repo.refresh(ctx) { ok -> if (isAdded && !ok) Toast.makeText(ctx, "Không kết nối được máy chủ", Toast.LENGTH_SHORT).show() }
+            ctx.barButton(R.drawable.ic_refresh, tr("Làm mới")) {
+                Repo.refresh(ctx) { ok -> if (isAdded && !ok) Toast.makeText(ctx, tr("Không kết nối được máy chủ"), Toast.LENGTH_SHORT).show() }
             },
             listOf(
-                BarMenu("Kiểm tra cập nhật") { Common.checkUpdate(requireActivity()) },
-                BarMenu("Giới thiệu") { Common.about(requireActivity()) },
+                BarMenu(tr("Kiểm tra cập nhật")) { Common.checkUpdate(requireActivity()) },
+                BarMenu(tr("Giới thiệu")) { Common.about(requireActivity()) },
             ))
     }
 
@@ -116,17 +116,17 @@ class HomeFragment : Fragment() {
         Repo.updateAvailable(ctx)?.let { u ->
             body.addView(banner(
                 R.drawable.ic_download, C.BLUE, C.BLUE_SOFT,
-                "Có bản cập nhật ${u.versionName.ifBlank { u.versionCode.toString() }}", "Xem"
+                tr("Có bản cập nhật ${u.versionName.ifBlank { u.versionCode.toString() }}"), "Xem"
             ) { startActivity(Intent(ctx, UpdateActivity::class.java)) }, lp().margins(b = ctx.dp(16)))
         }
 
         if (!Device.canInstall(ctx)) {
             body.addView(banner(
-                R.drawable.ic_shield, C.AMBER, C.AMBER_SOFT, "Cần quyền cài ứng dụng", "Bật"
+                R.drawable.ic_shield, C.AMBER, C.AMBER_SOFT, tr("Cần quyền cài ứng dụng"), tr("Bật")
             ) { Device.safeStart(ctx, Device.installPermissionIntent(ctx)) }, lp().margins(b = ctx.dp(16)))
         }
 
-        body.addView(ctx.text("Tiện ích", 16f, C.INK, bold = true), lp().margins(b = ctx.dp(12)))
+        body.addView(ctx.text(tr("Tiện ích"), 16f, C.INK, bold = true), lp().margins(b = ctx.dp(12)))
         body.addView(grid(Repo.manifest.utilities))
     }
 
@@ -187,7 +187,7 @@ class HomeFragment : Fragment() {
             setPadding(ctx.dp(6), ctx.dp(14), ctx.dp(6), ctx.dp(12))
             isFocusable = true
             isClickable = true
-            contentDescription = u.name
+            contentDescription = tr(u.name)
             if (u.type == "web" && u.icon.isNotBlank()) {
                 val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                 val frame = FrameLayout(ctx).apply {
@@ -201,7 +201,7 @@ class HomeFragment : Fragment() {
             } else {
                 addView(ctx.iconBox(iconRes, tint, bg, box, if (tv) 30 else 26, 16))
             }
-            addView(ctx.text(u.name, if (tv) 16f else if (ctx.screenWidthDp < 360) 12f else 13f, C.INK, bold = true, lines = 2).apply {
+            addView(ctx.text(tr(u.name), if (tv) 16f else if (ctx.screenWidthDp < 360) 12f else 13f, C.INK, bold = true, lines = 2).apply {
                 gravity = Gravity.CENTER
                 setLineSpacing(0f, 1.05f)
             }, lp(MATCH, WRAP).margins(t = ctx.dp(8)))

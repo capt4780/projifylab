@@ -34,9 +34,9 @@ class AppsUninstallActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Gỡ ứng dụng", { finish() },
-            barButton(com.projifylab.utilities.R.drawable.ic_refresh, "Làm mới") { render() },
-            listOf(BarMenu("Quản lý ứng dụng (hệ thống)") {
+        page.addView(appBar(tr("Gỡ ứng dụng"), { finish() },
+            barButton(com.projifylab.utilities.R.drawable.ic_refresh, tr("Làm mới")) { render() },
+            listOf(BarMenu(tr("Quản lý ứng dụng (hệ thống)")) {
                 Device.safeStart(this, android.content.Intent(android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))
             })), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
@@ -59,7 +59,7 @@ class AppsUninstallActivity : AppCompatActivity() {
             .map { it to pm.getApplicationLabel(it).toString() }
             .sortedBy { it.second.lowercase(Locale.getDefault()) }
 
-        body.addView(text("${apps.size} ứng dụng", 13f, C.MUTED), lp().apply { bottomMargin = dp(10) })
+        body.addView(text(tr("${apps.size} ứng dụng"), 13f, C.MUTED), lp().apply { bottomMargin = dp(10) })
         val list = vbox().apply {
             background = roundRect(C.CARD, dpf(20f))
             setPadding(dp(12), dp(4), dp(12), dp(4))
@@ -77,7 +77,7 @@ class AppsUninstallActivity : AppCompatActivity() {
                 val ver = Device.installedVersion(context, info.packageName)
                 col.addView(text(info.packageName + (ver?.let { " · $it" } ?: ""), 12f, C.MUTED))
                 addView(col, lp(0, WRAP, 1f))
-                addView(button("Gỡ", BtnKind.OUTLINE) { Device.uninstall(this@AppsUninstallActivity, info.packageName) }, lp(WRAP, dp(40)))
+                addView(button(tr("Gỡ"), BtnKind.OUTLINE) { Device.uninstall(this@AppsUninstallActivity, info.packageName) }, lp(WRAP, dp(40)))
             })
         }
         body.addView(list)

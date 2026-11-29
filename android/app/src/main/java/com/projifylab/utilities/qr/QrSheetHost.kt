@@ -58,12 +58,12 @@ object QrSheetHost {
         val (icon, label) = when (s) {
             is Scanned.Url -> R.drawable.ic_link to "Link"
             is Scanned.Wifi -> R.drawable.ic_wifi to "Wi-Fi"
-            is Scanned.Bank -> R.drawable.ic_bank to "Ngân hàng"
-            is Scanned.Contact -> R.drawable.ic_contact to "Danh thiếp"
-            is Scanned.Tel -> R.drawable.ic_phone to "Số điện thoại"
-            is Scanned.Sms -> R.drawable.ic_send to "Tin nhắn"
+            is Scanned.Bank -> R.drawable.ic_bank to tr("Ngân hàng")
+            is Scanned.Contact -> R.drawable.ic_contact to tr("Danh thiếp")
+            is Scanned.Tel -> R.drawable.ic_phone to tr("Số điện thoại")
+            is Scanned.Sms -> R.drawable.ic_send to tr("Tin nhắn")
             is Scanned.Mail -> R.drawable.ic_send to "Email"
-            else -> R.drawable.ic_text to "Văn bản"
+            else -> R.drawable.ic_text to tr("Văn bản")
         }
         box.addView(a.hbox(12).apply {
             addView(a.iconBox(icon, C.BLUE, C.BLUE_SOFT, 44, 22, 14))
@@ -77,57 +77,57 @@ object QrSheetHost {
         when (s) {
             is Scanned.Url -> {
                 main = s.raw
-                acts += Act("Mở", BtnKind.PRIMARY) { close(); a.startActivity(Intent(a, BrowserActivity::class.java).putExtra(BrowserActivity.EXTRA_URL, s.raw)) }
-                acts += Act("Sao chép", BtnKind.OUTLINE) { copy(a, s.raw) }
+                acts += Act(tr("Mở"), BtnKind.PRIMARY) { close(); a.startActivity(Intent(a, BrowserActivity::class.java).putExtra(BrowserActivity.EXTRA_URL, s.raw)) }
+                acts += Act(tr("Sao chép"), BtnKind.OUTLINE) { copy(a, s.raw) }
             }
             is Scanned.Wifi -> {
-                rows += "Tên" to s.ssid
-                if (s.pass.isNotEmpty()) rows += "Mật khẩu" to s.pass
-                rows += "Bảo mật" to if (s.sec.equals("nopass", true)) "Không" else s.sec.uppercase()
-                acts += Act("Kết nối", BtnKind.PRIMARY) { close(); connectWifi(a, s) }
-                if (s.pass.isNotEmpty()) acts += Act("Chép mật khẩu", BtnKind.OUTLINE) { copy(a, s.pass) }
+                rows += tr("Tên") to s.ssid
+                if (s.pass.isNotEmpty()) rows += tr("Mật khẩu") to s.pass
+                rows += tr("Bảo mật") to if (s.sec.equals("nopass", true)) tr("Không") else s.sec.uppercase()
+                acts += Act(tr("Kết nối"), BtnKind.PRIMARY) { close(); connectWifi(a, s) }
+                if (s.pass.isNotEmpty()) acts += Act(tr("Chép mật khẩu"), BtnKind.OUTLINE) { copy(a, s.pass) }
             }
             is Scanned.Bank -> {
                 val b = Banks.byBin(s.bin)
-                rows += "Ngân hàng" to (b?.short ?: s.bin)
-                rows += "Số tài khoản" to s.acc
-                if (s.name.isNotBlank()) rows += "Chủ tài khoản" to s.name
-                if (s.amount.isNotBlank()) rows += "Số tiền" to money(s.amount)
-                if (s.note.isNotBlank()) rows += "Nội dung" to s.note
-                acts += Act("Chép số tài khoản", BtnKind.PRIMARY) { copy(a, s.acc) }
-                acts += Act("Chép mã", BtnKind.OUTLINE) { copy(a, s.raw) }
+                rows += tr("Ngân hàng") to (b?.short ?: s.bin)
+                rows += tr("Số tài khoản") to s.acc
+                if (s.name.isNotBlank()) rows += tr("Chủ tài khoản") to s.name
+                if (s.amount.isNotBlank()) rows += tr("Số tiền") to money(s.amount)
+                if (s.note.isNotBlank()) rows += tr("Nội dung") to s.note
+                acts += Act(tr("Chép số tài khoản"), BtnKind.PRIMARY) { copy(a, s.acc) }
+                acts += Act(tr("Chép mã"), BtnKind.OUTLINE) { copy(a, s.raw) }
             }
             is Scanned.Contact -> {
-                if (s.name.isNotBlank()) rows += "Họ tên" to s.name
-                if (s.phone.isNotBlank()) rows += "Điện thoại" to s.phone
+                if (s.name.isNotBlank()) rows += tr("Họ tên") to s.name
+                if (s.phone.isNotBlank()) rows += tr("Điện thoại") to s.phone
                 if (s.email.isNotBlank()) rows += "Email" to s.email
-                if (s.org.isNotBlank()) rows += "Công ty" to s.org
-                if (s.job.isNotBlank()) rows += "Chức vụ" to s.job
+                if (s.org.isNotBlank()) rows += tr("Công ty") to s.org
+                if (s.job.isNotBlank()) rows += tr("Chức vụ") to s.job
                 if (s.web.isNotBlank()) rows += "Website" to s.web
-                if (s.addr.isNotBlank()) rows += "Địa chỉ" to s.addr
-                acts += Act("Lưu danh bạ", BtnKind.PRIMARY) { close(); addContact(a, s) }
-                if (s.phone.isNotBlank()) acts += Act("Gọi", BtnKind.OUTLINE) { close(); open(a, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.phone))) }
+                if (s.addr.isNotBlank()) rows += tr("Địa chỉ") to s.addr
+                acts += Act(tr("Lưu danh bạ"), BtnKind.PRIMARY) { close(); addContact(a, s) }
+                if (s.phone.isNotBlank()) acts += Act(tr("Gọi"), BtnKind.OUTLINE) { close(); open(a, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.phone))) }
             }
             is Scanned.Tel -> {
                 main = s.number
-                acts += Act("Gọi", BtnKind.PRIMARY) { close(); open(a, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.number))) }
-                acts += Act("Sao chép", BtnKind.OUTLINE) { copy(a, s.number) }
+                acts += Act(tr("Gọi"), BtnKind.PRIMARY) { close(); open(a, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.number))) }
+                acts += Act(tr("Sao chép"), BtnKind.OUTLINE) { copy(a, s.number) }
             }
             is Scanned.Sms -> {
                 main = s.number
-                if (s.body.isNotBlank()) rows += "Nội dung" to s.body
-                acts += Act("Nhắn tin", BtnKind.PRIMARY) { close(); open(a, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + s.number)).putExtra("sms_body", s.body)) }
-                acts += Act("Sao chép", BtnKind.OUTLINE) { copy(a, s.number) }
+                if (s.body.isNotBlank()) rows += tr("Nội dung") to s.body
+                acts += Act(tr("Nhắn tin"), BtnKind.PRIMARY) { close(); open(a, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + s.number)).putExtra("sms_body", s.body)) }
+                acts += Act(tr("Sao chép"), BtnKind.OUTLINE) { copy(a, s.number) }
             }
             is Scanned.Mail -> {
                 main = s.to
-                acts += Act("Gởi email", BtnKind.PRIMARY) { close(); open(a, Intent(Intent.ACTION_SENDTO, Uri.parse(s.raw))) }
-                acts += Act("Sao chép", BtnKind.OUTLINE) { copy(a, s.to) }
+                acts += Act(tr("Gởi email"), BtnKind.PRIMARY) { close(); open(a, Intent(Intent.ACTION_SENDTO, Uri.parse(s.raw))) }
+                acts += Act(tr("Sao chép"), BtnKind.OUTLINE) { copy(a, s.to) }
             }
             else -> {
                 main = s.raw
-                acts += Act("Sao chép", BtnKind.PRIMARY) { copy(a, s.raw) }
-                acts += Act("Chia sẻ", BtnKind.OUTLINE) { close(); share(a, s.raw) }
+                acts += Act(tr("Sao chép"), BtnKind.PRIMARY) { copy(a, s.raw) }
+                acts += Act(tr("Chia sẻ"), BtnKind.OUTLINE) { close(); share(a, s.raw) }
             }
         }
         main?.let {
@@ -167,13 +167,13 @@ object QrSheetHost {
 
     fun money(v: String): String {
         val n = v.filter { it.isDigit() }.toLongOrNull() ?: return v
-        return String.format(java.util.Locale.US, "%,d", n).replace(',', '.') + " đ"
+        return String.format(java.util.Locale.US, "%,d", n).replace(',', '.') + tr(" đ")
     }
 
     fun copy(ctx: Context, s: String) {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("QR", s))
-        Toast.makeText(ctx, "Đã sao chép", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, tr("Đã sao chép"), Toast.LENGTH_SHORT).show()
     }
 
     fun share(ctx: Context, s: String) {
@@ -182,7 +182,7 @@ object QrSheetHost {
 
     private fun open(ctx: Context, i: Intent) {
         try { ctx.startActivity(i) } catch (_: Exception) {
-            Toast.makeText(ctx, "Không có ứng dụng phù hợp", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("Không có ứng dụng phù hợp"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -235,7 +235,7 @@ object QrSheetHost {
                 val id = wm.addNetwork(cfg)
                 if (id >= 0) {
                     wm.disconnect(); wm.enableNetwork(id, true); wm.reconnect()
-                    Toast.makeText(a, "Đang kết nối " + w.ssid, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(a, tr("Đang kết nối ") + w.ssid, Toast.LENGTH_SHORT).show()
                     return
                 }
             } catch (_: Exception) { }

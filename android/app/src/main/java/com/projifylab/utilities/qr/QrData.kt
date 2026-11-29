@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Các loại mã QR có thể tạo. */
-enum class QrType(val key: String, val label: String) {
+enum class QrType(val key: String, private val vi: String) {
     LINK("link", "Link"),
     WIFI("wifi", "Wi-Fi"),
     BANK("bank", "Ngân hàng"),
@@ -13,13 +13,15 @@ enum class QrType(val key: String, val label: String) {
     VCARD("vcard", "Danh thiếp"),
     SOCIAL("social", "Mạng xã hội");
 
+    val label: String get() = com.projifylab.utilities.core.tr(vi)
+
     companion object {
         fun of(key: String?): QrType = values().firstOrNull { it.key == key } ?: TEXT
     }
 }
 
 /** Mạng xã hội hỗ trợ trong loại "Mạng xã hội". */
-enum class Social(val key: String, val label: String, val color: Int, val field: String) {
+enum class Social(val key: String, val label: String, val color: Int, private val fieldVi: String) {
     ZALO("zalo", "Zalo", 0xFF0068FF.toInt(), "Số điện thoại"),
     FACEBOOK("facebook", "Facebook", 0xFF1877F2.toInt(), "Tài khoản"),
     MESSENGER("messenger", "Messenger", 0xFF7B4DFF.toInt(), "Tài khoản"),
@@ -27,6 +29,8 @@ enum class Social(val key: String, val label: String, val color: Int, val field:
     YOUTUBE("youtube", "YouTube", 0xFFE02020.toInt(), "Kênh"),
     INSTAGRAM("instagram", "Instagram", 0xFFD62976.toInt(), "Tài khoản"),
     TELEGRAM("telegram", "Telegram", 0xFF229ED9.toInt(), "Tài khoản");
+
+    val field: String get() = com.projifylab.utilities.core.tr(fieldVi)
 
     fun url(raw: String): String {
         val v = raw.trim()

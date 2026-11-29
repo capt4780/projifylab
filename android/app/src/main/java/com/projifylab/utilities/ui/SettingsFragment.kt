@@ -1,23 +1,34 @@
 package com.projifylab.utilities.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.projifylab.utilities.R
+import com.projifylab.utilities.core.BarMenu
 import com.projifylab.utilities.core.BtnKind
 import com.projifylab.utilities.core.C
 import com.projifylab.utilities.core.Device
+import com.projifylab.utilities.core.DeviceInfo
+import com.projifylab.utilities.core.Fmt
 import com.projifylab.utilities.core.MATCH
+import com.projifylab.utilities.core.Prefs
 import com.projifylab.utilities.core.Repo
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
-import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.appLogo
 import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.dp
@@ -25,32 +36,57 @@ import com.projifylab.utilities.core.dpf
 import com.projifylab.utilities.core.hbox
 import com.projifylab.utilities.core.icon
 import com.projifylab.utilities.core.iconBox
+import com.projifylab.utilities.core.isWide
 import com.projifylab.utilities.core.lp
 import com.projifylab.utilities.core.margins
+import com.projifylab.utilities.core.progress
 import com.projifylab.utilities.core.roundRect
-import com.projifylab.utilities.core.screenWidthDp
 import com.projifylab.utilities.core.scrollPage
 import com.projifylab.utilities.core.text
+import com.projifylab.utilities.core.tr
 import com.projifylab.utilities.core.vbox
+import com.projifylab.utilities.download.Downloader
 
 class SettingsFragment : Fragment() {
 
     private lateinit var body: LinearLayout
+    private var checking = false
+    private var gpu: String? = null
+    private val selfJob = "projifylab-utilities-self"
+
+    private val repoListener: () -> Unit = { view?.post { render() } }
+    private val dlListener: (Downloader.Job) -> Unit = { if (it.id == selfJob) view?.post { render() } }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
         val page = ctx.vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(ctx.appBar("Cài đặt", null,
-            ctx.barButton(R.drawable.ic_download, "Kiểm tra cập nhật") { Common.checkUpdate(requireActivity()) },
+        page.addView(ctx.appBar(tr("Cài đặt"), null,
+            ctx.barButton(R.drawable.ic_copy, tr("Sao chép")) { copyInfo() },
             listOf(
-                BarMenu("Giới thiệu") { Common.about(requireActivity()) },
-                BarMenu("Thông tin ứng dụng (hệ thống)") { Device.openAppDetails(requireActivity()) },
+                BarMenu(tr("Giới thiệu")) { Common.about(requireActivity()) },
+                BarMenu(tr("Thông tin ứng dụng (hệ thống)")) { Device.openAppDetails(requireActivity()) },
             )), lp(MATCH, WRAP))
         page.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = ctx.vbox()
         page.addView(ctx.scrollPage(body), lp(MATCH, 0, 1f))
+        Thread {
+            val g = DeviceInfo.gpu()
+            body.post { gpu = g; if (isAdded) render() }
+        }.start()
         render()
         return page
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Repo.addListener(repoListener)
+        Downloader.addListener(dlListener)
+    }
+
+    override fun onStop() {
+        Repo.removeListener(repoListener)
+        Downloader.removeListener(dlListener)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -63,6 +99,8 @@ class SettingsFragment : Fragment() {
         if (!hidden) render()
     }
 
+    /* ------------------------------------------------------------ */
+
     private fun group(): LinearLayout {
         val ctx = requireContext()
         return ctx.vbox().apply {
@@ -73,82 +111,281 @@ class SettingsFragment : Fragment() {
 
     private fun divider(): View = View(requireContext()).apply { setBackgroundColor(0xFFEEF1F8.toInt()) }
 
-    private fun permRow(icon: Int, title: String, ok: Boolean, action: String, onClick: () -> Unit): View {
+    private fun section(title: String, top: Boolean): TextView {
         val ctx = requireContext()
-        return ctx.hbox(12).apply {
-            minimumHeight = ctx.dp(68)
-            setPadding(0, ctx.dp(10), 0, ctx.dp(10))
-            addView(ctx.iconBox(icon, if (ok) C.BLUE else C.AMBER, if (ok) C.BLUE_SOFT else C.AMBER_SOFT, 40, 20, 12))
-            addView(ctx.text(title, 14f, C.INK, bold = true, lines = 2), lp(0, WRAP, 1f))
-            if (ok) {
-                val r = ctx.hbox(4)
-                r.addView(ctx.icon(R.drawable.ic_check, C.GREEN, 16))
-                r.addView(ctx.text("Đã bật", 13f, C.GREEN, bold = true))
-                addView(r)
-            } else {
-                addView(ctx.button(action, BtnKind.PRIMARY, onClick).apply { minHeight = ctx.dp(40); minimumHeight = ctx.dp(40) }, lp(WRAP, ctx.dp(40)))
-            }
+        return ctx.text(title, 16f, C.INK, bold = true).apply {
+            layoutParams = lp(MATCH, WRAP).margins(t = if (top) 0 else ctx.dp(20), b = ctx.dp(10))
         }
     }
 
-    private fun infoRow(title: String, value: String): View {
+    private fun permRow(icon: Int, title: String, onClick: () -> Unit): View {
         val ctx = requireContext()
         return ctx.hbox(12).apply {
-            minimumHeight = ctx.dp(52)
-            addView(ctx.text(title, 14f, C.INK2), lp(WRAP, WRAP))
-            addView(ctx.text(value, 14f, C.INK, bold = true).apply { gravity = android.view.Gravity.END }, lp(0, WRAP, 1f))
+            minimumHeight = ctx.dp(64)
+            setPadding(0, ctx.dp(10), 0, ctx.dp(10))
+            addView(ctx.iconBox(icon, C.AMBER, C.AMBER_SOFT, 40, 20, 12))
+            addView(ctx.text(title, 15f, C.INK, bold = true, lines = 2), lp(0, WRAP, 1f))
+            addView(ctx.button(tr("Bật"), BtnKind.PRIMARY, onClick).apply { minHeight = ctx.dp(40); minimumHeight = ctx.dp(40) }, lp(WRAP, ctx.dp(40)))
         }
+    }
+
+    private fun kv(title: String, value: String): View {
+        val ctx = requireContext()
+        return ctx.hbox(12).apply {
+            minimumHeight = ctx.dp(48)
+            addView(ctx.text(title, 14f, C.INK2), lp(WRAP, WRAP))
+            addView(ctx.text(value, 14f, C.INK, bold = true).apply { gravity = Gravity.END }, lp(0, WRAP, 1f))
+        }
+    }
+
+    private fun bar(title: String, m: DeviceInfo.Mem): View {
+        val ctx = requireContext()
+        val pct = if (m.total > 0) (m.used * 100 / m.total).toInt() else 0
+        return ctx.vbox().apply {
+            setPadding(0, ctx.dp(12), 0, ctx.dp(12))
+            addView(ctx.hbox(12).apply {
+                addView(ctx.text(title, 14f, C.INK2), lp(WRAP, WRAP))
+                addView(ctx.text(DeviceInfo.gbText(m.used) + " / " + m.label + " GB", 14f, C.INK, bold = true).apply { gravity = Gravity.END }, lp(0, WRAP, 1f))
+            })
+            addView(ctx.progress().apply {
+                max = 100
+                progress = pct
+                if (Build.VERSION.SDK_INT >= 21) progressTintList = android.content.res.ColorStateList.valueOf(if (pct >= 85) C.AMBER else C.BLUE)
+            }, lp(MATCH, ctx.dp(8)).margins(t = ctx.dp(8)))
+        }
+    }
+
+    private fun devGroup(icon: Int, title: String, rows: List<View>): View {
+        val ctx = requireContext()
+        val g = group()
+        g.addView(ctx.hbox(10).apply {
+            setPadding(0, ctx.dp(12), 0, ctx.dp(8))
+            addView(ctx.iconBox(icon, C.BLUE, C.BLUE_SOFT, 32, 18, 10))
+            addView(ctx.text(title, 15f, C.INK, bold = true), lp(0, WRAP, 1f))
+        })
+        rows.forEach { r ->
+            g.addView(divider(), lp(MATCH, 1))
+            g.addView(r)
+        }
+        return g
+    }
+
+    private fun navRow(icon: Int, title: String, value: String?, onClick: () -> Unit): View {
+        val ctx = requireContext()
+        return ctx.hbox(12).apply {
+            minimumHeight = ctx.dp(64)
+            isFocusable = true
+            isClickable = true
+            background = ContextCompat.getDrawable(ctx, R.drawable.bg_row)
+            addView(ctx.iconBox(icon, C.BLUE, C.BLUE_SOFT, 40, 20, 12))
+            addView(ctx.text(title, 15f, C.INK, bold = true), lp(0, WRAP, 1f))
+            if (value != null) addView(ctx.text(value, 14f, C.INK2))
+            addView(ctx.icon(R.drawable.ic_forward, C.MUTED, 18))
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /* ------------------------------------------------------------ */
+
+    private fun updateCard(): View {
+        val ctx = requireContext()
+        val act = requireActivity()
+        val card = ctx.vbox().apply {
+            background = roundRect(C.CARD, ctx.dpf(20f))
+            setPadding(ctx.dp(16), ctx.dp(16), ctx.dp(16), ctx.dp(16))
+        }
+        val job = Downloader.get(selfJob)
+        val running = job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED)
+        val u = Repo.updateAvailable(ctx)
+        val cur = Device.appVersionName(ctx)
+
+        val row = ctx.hbox(14)
+        row.addView(ctx.appLogo(52))
+        val info = ctx.vbox()
+        info.addView(ctx.text("Utilities", 16f, C.INK, bold = true))
+        info.addView(ctx.text(if (running && u != null) "$cur → ${u.versionName}" else cur, 13f, C.MUTED), lp(MATCH, WRAP).margins(t = ctx.dp(2)))
+        row.addView(info, lp(0, WRAP, 1f))
+
+        when {
+            running -> {
+                row.addView(ctx.text("${(job!!.fraction * 100).toInt()}%", 15f, C.BLUE, bold = true))
+                card.addView(row)
+                card.addView(ctx.progress().apply { max = 1000; progress = (job.fraction * 1000).toInt() }, lp(MATCH, ctx.dp(8)).margins(t = ctx.dp(12)))
+                card.addView(ctx.text(Fmt.size(job.done) + " / " + Fmt.size(job.total), 13f, C.MUTED), lp(MATCH, WRAP).margins(t = ctx.dp(6)))
+                card.isClickable = true
+                card.setOnClickListener { startActivity(Intent(ctx, UpdateActivity::class.java)) }
+            }
+            u != null -> {
+                info.addView(status(tr("Có bản") + " " + u.versionName + (if (u.size > 0) " · " + Fmt.size(u.size) else ""), C.BLUE_DARK, C.BLUE))
+                row.addView(ctx.button(tr("Cập nhật"), BtnKind.PRIMARY) { startActivity(Intent(ctx, UpdateActivity::class.java)) }, lp(WRAP, ctx.dp(44)))
+                card.addView(row)
+            }
+            else -> {
+                val failed = Repo.lastError != null && !checking
+                info.addView(if (checking) status(tr("Đang kiểm tra…"), C.MUTED, C.MUTED)
+                    else if (failed) status(tr("Không kết nối được máy chủ"), C.RED, C.RED)
+                    else status(tr("Đã mới nhất"), C.GREEN, C.GREEN))
+                row.addView(ctx.button(tr("Kiểm tra"), BtnKind.OUTLINE) {
+                    if (checking) return@button
+                    checking = true
+                    render()
+                    Repo.refresh(act) { _ -> checking = false; if (isAdded) render() }
+                }.apply { isEnabled = !checking }, lp(WRAP, ctx.dp(44)))
+                card.addView(row)
+            }
+        }
+        return card
+    }
+
+    private fun status(s: String, color: Int, dot: Int): View {
+        val ctx = requireContext()
+        return ctx.hbox(6).apply {
+            addView(View(ctx).apply { background = roundRect(dot, ctx.dpf(4f)) }, lp(ctx.dp(8), ctx.dp(8)))
+            addView(ctx.text(s, 13f, color, bold = true), lp(0, WRAP, 1f))
+            layoutParams = lp(MATCH, WRAP).margins(t = ctx.dp(4))
+        }
+    }
+
+    private fun permissions(): View? {
+        val ctx = requireContext()
+        val act = requireActivity()
+        val rows = mutableListOf<View>()
+        if (!Device.canInstall(ctx)) rows += permRow(R.drawable.ic_store, tr("Cài ứng dụng")) { Device.safeStart(act, Device.installPermissionIntent(ctx)) }
+        if (!Device.hasAllFiles(ctx)) rows += permRow(R.drawable.ic_folder, tr("Truy cập mọi tệp")) { Device.requestAllFiles(act) }
+        if (Device.hasCameraHw(ctx) && !Device.hasCamera(ctx)) rows += permRow(R.drawable.ic_camera, "Camera") { Device.requestCamera(act) }
+        if (!Device.hasLocation(ctx)) rows += permRow(R.drawable.ic_location, tr("Vị trí")) { Device.requestLocation(act) }
+        if (Build.VERSION.SDK_INT >= 33 && !Device.hasNotify(ctx)) rows += permRow(R.drawable.ic_bell, tr("Thông báo")) { Device.requestNotify(act) }
+        if (rows.isEmpty()) return null
+        val g = group()
+        rows.forEachIndexed { i, v ->
+            if (i > 0) g.addView(divider(), lp(MATCH, 1))
+            g.addView(v)
+        }
+        return g
+    }
+
+    private fun others(): View {
+        val ctx = requireContext()
+        val g = group()
+        g.addView(navRow(R.drawable.ic_test, tr("Kiểm tra thiết bị"), null) { startActivity(Intent(ctx, DeviceTestActivity::class.java)) })
+        g.addView(divider(), lp(MATCH, 1))
+        g.addView(navRow(R.drawable.ic_lang, tr("Ngôn ngữ"), if (Prefs.lang(ctx) == Prefs.LANG_EN) "English" else tr("Tiếng Việt")) { pickLanguage() })
+        g.addView(divider(), lp(MATCH, 1))
+        g.addView(navRow(R.drawable.ic_bell, tr("Thông báo"), null) { startActivity(Intent(ctx, NotifyActivity::class.java)) })
+        return g
+    }
+
+    private fun deviceGroups(): List<View> {
+        val ctx = requireContext()
+        val chipRows = mutableListOf(kv(tr("Tên chip"), DeviceInfo.chip()), kv(tr("Số nhân"), DeviceInfo.cpuText()))
+        gpu?.takeIf { it.isNotBlank() }?.let { chipRows += kv("GPU", it) }
+        return listOf(
+            devGroup(R.drawable.ic_phone, tr("Máy"), listOf(kv(tr("Tên thiết bị"), Device.deviceName(ctx)), kv(tr("Hệ điều hành"), Device.androidShort()))),
+            devGroup(R.drawable.ic_chip, "Chip", chipRows),
+            devGroup(R.drawable.ic_disk, tr("Bộ nhớ"), listOf(bar(tr("Dung lượng"), DeviceInfo.storage()), bar("RAM", DeviceInfo.ram(ctx)))),
+            devGroup(R.drawable.ic_desktop, tr("Màn hình"), listOf(kv(tr("Độ phân giải"), DeviceInfo.resolution(ctx)), kv(tr("Tần số quét"), "${DeviceInfo.maxHz(ctx)} Hz"))),
+        )
     }
 
     private fun render() {
         if (!isAdded || !::body.isInitialized) return
         val ctx = requireContext()
-        val act = requireActivity()
         body.removeAllViews()
+        val gap = ctx.dp(12)
+        val perms = permissions()
+        val devs = deviceGroups()
 
-        val wide = ctx.screenWidthDp >= 840
-        val columns = ctx.hbox().apply { gravity = android.view.Gravity.TOP }
-        val left = ctx.vbox()
-        val right = if (wide) ctx.vbox() else left
-
-        // Chỉ hiện quyền chưa cấp.
-        val rows = mutableListOf<View>()
-        if (!Device.canInstall(ctx)) rows += permRow(R.drawable.ic_store, "Cài ứng dụng", false, "Bật") {
-            Device.safeStart(act, Device.installPermissionIntent(ctx))
-        }
-        if (!Device.hasAllFiles(ctx)) rows += permRow(R.drawable.ic_folder, "Truy cập mọi tệp", false, "Bật") { Device.requestAllFiles(act) }
-        if (Device.hasCameraHw(ctx) && !Device.hasCamera(ctx)) rows += permRow(R.drawable.ic_camera, "Camera", false, "Bật") { Device.requestCamera(act) }
-        if (!Device.hasLocation(ctx)) rows += permRow(R.drawable.ic_location, "Vị trí", false, "Bật") { Device.requestLocation(act) }
-        if (Build.VERSION.SDK_INT >= 33 && !Device.hasNotify(ctx)) rows += permRow(R.drawable.ic_bell, "Thông báo", false, "Bật") { Device.requestNotify(act) }
-
-        if (rows.isNotEmpty()) {
-            left.addView(ctx.text("Quyền", 16f, C.INK, bold = true), lp().margins(b = ctx.dp(10)))
-            val perms = group()
-            rows.forEachIndexed { i, v ->
-                if (i > 0) perms.addView(divider(), lp(MATCH, 1))
-                perms.addView(v)
-            }
-            left.addView(perms)
-        }
-
-        right.addView(ctx.text("Thiết bị", 16f, C.INK, bold = true), lp().margins(t = if (wide || rows.isEmpty()) 0 else ctx.dp(24), b = ctx.dp(10)))
-        val dev = group()
-        listOf(
-            "Tên thiết bị" to Device.deviceName(ctx),
-            "Hệ điều hành" to Device.androidShort(),
-            "ProjifyLab Utilities" to Device.appVersionName(ctx),
-        ).forEachIndexed { i, (k, v) ->
-            if (i > 0) dev.addView(divider(), lp(MATCH, 1))
-            dev.addView(infoRow(k, v))
-        }
-        right.addView(dev)
-
-        if (wide && rows.isNotEmpty()) {
-            columns.addView(left, lp(0, WRAP, 1f))
-            columns.addView(right, lp(0, WRAP, 1f).margins(l = ctx.dp(20)))
-            body.addView(columns)
+        if (ctx.isWide()) {
+            val cols = ctx.hbox().apply { gravity = Gravity.TOP }
+            val c1 = ctx.vbox(); val c2 = ctx.vbox(); val c3 = ctx.vbox()
+            c1.addView(updateCard())
+            if (perms != null) { c1.addView(section(tr("Quyền"), false)); c1.addView(perms) }
+            c1.addView(section(tr("Khác"), false)); c1.addView(others())
+            c2.addView(section(tr("Thiết bị"), true))
+            devs.take(2).forEachIndexed { i, v -> c2.addView(v, lp(MATCH, WRAP).margins(t = if (i > 0) gap else 0)) }
+            c3.addView(section(" ", true))
+            devs.drop(2).forEachIndexed { i, v -> c3.addView(v, lp(MATCH, WRAP).margins(t = if (i > 0) gap else 0)) }
+            cols.addView(c1, lp(0, WRAP, 1f))
+            cols.addView(c2, lp(0, WRAP, 1f).margins(l = ctx.dp(20)))
+            cols.addView(c3, lp(0, WRAP, 1f).margins(l = ctx.dp(20)))
+            body.addView(cols)
         } else {
-            body.addView(left)
+            body.addView(updateCard())
+            if (perms != null) { body.addView(section(tr("Quyền"), false)); body.addView(perms) }
+            body.addView(section(tr("Thiết bị"), false))
+            devs.forEachIndexed { i, v -> body.addView(v, lp(MATCH, WRAP).margins(t = if (i > 0) gap else 0)) }
+            body.addView(section(tr("Khác"), false))
+            body.addView(others())
         }
+    }
+
+    /* ------------------------------------------------------------ */
+
+    private fun infoText(): String {
+        val ctx = requireContext()
+        val ram = DeviceInfo.ram(ctx); val st = DeviceInfo.storage()
+        return listOfNotNull(
+            tr("Tên thiết bị") + ": " + Device.deviceName(ctx),
+            tr("Hệ điều hành") + ": " + Device.androidShort(),
+            tr("Tên chip") + ": " + DeviceInfo.chip(),
+            tr("Số nhân") + ": " + DeviceInfo.cpuText(),
+            gpu?.takeIf { it.isNotBlank() }?.let { "GPU: $it" },
+            tr("Dung lượng") + ": " + DeviceInfo.gbText(st.used) + " / " + st.label + " GB",
+            "RAM: " + DeviceInfo.gbText(ram.used) + " / " + ram.label + " GB",
+            tr("Độ phân giải") + ": " + DeviceInfo.resolution(ctx),
+            tr("Tần số quét") + ": " + DeviceInfo.maxHz(ctx) + " Hz",
+            "Utilities: " + Device.appVersionName(ctx),
+        ).joinToString("\n")
+    }
+
+    private fun copyInfo() {
+        val ctx = requireContext()
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Utilities", infoText()))
+        Toast.makeText(ctx, tr("Đã sao chép"), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun pickLanguage() {
+        val ctx = requireContext()
+        val dlg = BottomSheetDialog(ctx)
+        val box = ctx.vbox().apply {
+            setPadding(ctx.dp(20), ctx.dp(20), ctx.dp(20), ctx.dp(24))
+            background = roundRect(C.CARD, ctx.dpf(24f))
+        }
+        box.addView(ctx.hbox(12).apply {
+            addView(ctx.iconBox(R.drawable.ic_lang, C.BLUE, C.BLUE_SOFT, 40, 20, 12))
+            addView(ctx.text(tr("Ngôn ngữ"), 18f, C.INK, bold = true), lp(0, WRAP, 1f))
+        }, lp(MATCH, WRAP).margins(b = ctx.dp(8)))
+        val cur = Prefs.lang(ctx)
+        listOf(Prefs.LANG_VI to tr("Tiếng Việt"), Prefs.LANG_EN to "English").forEachIndexed { i, (k, label) ->
+            if (i > 0) box.addView(divider(), lp(MATCH, 1))
+            box.addView(ctx.hbox(12).apply {
+                minimumHeight = ctx.dp(56)
+                isFocusable = true
+                isClickable = true
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_row)
+                setPadding(ctx.dp(4), 0, ctx.dp(4), 0)
+                addView(ctx.text(label, 16f, C.INK, bold = true), lp(0, WRAP, 1f))
+                if (k == cur) addView(ctx.icon(R.drawable.ic_check, C.BLUE, 22))
+                setOnClickListener {
+                    dlg.dismiss()
+                    if (k != cur) applyLanguage(k)
+                }
+            })
+        }
+        dlg.setContentView(box)
+        dlg.setOnShowListener { dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(0) }
+        dlg.show()
+    }
+
+    private fun applyLanguage(lang: String) {
+        val act = requireActivity()
+        Prefs.setLang(act, lang)
+        com.projifylab.utilities.core.L.en = lang == Prefs.LANG_EN
+        // Mở lại toàn bộ màn hình để mọi chữ đổi theo ngôn ngữ mới.
+        act.startActivity(Intent(act, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_SETTINGS))
+        act.overridePendingTransition(0, 0)
     }
 }

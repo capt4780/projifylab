@@ -72,7 +72,7 @@ class QrResultActivity : AppCompatActivity() {
                 render()
             }
         } catch (_: Exception) {
-            Toast.makeText(this, "Không đọc được ảnh", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Không đọc được ảnh"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -95,15 +95,15 @@ class QrResultActivity : AppCompatActivity() {
 
     private fun buildBar() {
         page.removeAllViews()
-        pinBtn = barButton(R.drawable.ic_pin, if (entry.pinned) "Bỏ ghim" else "Ghim", active = entry.pinned) {
+        pinBtn = barButton(R.drawable.ic_pin, if (entry.pinned) tr("Bỏ ghim") else "Ghim", active = entry.pinned) {
             entry.pinned = !entry.pinned
             QrStore.save(this, entry)
-            Toast.makeText(this, if (entry.pinned) "Đã ghim" else "Đã bỏ ghim", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (entry.pinned) tr("Đã ghim") else tr("Đã bỏ ghim"), Toast.LENGTH_SHORT).show()
             render()
         }
         bar = appBar(entry.title, { finish() }, pinBtn, listOf(
-            BarMenu("Sửa") { startActivity(Intent(this, QrFormActivity::class.java).putExtra(QrFormActivity.EXTRA_ID, entry.id)) },
-            BarMenu("Xoá") { QrStore.delete(this, entry.id); finish() },
+            BarMenu(tr("Sửa")) { startActivity(Intent(this, QrFormActivity::class.java).putExtra(QrFormActivity.EXTRA_ID, entry.id)) },
+            BarMenu(tr("Xoá")) { QrStore.delete(this, entry.id); finish() },
         ))
         page.addView(bar, lp(MATCH, WRAP))
         page.addView(barLine(), lp(MATCH, 1))
@@ -136,13 +136,13 @@ class QrResultActivity : AppCompatActivity() {
 
         val tools = vbox()
         val colors = card(16)
-        colors.addView(text("Màu", 13f, C.INK2, bold = true), lp(MATCH, WRAP).margins(b = dp(10)))
+        colors.addView(text(tr("Màu"), 13f, C.INK2, bold = true), lp(MATCH, WRAP).margins(b = dp(10)))
         val sw = hbox(10)
         QrStore.COLORS.forEach { c ->
             sw.addView(FrameLayout(this).apply {
                 isFocusable = true
                 isClickable = true
-                contentDescription = "Màu"
+                contentDescription = tr("Màu")
                 background = if (c == entry.color) roundRect(c, dpf(20f), C.WHITE, dp(3)) else roundRect(c, dpf(20f))
                 foregroundRing(this, c == entry.color)
                 setOnClickListener { entry.color = c; QrStore.save(this@QrResultActivity, entry); render() }
@@ -157,16 +157,16 @@ class QrResultActivity : AppCompatActivity() {
         val logo = card(16)
         logo.addView(text("Logo", 13f, C.INK2, bold = true), lp(MATCH, WRAP).margins(b = dp(10)))
         logo.addView(gridOf(listOf(
-            QrUi.chip(this, "Ứng dụng", entry.logo == "app") { setLogo("app") },
-            QrUi.chip(this, "Ảnh", entry.logo == "custom") { logoPicker.launch("image/*") },
-            QrUi.chip(this, "Tắt", entry.logo == "none") { setLogo("none") },
+            QrUi.chip(this, tr("Ứng dụng"), entry.logo == "app") { setLogo("app") },
+            QrUi.chip(this, tr("Ảnh"), entry.logo == "custom") { logoPicker.launch("image/*") },
+            QrUi.chip(this, tr("Tắt"), entry.logo == "none") { setLogo("none") },
         ), 3, dp(8)), lp(MATCH, WRAP))
         tools.addView(logo, lp(MATCH, WRAP).margins(t = dp(12)))
 
         val acts = gridOf(listOf(
-            button("Lưu ảnh", BtnKind.PRIMARY) { saveImage() },
-            button("Chia sẻ", BtnKind.OUTLINE) { shareImage() },
-            button("Toàn màn hình", BtnKind.OUTLINE) { QrFullActivity.open(this, entry.id) },
+            button(tr("Lưu ảnh"), BtnKind.PRIMARY) { saveImage() },
+            button(tr("Chia sẻ"), BtnKind.OUTLINE) { shareImage() },
+            button(tr("Toàn màn hình"), BtnKind.OUTLINE) { QrFullActivity.open(this, entry.id) },
         ), if (wide) 3 else 2, dp(10))
         tools.addView(acts, lp(MATCH, WRAP).margins(t = dp(16)))
 
@@ -222,7 +222,7 @@ class QrResultActivity : AppCompatActivity() {
     private fun fileName() = "QR_" + QrPayload.ascii(entry.title).replace(' ', '_').take(40).ifBlank { entry.id } + ".png"
 
     private val storagePerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) saveImage() else Toast.makeText(this, "Chưa có quyền lưu ảnh", Toast.LENGTH_SHORT).show()
+        if (ok) saveImage() else Toast.makeText(this, tr("Chưa có quyền lưu ảnh"), Toast.LENGTH_SHORT).show()
     }
 
     @Suppress("DEPRECATION")
@@ -250,7 +250,7 @@ class QrResultActivity : AppCompatActivity() {
                     true
                 }
             } catch (_: Throwable) { false }
-            runOnUiThread { Toast.makeText(this, if (ok) "Đã lưu vào Ảnh" else "Không lưu được", Toast.LENGTH_SHORT).show() }
+            runOnUiThread { Toast.makeText(this, if (ok) tr("Đã lưu vào Ảnh") else tr("Không lưu được"), Toast.LENGTH_SHORT).show() }
         }.start()
     }
 
@@ -263,7 +263,7 @@ class QrResultActivity : AppCompatActivity() {
                 FileProvider.getUriForFile(this, "$packageName.files", out)
             } catch (_: Throwable) { null }
             runOnUiThread {
-                if (uri == null) { Toast.makeText(this, "Không chia sẻ được", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                if (uri == null) { Toast.makeText(this, tr("Không chia sẻ được"), Toast.LENGTH_SHORT).show(); return@runOnUiThread }
                 val i = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 try { startActivity(Intent.createChooser(i, null)) } catch (_: Exception) { }

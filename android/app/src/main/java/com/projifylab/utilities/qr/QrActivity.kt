@@ -38,8 +38,8 @@ class QrActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Tạo mã QR", { finish() }, null, listOf(
-            BarMenu("Xoá gần đây") { QrStore.clearRecent(this); render() },
+        page.addView(appBar(tr("Tạo mã QR"), { finish() }, null, listOf(
+            BarMenu(tr("Xoá gần đây")) { QrStore.clearRecent(this); render() },
         )), lp(MATCH, WRAP))
         page.addView(barLine(), lp(MATCH, 1))
         body = vbox()
@@ -62,8 +62,8 @@ class QrActivity : AppCompatActivity() {
         val all = QrStore.all(this)
         val pinned = all.filter { it.pinned }
         val recent = all.filter { !it.pinned }
-        if (pinned.isNotEmpty()) section("Đã ghim", pinned)
-        if (recent.isNotEmpty()) section("Gần đây", recent)
+        if (pinned.isNotEmpty()) section(tr("Đã ghim"), pinned)
+        if (recent.isNotEmpty()) section(tr("Gần đây"), recent)
     }
 
     private fun tile(t: QrType): View {

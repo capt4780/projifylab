@@ -249,7 +249,7 @@ fun Context.barButton(res: Int, desc: String, tint: Int = C.INK, active: Boolean
 
 /** Nút Quét QR nền xanh, luôn ở bên phải topbar. */
 fun Context.scanButton(): FrameLayout = FrameLayout(this).apply {
-    contentDescription = "Quét QR"
+    contentDescription = tr("Quét QR")
     isFocusable = true
     isClickable = true
     val tv = Device.isTv(context)
@@ -295,7 +295,7 @@ fun Context.appBar(
     minimumHeight = dp(if (tv) 76 else 64)
     setPadding(if (onBack != null) pad - dp(12) else pad, dp(8), pad - dp(12), dp(8))
     if (onBack != null) {
-        addView(barButton(R.drawable.ic_back, "Quay lại") { onBack() })
+        addView(barButton(R.drawable.ic_back, tr("Quay lại")) { onBack() })
     } else {
         addView(appLogo(if (tv) 44 else 36).apply {
             (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(12)

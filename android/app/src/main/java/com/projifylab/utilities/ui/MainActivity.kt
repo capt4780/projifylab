@@ -31,9 +31,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var nav: NavigationBarView
     private val tabs = listOf(
-        Triple(TAB_HOME, "Tiện ích", R.drawable.ic_grid),
-        Triple(TAB_ACTIVITY, "Hoạt động", R.drawable.ic_activity),
-        Triple(TAB_SETTINGS, "Cài đặt", R.drawable.ic_settings),
+        Triple(TAB_HOME, tr("Tiện ích"), R.drawable.ic_grid),
+        Triple(TAB_ACTIVITY, tr("Hoạt động"), R.drawable.ic_activity),
+        Triple(TAB_SETTINGS, tr("Cài đặt"), R.drawable.ic_settings),
     )
     private var current = TAB_HOME
 

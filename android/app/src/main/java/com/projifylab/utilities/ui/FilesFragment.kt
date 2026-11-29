@@ -65,12 +65,12 @@ class FilesFragment : Fragment(), BackHandler {
         root = volumeRootOf(dir) ?: Environment.getExternalStorageDirectory()
 
         val page = ctx.vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(ctx.appBar("Quản lý file", { requireActivity().finish() },
-            ctx.barButton(R.drawable.ic_up, "Lên thư mục cha") { onBack() },
+        page.addView(ctx.appBar(tr("Quản lý file"), { requireActivity().finish() },
+            ctx.barButton(R.drawable.ic_up, tr("Lên thư mục cha")) { onBack() },
             listOf(
-                BarMenu("Làm mới") { render() },
-                BarMenu("Hiện / ẩn file ẩn") { showHidden = !showHidden; render() },
-                BarMenu("Về bộ nhớ trong") { openPath(Environment.getExternalStorageDirectory().absolutePath) },
+                BarMenu(tr("Làm mới")) { render() },
+                BarMenu(tr("Hiện / ẩn file ẩn")) { showHidden = !showHidden; render() },
+                BarMenu(tr("Về bộ nhớ trong")) { openPath(Environment.getExternalStorageDirectory().absolutePath) },
             )), lp(MATCH, WRAP))
         page.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = ctx.vbox()
@@ -121,14 +121,14 @@ class FilesFragment : Fragment(), BackHandler {
     /* ---------------- Ổ lưu trữ ---------------- */
 
     private fun volumes(): List<Pair<String, File>> {
-        val out = mutableListOf("Bộ nhớ trong" to Environment.getExternalStorageDirectory())
+        val out = mutableListOf(tr("Bộ nhớ trong") to Environment.getExternalStorageDirectory())
         val ctx = context ?: return out
         ctx.getExternalFilesDirs(null).filterNotNull().forEach { f ->
             val p = f.absolutePath
             val idx = p.indexOf("/Android/")
             if (idx > 0) {
                 val r = File(p.substring(0, idx))
-                if (out.none { it.second.absolutePath == r.absolutePath }) out += ("Thẻ nhớ / USB" to r)
+                if (out.none { it.second.absolutePath == r.absolutePath }) out += (tr("Thẻ nhớ / USB") to r)
             }
         }
         return out
@@ -147,8 +147,8 @@ class FilesFragment : Fragment(), BackHandler {
         if (!Device.hasAllFiles(ctx)) {
             body.addView(ctx.card(20).apply {
                 addView(ctx.iconBox(R.drawable.ic_folder, C.AMBER, C.AMBER_SOFT, 48, 24, 14))
-                addView(ctx.text("Cần quyền truy cập file", 16f, C.INK, bold = true), lp().margins(t = ctx.dp(12)))
-                addView(ctx.button("Cấp quyền", BtnKind.PRIMARY) { Device.requestAllFiles(requireActivity()) }, lp(WRAP, WRAP).margins(t = ctx.dp(14)))
+                addView(ctx.text(tr("Cần quyền truy cập file"), 16f, C.INK, bold = true), lp().margins(t = ctx.dp(12)))
+                addView(ctx.button(tr("Cấp quyền"), BtnKind.PRIMARY) { Device.requestAllFiles(requireActivity()) }, lp(WRAP, WRAP).margins(t = ctx.dp(14)))
             })
             return
         }
@@ -161,7 +161,7 @@ class FilesFragment : Fragment(), BackHandler {
             val used = total - free
             body.addView(ctx.card(16).apply {
                 val row = ctx.hbox(8)
-                row.addView(ctx.text(volumes().firstOrNull { it.second.absolutePath == root.absolutePath }?.first ?: "Bộ nhớ", 14f, C.INK, bold = true), lp(0, WRAP, 1f))
+                row.addView(ctx.text(volumes().firstOrNull { it.second.absolutePath == root.absolutePath }?.first ?: tr("Bộ nhớ"), 14f, C.INK, bold = true), lp(0, WRAP, 1f))
                 row.addView(ctx.text("${Fmt.size(used)} / ${Fmt.size(total)}", 12f, C.MUTED))
                 addView(row)
                 addView(ctx.progress().apply { progress = if (total > 0) ((used * 1000) / total).toInt() else 0 }, lp(MATCH, ctx.dp(8)).margins(t = ctx.dp(10)))
@@ -185,9 +185,9 @@ class FilesFragment : Fragment(), BackHandler {
         val quick = com.projifylab.utilities.core.EqualRow(ctx)
         val q = listOf(
             Triple("APK", R.drawable.ic_store, C.BLUE) to { scanApk() },
-            Triple("Ảnh", R.drawable.ic_image, C.PURPLE) to { go(File(root, Environment.DIRECTORY_DCIM)) },
-            Triple("Tài liệu", R.drawable.ic_doc, 0xFF0E7E99.toInt()) to { go(File(root, "Documents")) },
-            Triple("Tải xuống", R.drawable.ic_download, C.BLUE) to { go(File(root, Environment.DIRECTORY_DOWNLOADS)) },
+            Triple(tr("Ảnh"), R.drawable.ic_image, C.PURPLE) to { go(File(root, Environment.DIRECTORY_DCIM)) },
+            Triple(tr("Tài liệu"), R.drawable.ic_doc, 0xFF0E7E99.toInt()) to { go(File(root, "Documents")) },
+            Triple(tr("Tải xuống"), R.drawable.ic_download, C.BLUE) to { go(File(root, Environment.DIRECTORY_DOWNLOADS)) },
         )
         q.forEachIndexed { i, (meta, action) ->
             val (label, icon, tint) = meta
@@ -207,9 +207,9 @@ class FilesFragment : Fragment(), BackHandler {
 
         // Đường dẫn
         val results = apkResults
-        val crumb = if (results != null) "Tất cả file APK" else {
+        val crumb = if (results != null) tr("Tất cả file APK") else {
             val rel = dir.absolutePath.removePrefix(root.absolutePath).trim('/')
-            (vols.firstOrNull { it.second.absolutePath == root.absolutePath }?.first ?: "Bộ nhớ") + if (rel.isNotEmpty()) " › " + rel.replace("/", " › ") else ""
+            (vols.firstOrNull { it.second.absolutePath == root.absolutePath }?.first ?: tr("Bộ nhớ")) + if (rel.isNotEmpty()) " › " + rel.replace("/", " › ") else ""
         }
         body.addView(ctx.text(crumb, 13f, C.INK2, bold = true).apply { ellipsize = TextUtils.TruncateAt.START }, lp().margins(b = ctx.dp(10)))
 
@@ -221,9 +221,9 @@ class FilesFragment : Fragment(), BackHandler {
                 .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.getDefault()) }))
         }
         if (scanning) {
-            listCard.addView(ctx.text("Đang tìm file APK…", 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, ctx.dp(64)))
+            listCard.addView(ctx.text(tr("Đang tìm file APK…"), 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, ctx.dp(64)))
         } else if (entries.isEmpty()) {
-            listCard.addView(ctx.text("Thư mục trống", 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, ctx.dp(64)))
+            listCard.addView(ctx.text(tr("Thư mục trống"), 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, ctx.dp(64)))
         } else {
             entries.take(800).forEach { listCard.addView(row(it)) }
         }
@@ -255,11 +255,11 @@ class FilesFragment : Fragment(), BackHandler {
             col.addView(ctx.text(f.name, 14f, C.INK, bold = true).apply { ellipsize = TextUtils.TruncateAt.MIDDLE })
             val meta = if (f.isDirectory) {
                 val n = f.list()?.count { !it.startsWith(".") } ?: 0
-                "$n mục"
+                tr("$n mục")
             } else "${Fmt.size(f.length())} · ${Fmt.date(f.lastModified())}"
             col.addView(ctx.text(meta, 12f, C.MUTED))
             addView(col, lp(0, WRAP, 1f))
-            val more = ctx.iconButton(R.drawable.ic_more, "Thao tác") {}
+            val more = ctx.iconButton(R.drawable.ic_more, tr("Thao tác")) {}
             more.background = ContextCompat.getDrawable(ctx, R.drawable.bg_row)
             more.setOnClickListener { menu(it, f) }
             addView(more)
@@ -284,9 +284,9 @@ class FilesFragment : Fragment(), BackHandler {
             val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase(Locale.US)) ?: "*/*"
             val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivity(Intent.createChooser(i, "Mở bằng"))
+            startActivity(Intent.createChooser(i, tr("Mở bằng")))
         } catch (e: Exception) {
-            Toast.makeText(ctx, "Không có ứng dụng mở được file này", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("Không có ứng dụng mở được file này"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -296,19 +296,19 @@ class FilesFragment : Fragment(), BackHandler {
             val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase(Locale.US)) ?: "*/*"
             val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivity(Intent.createChooser(i, "Chia sẻ"))
+            startActivity(Intent.createChooser(i, tr("Chia sẻ")))
         } catch (e: Exception) {
-            Toast.makeText(ctx, "Không chia sẻ được", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, tr("Không chia sẻ được"), Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun menu(anchor: View, f: File) {
         val pm = PopupMenu(requireContext(), anchor, Gravity.END)
-        pm.menu.add(0, 1, 0, if (f.isDirectory) "Mở thư mục" else "Mở")
-        if (f.extension.equals("apk", true)) pm.menu.add(0, 2, 1, "Cài đặt")
-        if (f.isFile) pm.menu.add(0, 3, 2, "Chia sẻ")
-        pm.menu.add(0, 4, 3, "Đổi tên")
-        pm.menu.add(0, 5, 4, "Xoá")
+        pm.menu.add(0, 1, 0, if (f.isDirectory) tr("Mở thư mục") else tr("Mở"))
+        if (f.extension.equals("apk", true)) pm.menu.add(0, 2, 1, tr("Cài đặt"))
+        if (f.isFile) pm.menu.add(0, 3, 2, tr("Chia sẻ"))
+        pm.menu.add(0, 4, 3, tr("Đổi tên"))
+        pm.menu.add(0, 5, 4, tr("Xoá"))
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> open(f)
@@ -334,36 +334,36 @@ class FilesFragment : Fragment(), BackHandler {
             addView(input)
         }
         AlertDialog.Builder(ctx)
-            .setTitle("Đổi tên")
+            .setTitle(tr("Đổi tên"))
             .setView(box)
-            .setPositiveButton("Lưu") { _, _ ->
+            .setPositiveButton(tr("Lưu")) { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty() || name.contains('/')) return@setPositiveButton
                 val target = File(f.parentFile, name)
                 if (target.exists()) {
-                    Toast.makeText(ctx, "Tên này đã có", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, tr("Tên này đã có"), Toast.LENGTH_SHORT).show()
                 } else if (!f.renameTo(target)) {
-                    Toast.makeText(ctx, "Không đổi tên được", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, tr("Không đổi tên được"), Toast.LENGTH_SHORT).show()
                 }
                 apkResults = apkResults?.map { if (it == f) target else it }
                 render()
             }
-            .setNegativeButton("Huỷ", null)
+            .setNegativeButton(tr("Huỷ"), null)
             .show()
     }
 
     private fun delete(f: File) {
         val ctx = requireContext()
         AlertDialog.Builder(ctx)
-            .setTitle("Xoá ${f.name}?")
-            .apply { if (f.isDirectory) setMessage("Xoá cả nội dung bên trong.") }
-            .setPositiveButton("Xoá") { _, _ ->
+            .setTitle(tr("Xoá ${f.name}?"))
+            .apply { if (f.isDirectory) setMessage(tr("Xoá cả nội dung bên trong.")) }
+            .setPositiveButton(tr("Xoá")) { _, _ ->
                 val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
-                if (!ok) Toast.makeText(ctx, "Không xoá được", Toast.LENGTH_SHORT).show()
+                if (!ok) Toast.makeText(ctx, tr("Không xoá được"), Toast.LENGTH_SHORT).show()
                 apkResults = apkResults?.filter { it.exists() }
                 render()
             }
-            .setNegativeButton("Huỷ", null)
+            .setNegativeButton(tr("Huỷ"), null)
             .show()
     }
 

@@ -66,17 +66,17 @@ class ScanActivity : AppCompatActivity() {
             setBackgroundColor(C.CARD)
             val pad = pagePad()
             setPadding(pad, dp(16), pad, dp(20))
-            addView(button("Từ ảnh", BtnKind.OUTLINE) { pickImage() }.apply {
+            addView(button(tr("Từ ảnh"), BtnKind.OUTLINE) { pickImage() }.apply {
                 setCompoundDrawablesRelativeWithIntrinsicBounds(tinted(R.drawable.ic_image), null, null, null)
                 compoundDrawablePadding = dp(8)
             }, lp(0, dp(52), 1f))
-            if (pick) addView(button("Nhập mã", BtnKind.OUTLINE) { finish() }, lp(0, dp(52), 1f))
+            if (pick) addView(button(tr("Nhập mã"), BtnKind.OUTLINE) { finish() }, lp(0, dp(52), 1f))
         }
-        val menu = if (pick) listOf(BarMenu("Nhập mã") { finish() }, BarMenu("Quét từ ảnh") { pickImage() })
-            else listOf(BarMenu("Quét từ ảnh") { pickImage() }, BarMenu("Tạo mã QR") { startActivity(Intent(this, com.projifylab.utilities.qr.QrActivity::class.java)) })
+        val menu = if (pick) listOf(BarMenu(tr("Nhập mã")) { finish() }, BarMenu(tr("Quét từ ảnh")) { pickImage() })
+            else listOf(BarMenu(tr("Quét từ ảnh")) { pickImage() }, BarMenu(tr("Tạo mã QR")) { startActivity(Intent(this, com.projifylab.utilities.qr.QrActivity::class.java)) })
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Quét mã QR", { finish() },
-            barButton(R.drawable.ic_flash, "Đèn flash") { toggleTorch() },
+        page.addView(appBar(tr("Quét mã QR"), { finish() },
+            barButton(R.drawable.ic_flash, tr("Đèn flash")) { toggleTorch() },
             menu, scan = false), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         page.addView(frame, lp(MATCH, 0, 1f))
@@ -91,7 +91,7 @@ class ScanActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startCamera()
         else {
-            Toast.makeText(this, "Chưa có quyền camera", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Chưa có quyền camera"), Toast.LENGTH_SHORT).show()
             if (pick) finish()
         }
     }
@@ -114,7 +114,7 @@ class ScanActivity : AppCompatActivity() {
                 val selector = when {
                     provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
                     provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
-                    else -> { Toast.makeText(this, "Máy không có camera", Toast.LENGTH_LONG).show(); finish(); return@addListener }
+                    else -> { Toast.makeText(this, tr("Máy không có camera"), Toast.LENGTH_LONG).show(); finish(); return@addListener }
                 }
                 val pv = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder()
@@ -124,7 +124,7 @@ class ScanActivity : AppCompatActivity() {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, pv, analysis)
             } catch (e: Exception) {
-                Toast.makeText(this, "Không mở được camera", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, tr("Không mở được camera"), Toast.LENGTH_LONG).show()
                 finish()
             }
         }, ContextCompat.getMainExecutor(this))
@@ -189,7 +189,7 @@ class ScanActivity : AppCompatActivity() {
             val text = try { com.projifylab.utilities.qr.QrCodec.decodeImage(this, uri) } catch (_: Throwable) { null }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                if (text == null) Toast.makeText(this, "Không tìm thấy mã QR", Toast.LENGTH_SHORT).show()
+                if (text == null) Toast.makeText(this, tr("Không tìm thấy mã QR"), Toast.LENGTH_SHORT).show()
                 else if (done.compareAndSet(false, true)) deliver(text)
             }
         }.start()
@@ -197,7 +197,7 @@ class ScanActivity : AppCompatActivity() {
 
     private fun pickImage() {
         try { imagePicker.launch("image/*") } catch (_: Exception) {
-            Toast.makeText(this, "Không mở được ảnh", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Không mở được ảnh"), Toast.LENGTH_SHORT).show()
         }
     }
 

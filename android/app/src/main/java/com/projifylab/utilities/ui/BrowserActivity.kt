@@ -101,7 +101,7 @@ class BrowserActivity : AppCompatActivity() {
         web = try {
             WebView(this).apply { id = R.id.pl_webview }
         } catch (e: Exception) {
-            Toast.makeText(this, "Máy chưa có Android System WebView. Hãy cài hoặc cập nhật WebView.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Máy chưa có Android System WebView. Hãy cài hoặc cập nhật WebView."), Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -160,7 +160,7 @@ class BrowserActivity : AppCompatActivity() {
 
         address = EditText(this).apply {
             hint = ""
-            contentDescription = "Địa chỉ web"
+            contentDescription = tr("Địa chỉ web")
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
             compoundDrawablePadding = dp(10)
             if (android.os.Build.VERSION.SDK_INT >= 23) compoundDrawableTintList = android.content.res.ColorStateList.valueOf(C.MUTED)
@@ -179,24 +179,24 @@ class BrowserActivity : AppCompatActivity() {
                 } else false
             }
         }
-        cursorBtn = if (tv) barButton(R.drawable.ic_cursor, "Chuột ảo") { setCursor(!cursorOn) } else null
+        cursorBtn = if (tv) barButton(R.drawable.ic_cursor, tr("Chuột ảo")) { setCursor(!cursorOn) } else null
         val top = if (appTitle != null) {
             appBar(appTitle ?: "", { finish() },
-                barButton(R.drawable.ic_refresh, "Tải lại") { web.reload() },
-                listOf(BarMenu("Mở bằng trình duyệt khác") {
+                barButton(R.drawable.ic_refresh, tr("Tải lại")) { web.reload() },
+                listOf(BarMenu(tr("Mở bằng trình duyệt khác")) {
                     web.url?.let { Device.safeStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
                 }))
         } else {
             val items = mutableListOf<BarMenu>()
             if (wide) {
-                items += BarMenu("Lùi") { if (web.canGoBack()) web.goBack() }
-                items += BarMenu("Tiến") { if (web.canGoForward()) web.goForward() }
-                items += BarMenu("Tải lại") { web.reload() }
+                items += BarMenu(tr("Lùi")) { if (web.canGoBack()) web.goBack() }
+                items += BarMenu(tr("Tiến")) { if (web.canGoForward()) web.goForward() }
+                items += BarMenu(tr("Tải lại")) { web.reload() }
             }
-            items += BarMenu("Trang đầu") { showStart() }
-            items += BarMenu("Bật / tắt chế độ máy tính") { toggleDesktop() }
-            if (!tv) items += BarMenu("Bật / tắt chuột ảo") { setCursor(!cursorOn) }
-            items += BarMenu("Mở bằng trình duyệt khác") {
+            items += BarMenu(tr("Trang đầu")) { showStart() }
+            items += BarMenu(tr("Bật / tắt chế độ máy tính")) { toggleDesktop() }
+            if (!tv) items += BarMenu(tr("Bật / tắt chuột ảo")) { setCursor(!cursorOn) }
+            items += BarMenu(tr("Mở bằng trình duyệt khác")) {
                 web.url?.let { Device.safeStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
             }
             appBar("", { finish() }, cursorBtn, items, middle = address)
@@ -223,11 +223,11 @@ class BrowserActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(6), dp(8), dp(6))
             }
             listOf(
-                Triple(R.drawable.ic_back, "Lùi") { if (web.canGoBack()) web.goBack() },
-                Triple(R.drawable.ic_forward, "Tiến") { if (web.canGoForward()) web.goForward() },
-                Triple(R.drawable.ic_home, "Trang đầu") { showStart() },
-                Triple(R.drawable.ic_refresh, "Tải lại") { web.reload() },
-                Triple(R.drawable.ic_desktop, "Chế độ máy tính") { toggleDesktop() },
+                Triple(R.drawable.ic_back, tr("Lùi")) { if (web.canGoBack()) web.goBack() },
+                Triple(R.drawable.ic_forward, tr("Tiến")) { if (web.canGoForward()) web.goForward() },
+                Triple(R.drawable.ic_home, tr("Trang đầu")) { showStart() },
+                Triple(R.drawable.ic_refresh, tr("Tải lại")) { web.reload() },
+                Triple(R.drawable.ic_desktop, tr("Chế độ máy tính")) { toggleDesktop() },
             ).forEach { (ic, d, cb) ->
                 val b = iconButton(ic, d) { cb() }
                 b.background = ContextCompat.getDrawable(this, R.drawable.bg_row)
@@ -312,7 +312,7 @@ class BrowserActivity : AppCompatActivity() {
         web.settings.userAgentString = if (desktop) DESKTOP_UA else mobileUa
         web.settings.useWideViewPort = true
         web.settings.loadWithOverviewMode = true
-        Toast.makeText(this, if (desktop) "Chế độ máy tính: BẬT" else "Chế độ máy tính: TẮT", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (desktop) tr("Chế độ máy tính: BẬT") else tr("Chế độ máy tính: TẮT"), Toast.LENGTH_SHORT).show()
         if (start.visibility != View.VISIBLE) web.reload()
     }
 
@@ -321,7 +321,7 @@ class BrowserActivity : AppCompatActivity() {
         if (name.endsWith(".apk", true) || mime == "application/vnd.android.package-archive") {
             Device.requestNotify(this)
             Downloader.start(this, "web-" + name.hashCode().toString(), name.removeSuffix(".apk"), url, autoInstall = true)
-            Toast.makeText(this, "Đang tải $name", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Đang tải $name"), Toast.LENGTH_SHORT).show()
             return
         }
         try {
@@ -334,7 +334,7 @@ class BrowserActivity : AppCompatActivity() {
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             }
             (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            Toast.makeText(this, "Đang tải $name", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("Đang tải $name"), Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Device.safeStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
@@ -352,7 +352,7 @@ class BrowserActivity : AppCompatActivity() {
         val content = vbox()
         val pad = pagePad()
         content.setPadding(pad, dp(24), pad, dp(24))
-        content.addView(text("Trang đã ghim", if (tv) 20f else 16f, C.INK, bold = true), lp().margins(b = dp(14)))
+        content.addView(text(tr("Trang đã ghim"), if (tv) 20f else 16f, C.INK, bold = true), lp().margins(b = dp(14)))
 
         val fixed = listOf(Bookmark("ProjifyLab", "https://projifylab.com/"), Bookmark("Google", "https://www.google.com/"))
         val fixedHosts = fixed.map { (Uri.parse(it.url).host ?: "").removePrefix("www.") }
@@ -377,7 +377,7 @@ class BrowserActivity : AppCompatActivity() {
 
         val recent = recents()
         if (recent.isNotEmpty()) {
-            content.addView(text("Gần đây", if (tv) 20f else 16f, C.INK, bold = true), lp().margins(t = dp(28), b = dp(12)))
+            content.addView(text(tr("Gần đây"), if (tv) 20f else 16f, C.INK, bold = true), lp().margins(t = dp(28), b = dp(12)))
             val list = vbox().apply { background = roundRect(C.CARD, dpf(20f)); setPadding(dp(6), dp(6), dp(6), dp(6)) }
             recent.take(8).forEach { (title, url) ->
                 list.addView(hbox(12).apply {
@@ -453,7 +453,7 @@ class BrowserActivity : AppCompatActivity() {
         cursorBtn?.let { b ->
             b.background = if (on) roundRect(C.BLUE_SOFT, dpf(14f)) else ContextCompat.getDrawable(this, R.drawable.bg_row)
             (b.getChildAt(0) as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(if (on) C.BLUE else C.INK)
-            b.contentDescription = if (on) "Chuột ảo: đang bật" else "Chuột ảo: đang tắt"
+            b.contentDescription = if (on) tr("Chuột ảo: đang bật") else tr("Chuột ảo: đang tắt")
         }
         cursor.visibility = if (on && start.visibility != View.VISIBLE) View.VISIBLE else View.GONE
         if (on) cursor.post { cursor.center() }

@@ -67,13 +67,13 @@ class StoreFragment : Fragment() {
         val ctx = requireContext()
         val root = ctx.vbox().apply { setBackgroundColor(C.BG) }
         val reload = {
-            Repo.refresh(ctx) { ok -> if (!ok && isAdded) Toast.makeText(ctx, "Không tải được danh sách: ${Repo.lastError ?: ""}", Toast.LENGTH_LONG).show() }
+            Repo.refresh(ctx) { ok -> if (!ok && isAdded) Toast.makeText(ctx, tr("Không tải được danh sách: ${Repo.lastError ?: ""}"), Toast.LENGTH_LONG).show() }
         }
         root.addView(ctx.appBar("Kho APK", { requireActivity().finish() },
-            ctx.barButton(R.drawable.ic_refresh, "Làm mới") { reload() },
+            ctx.barButton(R.drawable.ic_refresh, tr("Làm mới")) { reload() },
             listOf(
-                BarMenu("Xem hoạt động tải xuống") { MainActivity.openTab(requireActivity(), MainActivity.TAB_ACTIVITY) },
-                BarMenu("Quyền cài ứng dụng") { Device.safeStart(ctx, Device.installPermissionIntent(ctx)) },
+                BarMenu(tr("Xem hoạt động tải xuống")) { MainActivity.openTab(requireActivity(), MainActivity.TAB_ACTIVITY) },
+                BarMenu(tr("Quyền cài ứng dụng")) { Device.safeStart(ctx, Device.installPermissionIntent(ctx)) },
             )), lp(MATCH, WRAP))
         root.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
 
@@ -123,9 +123,9 @@ class StoreFragment : Fragment() {
         val updates = apps.count { hasUpdate(it) }
 
         chips.removeAllViews()
-        chips.addView(chip("Tất cả", Filter.ALL, 0))
-        chips.addView(chip("Đã cài", Filter.INSTALLED, 0))
-        chips.addView(chip("Có cập nhật", Filter.UPDATES, updates))
+        chips.addView(chip(tr("Tất cả"), Filter.ALL, 0))
+        chips.addView(chip(tr("Đã cài"), Filter.INSTALLED, 0))
+        chips.addView(chip(tr("Có cập nhật"), Filter.UPDATES, updates))
 
         list.removeAllViews()
         lastStates.clear(); bars.clear(); metas.clear()
@@ -138,10 +138,10 @@ class StoreFragment : Fragment() {
         }
         if (shown.isEmpty()) {
             val msg = when {
-                Repo.loading && apps.isEmpty() -> "Đang tải danh sách…"
-                apps.isEmpty() && Repo.lastError != null -> "Không kết nối được máy chủ"
-                apps.isEmpty() -> "Chưa có ứng dụng"
-                else -> "Không có ứng dụng nào"
+                Repo.loading && apps.isEmpty() -> tr("Đang tải danh sách…")
+                apps.isEmpty() && Repo.lastError != null -> tr("Không kết nối được máy chủ")
+                apps.isEmpty() -> tr("Chưa có ứng dụng")
+                else -> tr("Không có ứng dụng nào")
             }
             list.addView(ctx.card(24).apply {
                 gravity = Gravity.CENTER
@@ -214,9 +214,9 @@ class StoreFragment : Fragment() {
         col.addView(ctx.text(a.name, 15f, C.INK, bold = true))
         val metaText = when {
             job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED) -> progressText(job)
-            job != null && job.state == Downloader.State.PAUSED -> "Tạm dừng · ${progressText(job)}"
+            job != null && job.state == Downloader.State.PAUSED -> tr("Tạm dừng · ${progressText(job)}")
             job != null && job.state == Downloader.State.FAILED && job.error != null -> job.error ?: ""
-            ready != null -> "Đã tải · ${Fmt.size(ready.length())}"
+            ready != null -> tr("Đã tải · ${Fmt.size(ready.length())}")
             update -> listOfNotNull("v" + (a.versionName.ifBlank { a.versionCode.toString() }), a.size.takeIf { it > 0 }?.let { Fmt.size(it) }).joinToString(" · ")
             else -> listOfNotNull(a.versionName.takeIf { it.isNotBlank() }?.let { "v$it" }, a.size.takeIf { it > 0 }?.let { Fmt.size(it) }).joinToString(" · ")
         }
@@ -246,26 +246,26 @@ class StoreFragment : Fragment() {
         }
         when {
             job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED) -> {
-                add("Tạm dừng", BtnKind.OUTLINE) { Downloader.pause(a.id) }
-                add("Huỷ", BtnKind.DANGER) { Downloader.cancel(ctx, a.id) }
+                add(tr("Tạm dừng"), BtnKind.OUTLINE) { Downloader.pause(a.id) }
+                add(tr("Huỷ"), BtnKind.DANGER) { Downloader.cancel(ctx, a.id) }
             }
             job != null && job.state == Downloader.State.PAUSED -> {
-                add("Tiếp tục", BtnKind.PRIMARY) { startDownload(a) }
-                add("Huỷ", BtnKind.DANGER) { Downloader.cancel(ctx, a.id) }
+                add(tr("Tiếp tục"), BtnKind.PRIMARY) { startDownload(a) }
+                add(tr("Huỷ"), BtnKind.DANGER) { Downloader.cancel(ctx, a.id) }
             }
             ready != null && (inst == null || update) -> {
-                add("Cài đặt", BtnKind.PRIMARY) { Installer.install(ctx, ready) }
-                if (inst != null) add("Mở", BtnKind.OUTLINE, false) { Device.launch(ctx, a.pkg) }
+                add(tr("Cài đặt"), BtnKind.PRIMARY) { Installer.install(ctx, ready) }
+                if (inst != null) add(tr("Mở"), BtnKind.OUTLINE, false) { Device.launch(ctx, a.pkg) }
             }
             update -> {
-                add("Cập nhật", BtnKind.PRIMARY) { startDownload(a) }
-                add("Mở", BtnKind.OUTLINE, false) { Device.launch(ctx, a.pkg) }
+                add(tr("Cập nhật"), BtnKind.PRIMARY) { startDownload(a) }
+                add(tr("Mở"), BtnKind.OUTLINE, false) { Device.launch(ctx, a.pkg) }
             }
             inst != null -> {
-                add("Mở", BtnKind.PRIMARY) { if (!Device.launch(ctx, a.pkg)) Toast.makeText(ctx, "Ứng dụng không có màn hình mở", Toast.LENGTH_SHORT).show() }
-                add("Gỡ", BtnKind.OUTLINE, false) { Device.uninstall(ctx, a.pkg) }
+                add(tr("Mở"), BtnKind.PRIMARY) { if (!Device.launch(ctx, a.pkg)) Toast.makeText(ctx, tr("Ứng dụng không có màn hình mở"), Toast.LENGTH_SHORT).show() }
+                add(tr("Gỡ"), BtnKind.OUTLINE, false) { Device.uninstall(ctx, a.pkg) }
             }
-            else -> add("Tải & cài", BtnKind.PRIMARY) { startDownload(a) }
+            else -> add(tr("Tải & cài"), BtnKind.PRIMARY) { startDownload(a) }
         }
         c.addView(actions, lp().margins(t = ctx.dp(14)))
         return c

@@ -47,7 +47,7 @@ import java.io.File
 /** Hoạt động: tải xuống, gởi & nhận, bản cập nhật — dùng chung cho mọi tiện ích. */
 class ActivityFragment : Fragment() {
 
-    private enum class Filter(val label: String) { ALL("Tất cả"), DOWNLOAD("Tải xuống"), TRANSFER("Gởi & nhận") }
+    private enum class Filter(val label: String) { ALL(tr("Tất cả")), DOWNLOAD(tr("Tải xuống")), TRANSFER(tr("Gởi & nhận")) }
 
     private class Row(
         val key: String,
@@ -71,18 +71,18 @@ class ActivityFragment : Fragment() {
     private val bars = mutableMapOf<String, Pair<ProgressBar, TextView>>()
 
     private val dl: (Downloader.Job) -> Unit = { refresh() }
-    private val tr: () -> Unit = { refresh() }
+    private val trListener: () -> Unit = { refresh() }
     private val repo: () -> Unit = { render() }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
         val page = ctx.vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(ctx.appBar("Hoạt động", null,
-            ctx.barButton(R.drawable.ic_trash, "Xoá lịch sử") { confirmClear() },
+        page.addView(ctx.appBar(tr("Hoạt động"), null,
+            ctx.barButton(R.drawable.ic_trash, tr("Xoá lịch sử")) { confirmClear() },
             listOf(
-                BarMenu("Mở Kho APK") { HostActivity.openStore(requireActivity()) },
-                BarMenu("Mở Gởi & nhận file") { startActivity(Intent(ctx, TransferActivity::class.java)) },
-                BarMenu("Thư mục đã nhận") { HostActivity.openFiles(requireActivity(), Transfer.saveDir.absolutePath) },
+                BarMenu(tr("Mở Kho APK")) { HostActivity.openStore(requireActivity()) },
+                BarMenu(tr("Mở Gởi & nhận file")) { startActivity(Intent(ctx, TransferActivity::class.java)) },
+                BarMenu(tr("Thư mục đã nhận")) { HostActivity.openFiles(requireActivity(), Transfer.saveDir.absolutePath) },
             )), lp(MATCH, WRAP))
         page.addView(ctx.barLine(), lp(MATCH, 1))
         body = ctx.vbox()
@@ -94,14 +94,14 @@ class ActivityFragment : Fragment() {
     override fun onStart() {
         super.onStart()
         Downloader.addListener(dl)
-        Transfer.addListener(tr)
+        Transfer.addListener(trListener)
         Repo.addListener(repo)
         render()
     }
 
     override fun onStop() {
         Downloader.removeListener(dl)
-        Transfer.removeListener(tr)
+        Transfer.removeListener(trListener)
         Repo.removeListener(repo)
         super.onStop()
     }
@@ -114,14 +114,14 @@ class ActivityFragment : Fragment() {
     private fun confirmClear() {
         val ctx = requireContext()
         AlertDialog.Builder(ctx)
-            .setTitle("Xoá lịch sử hoạt động?")
-            .setMessage("File APK đã tải trong app cũng bị xoá.")
-            .setPositiveButton("Xoá") { _, _ ->
+            .setTitle(tr("Xoá lịch sử hoạt động?"))
+            .setMessage(tr("File APK đã tải trong app cũng bị xoá."))
+            .setPositiveButton(tr("Xoá")) { _, _ ->
                 Downloader.clearFinished(ctx)
                 Transfer.clearFinished()
                 render()
             }
-            .setNegativeButton("Huỷ", null)
+            .setNegativeButton(tr("Huỷ"), null)
             .show()
     }
 
@@ -134,12 +134,12 @@ class ActivityFragment : Fragment() {
             Downloader.all().forEach { j ->
                 val running = j.state == Downloader.State.RUNNING || j.state == Downloader.State.QUEUED
                 val web = j.id.startsWith("web-")
-                val src = if (j.id == "projifylab-utilities-self") "Cập nhật" else if (web) "Trình duyệt" else "Kho APK"
+                val src = if (j.id == "projifylab-utilities-self") tr("Cập nhật") else if (web) tr("Trình duyệt") else "Kho APK"
                 val meta = when (j.state) {
                     Downloader.State.RUNNING, Downloader.State.QUEUED -> if (j.total > 0) "${Fmt.size(j.done)} / ${Fmt.size(j.total)}" else Fmt.size(j.done)
-                    Downloader.State.PAUSED -> "Tạm dừng · ${Fmt.size(j.done)}"
-                    Downloader.State.DONE -> "Đã tải · ${Fmt.size(j.total)}"
-                    Downloader.State.FAILED -> j.error ?: "Không tải được"
+                    Downloader.State.PAUSED -> tr("Tạm dừng · ${Fmt.size(j.done)}")
+                    Downloader.State.DONE -> tr("Đã tải · ${Fmt.size(j.total)}")
+                    Downloader.State.FAILED -> j.error ?: tr("Không tải được")
                 }
                 val done = j.state == Downloader.State.DONE
                 out += Row(
@@ -148,7 +148,7 @@ class ActivityFragment : Fragment() {
                     j.title, src, meta,
                     if (j.state == Downloader.State.FAILED) C.RED else C.MUTED,
                     j.fraction, j.file.lastModified(),
-                    action = if (done) "Cài đặt" else null,
+                    action = if (done) tr("Cài đặt") else null,
                     onAction = if (done) ({ Installer.install(ctx, j.file) }) else null,
                     onClick = { if (src == "Kho APK") HostActivity.openStore(requireActivity()) },
                 )
@@ -156,8 +156,8 @@ class ActivityFragment : Fragment() {
             Downloader.leftoverFiles(ctx).forEach { f ->
                 out += Row(
                     "file:${f.absolutePath}", false, R.drawable.ic_store, C.BLUE, C.BLUE_SOFT,
-                    f.name, "Đã tải", "${Fmt.size(f.length())} · ${Fmt.date(f.lastModified())}", C.MUTED, 1f, f.lastModified(),
-                    action = "Cài đặt", onAction = { Installer.install(ctx, f) },
+                    f.name, tr("Đã tải"), "${Fmt.size(f.length())} · ${Fmt.date(f.lastModified())}", C.MUTED, 1f, f.lastModified(),
+                    action = tr("Cài đặt"), onAction = { Installer.install(ctx, f) },
                 )
             }
         }
@@ -166,15 +166,15 @@ class ActivityFragment : Fragment() {
                 val up = !t.incoming
                 val running = !t.finished && !t.failed
                 val meta = when {
-                    t.finished -> (if (up) "Đã gởi · " else "Đã nhận · ") + Fmt.size(t.size)
-                    t.failed -> if (up) "Gởi không thành công" else "Nhận không thành công"
+                    t.finished -> (if (up) tr("Đã gởi · ") else tr("Đã nhận · ")) + Fmt.size(t.size)
+                    t.failed -> if (up) tr("Gởi không thành công") else tr("Nhận không thành công")
                     else -> "${Fmt.size(t.done)} / ${Fmt.size(t.size)}"
                 }
                 val f: File? = t.file
                 out += Row(
                     "tr:${t.id}", running,
                     if (up) R.drawable.ic_up else R.drawable.ic_down, if (up) C.BLUE else C.PURPLE, if (up) C.BLUE_SOFT else C.PURPLE_SOFT,
-                    t.name, "Gởi & nhận", meta, if (t.failed) C.RED else C.MUTED, t.fraction, Long.MAX_VALUE - t.id,
+                    t.name, tr("Gởi & nhận"), meta, if (t.failed) C.RED else C.MUTED, t.fraction, Long.MAX_VALUE - t.id,
                     ok = t.finished,
                     onClick = {
                         if (f != null) HostActivity.openFiles(requireActivity(), f.parent)
@@ -231,7 +231,7 @@ class ActivityFragment : Fragment() {
                 minimumHeight = ctx.dp(64)
                 isFocusable = true; isClickable = true
                 addView(ctx.iconBox(R.drawable.ic_download, C.WHITE, C.BLUE, 40, 20, 12))
-                addView(ctx.text("Có bản cập nhật ${u.versionName.ifBlank { u.versionCode.toString() }}", 14f, C.INK, bold = true), lp(0, WRAP, 1f))
+                addView(ctx.text(tr("Có bản cập nhật ${u.versionName.ifBlank { u.versionCode.toString() }}"), 14f, C.INK, bold = true), lp(0, WRAP, 1f))
                 addView(ctx.text("Xem", 14f, C.BLUE_DARK, bold = true))
                 setOnClickListener { startActivity(Intent(ctx, UpdateActivity::class.java)) }
             }, lp().margins(b = ctx.dp(14)))
@@ -243,15 +243,15 @@ class ActivityFragment : Fragment() {
                 background = roundRect(C.CARD, ctx.dpf(22f))
                 setPadding(ctx.dp(20), ctx.dp(28), ctx.dp(20), ctx.dp(28))
                 addView(ctx.iconBox(R.drawable.ic_activity, C.MUTED, C.BG, 48, 24, 14))
-                addView(ctx.text("Chưa có hoạt động", 15f, C.INK2, bold = true).apply { gravity = Gravity.CENTER }, lp().margins(t = ctx.dp(10)))
+                addView(ctx.text(tr("Chưa có hoạt động"), 15f, C.INK2, bold = true).apply { gravity = Gravity.CENTER }, lp().margins(t = ctx.dp(10)))
             })
             return
         }
 
         val running = list.filter { it.running }
         val done = list.filter { !it.running }.sortedByDescending { it.time }
-        if (running.isNotEmpty()) section("Đang chạy", running)
-        if (done.isNotEmpty()) section("Đã xong", done)
+        if (running.isNotEmpty()) section(tr("Đang chạy"), running)
+        if (done.isNotEmpty()) section(tr("Đã xong"), done)
     }
 
     private fun section(title: String, items: List<Row>) {
@@ -268,8 +268,8 @@ class ActivityFragment : Fragment() {
     private fun sourceTag(s: String): TextView {
         val ctx = requireContext()
         val (fg, bg) = when (s) {
-            "Gởi & nhận" -> C.PURPLE to C.PURPLE_SOFT
-            "Trình duyệt" -> 0xFF0E7E99.toInt() to 0xFFE3F4F8.toInt()
+            tr("Gởi & nhận") -> C.PURPLE to C.PURPLE_SOFT
+            tr("Trình duyệt") -> 0xFF0E7E99.toInt() to 0xFFE3F4F8.toInt()
             else -> C.BLUE_DARK to C.BLUE_SOFT
         }
         return ctx.text(s, 11f, fg, bold = true).apply {

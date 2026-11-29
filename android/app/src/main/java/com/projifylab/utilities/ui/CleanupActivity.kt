@@ -56,11 +56,11 @@ class CleanupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Dọn dẹp", { finish() },
-            barButton(R.drawable.ic_refresh, "Quét lại") { scan() },
+        page.addView(appBar(tr("Dọn dẹp"), { finish() },
+            barButton(R.drawable.ic_refresh, tr("Quét lại")) { scan() },
             listOf(
-                BarMenu("Gỡ ứng dụng") { startActivity(Intent(this, AppsUninstallActivity::class.java)) },
-                BarMenu("Bộ nhớ hệ thống") { if (!Device.safeStart(this, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))) Device.safeStart(this, Intent(Settings.ACTION_SETTINGS)) },
+                BarMenu(tr("Gỡ ứng dụng")) { startActivity(Intent(this, AppsUninstallActivity::class.java)) },
+                BarMenu(tr("Bộ nhớ hệ thống")) { if (!Device.safeStart(this, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))) Device.safeStart(this, Intent(Settings.ACTION_SETTINGS)) },
             )), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
@@ -117,10 +117,10 @@ class CleanupActivity : AppCompatActivity() {
             runOnUiThread {
                 val old = groups.associate { it.key to it.checked }
                 groups = listOf(
-                    Group("cache", "Bộ nhớ đệm của app", cache),
+                    Group("cache", tr("Bộ nhớ đệm của app"), cache),
                     Group("apk", "File APK", apks.distinctBy { it.absolutePath }),
-                    Group("temp", "File tạm & log", temps),
-                    Group("empty", "Thư mục trống", empty),
+                    Group("temp", tr("File tạm & log"), temps),
+                    Group("empty", tr("Thư mục trống"), empty),
                 ).onEach { g -> old[g.key]?.let { g.checked = it } }
                 large = big
                 scanning = false
@@ -138,7 +138,7 @@ class CleanupActivity : AppCompatActivity() {
         val ring = RingView(this).apply {
             fraction = if (scanning) 0f else 0.38f
             label = if (scanning) "…" else Fmt.size(total())
-            sub = if (scanning) "Đang quét" else "có thể dọn"
+            sub = if (scanning) tr("Đang quét") else tr("có thể dọn")
         }
         body.addView(ring, LinearLayout.LayoutParams(dp(188), dp(188)).margins(t = dp(8), b = dp(20)))
 
@@ -146,9 +146,9 @@ class CleanupActivity : AppCompatActivity() {
             body.addView(card(16).apply {
                 val r = hbox(12)
                 r.addView(iconBox(R.drawable.ic_folder, C.AMBER, C.AMBER_SOFT, 40, 20, 12))
-                r.addView(text("Cần quyền truy cập file", 14f, C.INK, bold = true, lines = 2), lp(0, WRAP, 1f))
+                r.addView(text(tr("Cần quyền truy cập file"), 14f, C.INK, bold = true, lines = 2), lp(0, WRAP, 1f))
                 addView(r)
-                addView(button("Cấp quyền", BtnKind.PRIMARY) { Device.requestAllFiles(this@CleanupActivity) }, lp(WRAP, WRAP).margins(t = dp(12)))
+                addView(button(tr("Cấp quyền"), BtnKind.PRIMARY) { Device.requestAllFiles(this@CleanupActivity) }, lp(WRAP, WRAP).margins(t = dp(12)))
             }, lp().margins(b = dp(14)))
         }
 
@@ -175,7 +175,7 @@ class CleanupActivity : AppCompatActivity() {
         }
         if (large.isNotEmpty()) {
             list.addView(View(this).apply { setBackgroundColor(0xFFEEF1F8.toInt()) }, lp(MATCH, 1))
-            list.addView(linkRow(R.drawable.ic_file, "File lớn (> 100 MB)", large.size.toString()) { chooseLarge() })
+            list.addView(linkRow(R.drawable.ic_file, tr("File lớn (> 100 MB)"), large.size.toString()) { chooseLarge() })
         }
         if (groups.isNotEmpty()) body.addView(list, lp())
 
@@ -183,17 +183,17 @@ class CleanupActivity : AppCompatActivity() {
             background = roundRect(C.CARD, dpf(20f))
             setPadding(dp(16), dp(4), dp(16), dp(4))
         }
-        more.addView(linkRow(R.drawable.ic_store, "Gỡ ứng dụng", "") {
+        more.addView(linkRow(R.drawable.ic_store, tr("Gỡ ứng dụng"), "") {
             startActivity(Intent(this, AppsUninstallActivity::class.java))
         })
         more.addView(View(this).apply { setBackgroundColor(0xFFEEF1F8.toInt()) }, lp(MATCH, 1))
-        more.addView(linkRow(R.drawable.ic_settings, "Bộ nhớ hệ thống", "") {
+        more.addView(linkRow(R.drawable.ic_settings, tr("Bộ nhớ hệ thống"), "") {
             if (!Device.safeStart(this, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))) Device.safeStart(this, Intent(Settings.ACTION_SETTINGS))
         })
         body.addView(more, lp().margins(t = dp(14)))
 
         val t = total()
-        body.addView(button(if (scanning) "Đang quét…" else if (t > 0) "Dọn ${Fmt.size(t)}" else "Dọn", BtnKind.PURPLE) {
+        body.addView(button(if (scanning) tr("Đang quét…") else if (t > 0) tr("Dọn ${Fmt.size(t)}") else tr("Dọn"), BtnKind.PURPLE) {
             if (!scanning) clean()
         }.apply { isEnabled = !scanning && groups.any { it.checked && it.files.isNotEmpty() } }, lp(MATCH, dp(54)).margins(t = dp(20)))
     }
@@ -213,15 +213,15 @@ class CleanupActivity : AppCompatActivity() {
         val names = large.map { "${it.name} · ${Fmt.size(it.length())}" }.toTypedArray()
         val picked = BooleanArray(large.size)
         AlertDialog.Builder(this)
-            .setTitle("File lớn")
+            .setTitle(tr("File lớn"))
             .setMultiChoiceItems(names, picked) { _, i, on -> picked[i] = on }
-            .setPositiveButton("Xoá đã chọn") { _, _ ->
+            .setPositiveButton(tr("Xoá đã chọn")) { _, _ ->
                 var n = 0
                 large.forEachIndexed { i, f -> if (picked[i] && f.delete()) n++ }
-                Toast.makeText(this, "Đã xoá $n file", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("Đã xoá $n file"), Toast.LENGTH_SHORT).show()
                 scan()
             }
-            .setNegativeButton("Huỷ", null)
+            .setNegativeButton(tr("Huỷ"), null)
             .show()
     }
 
@@ -234,7 +234,7 @@ class CleanupActivity : AppCompatActivity() {
                 else g.files.forEach { it.delete() }
             }
             runOnUiThread {
-                Toast.makeText(this, "Đã dọn ${Fmt.size(bytes)}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("Đã dọn ${Fmt.size(bytes)}"), Toast.LENGTH_SHORT).show()
                 scan()
             }
         }.start()

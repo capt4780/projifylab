@@ -92,16 +92,21 @@ object Repo {
     }
 
     /** Tải mới (chạy nền). Gọi lại listener khi xong. */
+    private val waiting = mutableListOf<(Boolean) -> Unit>()
+
     fun refresh(ctx: Context, onDone: ((Boolean) -> Unit)? = null) {
-        if (loading) return
-        loading = true
+        synchronized(waiting) {
+            onDone?.let { waiting.add(it) }
+            if (loading) return
+            loading = true
+        }
         val app = ctx.applicationContext
         Thread {
             var ok = false
             try {
                 // Đường dẫn chính /apps/utilities; nếu lỗi thì dùng đường dẫn cũ.
                 val text = try {
-                    Net.getText(BuildConfig.API_URL).also { if (!it.trimStart().startsWith("{")) throw java.io.IOException("Không phải dữ liệu app") }
+                    Net.getText(BuildConfig.API_URL).also { if (!it.trimStart().startsWith("{")) throw java.io.IOException(tr("Không phải dữ liệu app")) }
                 } catch (e: Exception) {
                     Net.getText(BuildConfig.API_URL_FALLBACK)
                 }
@@ -116,10 +121,11 @@ object Repo {
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
             } finally {
-                loading = false
+                synchronized(waiting) { loading = false }
             }
             notifyChanged()
-            onDone?.let { cb -> main.post { cb(ok) } }
+            val cbs = synchronized(waiting) { waiting.toList().also { waiting.clear() } }
+            main.post { cbs.forEach { it(ok) } }
         }.start()
     }
 
