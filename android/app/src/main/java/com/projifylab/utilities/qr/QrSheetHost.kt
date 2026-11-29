@@ -1,5 +1,7 @@
 package com.projifylab.utilities.qr
 
+import com.projifylab.utilities.core.tr
+
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager

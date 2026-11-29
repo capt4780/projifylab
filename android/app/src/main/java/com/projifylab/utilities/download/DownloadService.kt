@@ -1,5 +1,7 @@
 package com.projifylab.utilities.download
 
+import com.projifylab.utilities.core.tr
+
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service

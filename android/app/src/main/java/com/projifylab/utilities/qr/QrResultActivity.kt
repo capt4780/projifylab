@@ -1,5 +1,7 @@
 package com.projifylab.utilities.qr
 
+import com.projifylab.utilities.core.tr
+
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context

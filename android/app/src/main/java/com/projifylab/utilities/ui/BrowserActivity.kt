@@ -1,5 +1,7 @@
 package com.projifylab.utilities.ui
 
+import com.projifylab.utilities.core.tr
+
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context

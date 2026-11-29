@@ -1,5 +1,7 @@
 package com.projifylab.utilities.transfer
 
+import com.projifylab.utilities.core.tr
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager

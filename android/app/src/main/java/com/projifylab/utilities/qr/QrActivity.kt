@@ -1,5 +1,7 @@
 package com.projifylab.utilities.qr
 
+import com.projifylab.utilities.core.tr
+
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity

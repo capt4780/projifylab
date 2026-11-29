@@ -1,5 +1,7 @@
 package com.projifylab.utilities.qr
 
+import com.projifylab.utilities.core.tr
+
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Bundle

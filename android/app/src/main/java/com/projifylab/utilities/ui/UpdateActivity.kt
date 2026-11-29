@@ -1,5 +1,7 @@
 package com.projifylab.utilities.ui
 
+import com.projifylab.utilities.core.tr
+
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.ImageView

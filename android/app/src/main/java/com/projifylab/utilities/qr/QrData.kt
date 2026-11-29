@@ -1,5 +1,7 @@
 package com.projifylab.utilities.qr
 
+import com.projifylab.utilities.core.tr
+
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject

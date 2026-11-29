@@ -1,5 +1,7 @@
 package com.projifylab.utilities.download
 
+import com.projifylab.utilities.core.tr
+
 import android.content.Context
 import android.content.Intent
 import android.os.Build

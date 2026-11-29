@@ -1,5 +1,7 @@
 package com.projifylab.utilities.ui
 
+import com.projifylab.utilities.core.tr
+
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
