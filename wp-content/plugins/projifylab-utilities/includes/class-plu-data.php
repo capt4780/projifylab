@@ -22,6 +22,7 @@ class PLU_Data {
 			'browser' => 'Trình duyệt',
 			'transfer' => 'Gởi & nhận file',
 			'cleanup' => 'Dọn dẹp',
+			'qr'      => 'Tạo mã QR',
 		);
 	}
 
@@ -146,42 +147,56 @@ class PLU_Data {
 	}
 
 	/**
+	 * Đọc thông tin APK từ link Google Drive (tải về tạm trên máy chủ).
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function fetch_apk_info( $url ) {
+		$direct = self::direct_url( $url );
+		if ( '' === $direct ) {
+			return new WP_Error( 'plu_url', 'Link không hợp lệ.' );
+		}
+		if ( ! function_exists( 'download_url' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 600 ); // phpcs:ignore
+		}
+		$tmp = download_url( $direct, 600 );
+		if ( is_wp_error( $tmp ) ) {
+			return $tmp;
+		}
+		$info = PLU_Apk::read( $tmp );
+		@unlink( $tmp ); // phpcs:ignore
+		return $info;
+	}
+
+	/**
 	 * Dữ liệu trả về cho app.
 	 */
 	public static function manifest() {
-		$u      = self::get_update();
-		$update = null;
-		if ( (int) $u['version_code'] > 0 && ( $u['drive_url'] || $u['mirror_url'] ) ) {
-			$update = array(
-				'versionCode' => (int) $u['version_code'],
-				'versionName' => (string) $u['version_name'],
-				'url'         => self::direct_url( $u['drive_url'] ? $u['drive_url'] : $u['mirror_url'] ),
-				'mirror'      => $u['drive_url'] ? self::direct_url( $u['mirror_url'] ) : '',
-				'size'        => self::size_bytes( $u['size_mb'] ),
-				'sha256'      => strtolower( preg_replace( '/[^a-fA-F0-9]/', '', (string) $u['sha256'] ) ),
-				'changelog'   => (string) $u['changelog'],
-				'force'       => (bool) $u['force'],
-			);
+		$update = PLU_Releases::manifest_update();
+		if ( null === $update ) {
+			$update = self::legacy_update();
 		}
 
 		$apps = array();
 		foreach ( self::get_apps() as $a ) {
-			if ( empty( $a['enabled'] ) || empty( $a['name'] ) || ( empty( $a['drive_url'] ) && empty( $a['mirror_url'] ) ) ) {
+			if ( empty( $a['enabled'] ) || empty( $a['name'] ) || empty( $a['drive_url'] ) ) {
 				continue;
 			}
-			$primary = ! empty( $a['drive_url'] ) ? $a['drive_url'] : $a['mirror_url'];
-			$apps[]  = array(
+			$apps[] = array(
 				'id'          => (string) $a['id'],
 				'name'        => (string) $a['name'],
 				'package'     => (string) ( $a['package'] ?? '' ),
-				'icon'        => self::icon_url( $a['icon_id'] ?? 0 ),
+				'icon'        => '',
 				'versionCode' => (int) ( $a['version_code'] ?? 0 ),
 				'versionName' => (string) ( $a['version_name'] ?? '' ),
-				'size'        => self::size_bytes( $a['size_mb'] ?? '' ),
-				'url'         => self::direct_url( $primary ),
-				'mirror'      => ! empty( $a['drive_url'] ) ? self::direct_url( $a['mirror_url'] ?? '' ) : '',
+				'size'        => (int) ( $a['size'] ?? self::size_bytes( $a['size_mb'] ?? '' ) ),
+				'url'         => self::direct_url( $a['drive_url'] ),
+				'mirror'      => '',
 				'sha256'      => strtolower( preg_replace( '/[^a-fA-F0-9]/', '', (string) ( $a['sha256'] ?? '' ) ) ),
-				'changelog'   => (string) ( $a['changelog'] ?? '' ),
+				'changelog'   => '',
 			);
 		}
 
@@ -199,25 +214,34 @@ class PLU_Data {
 			);
 		}
 
-		$bookmarks = array();
-		foreach ( self::get_bookmarks() as $b ) {
-			if ( ! empty( $b['url'] ) ) {
-				$bookmarks[] = array(
-					'title' => (string) ( $b['title'] ?? '' ),
-					'url'   => esc_url_raw( $b['url'] ),
-				);
-			}
-		}
-
 		return array(
 			'app'       => 'Utilities',
 			'api'       => 1,
+			'schema'    => 2,
 			'site'      => home_url( '/' ),
 			'generated' => time(),
 			'update'    => $update,
 			'utilities' => $utilities,
 			'apps'      => $apps,
-			'bookmarks' => $bookmarks,
+			'bookmarks' => array(),
+		);
+	}
+
+	/** Bản cập nhật kiểu cũ (link Drive) khi chưa có bản nào trên hosting. */
+	private static function legacy_update() {
+		$u = self::get_update();
+		if ( (int) $u['version_code'] <= 0 || ( ! $u['drive_url'] && ! $u['mirror_url'] ) ) {
+			return null;
+		}
+		return array(
+			'versionCode' => (int) $u['version_code'],
+			'versionName' => (string) $u['version_name'],
+			'url'         => self::direct_url( $u['drive_url'] ? $u['drive_url'] : $u['mirror_url'] ),
+			'mirror'      => $u['drive_url'] ? self::direct_url( $u['mirror_url'] ) : '',
+			'size'        => self::size_bytes( $u['size_mb'] ),
+			'sha256'      => strtolower( preg_replace( '/[^a-fA-F0-9]/', '', (string) $u['sha256'] ) ),
+			'changelog'   => '',
+			'force'       => (bool) $u['force'],
 		);
 	}
 }

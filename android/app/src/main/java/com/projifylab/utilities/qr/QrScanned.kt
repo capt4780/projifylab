@@ -83,7 +83,7 @@ sealed class Scanned(val raw: String) {
             val lines = t.replace("\r\n ", "").replace("\n ", "").split(Regex("\r?\n"))
             fun get(key: String): String {
                 val l = lines.firstOrNull { it.substringBefore(':').substringBefore(';').equals(key, true) } ?: return ""
-                return l.substringAfter(':').replace("\\,", ",").replace("\;", ";").replace("\\n", "\n").trim()
+                return l.substringAfter(':').replace("\\,", ",").replace("\\;", ";").replace("\\n", "\n").trim()
             }
             var name = get("FN")
             if (name.isBlank()) name = get("N").split(';').filter { it.isNotBlank() }.reversed().joinToString(" ")

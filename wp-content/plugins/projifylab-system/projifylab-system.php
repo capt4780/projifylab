@@ -3,7 +3,7 @@
  * Plugin Name:       ProjifyLab System
  * Plugin URI:        https://projifylab.com
  * Description:       Trung tâm quản lý Projifylab System: các hệ thống dùng chung (System) và thiết lập website (Website). Là nền tảng cho plugin Utilities và các tính năng sau này.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            ProjifyLab
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PLS_VERSION', '1.0.0' );
+define( 'PLS_VERSION', '1.1.0' );
 define( 'PLS_FILE', __FILE__ );
 define( 'PLS_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PLS_URL', plugin_dir_url( __FILE__ ) );

@@ -12,6 +12,13 @@ class PLS_Admin {
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 9 );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
+		add_action( 'admin_head', array( __CLASS__, 'menu_icon_css' ) );
+	}
+
+	/** Icon menu bên trái: tròn, đủ màu, trên mọi trang quản trị. */
+	public static function menu_icon_css() {
+		echo '<style>#adminmenu .toplevel_page_' . esc_attr( PLS_MENU_SLUG ) . ' .wp-menu-image img{width:20px;height:20px;padding:0;margin-top:7px;border-radius:50%;opacity:1;object-fit:cover;box-sizing:content-box}'
+			. '#adminmenu .toplevel_page_' . esc_attr( PLS_MENU_SLUG ) . ' .wp-menu-image{display:flex;justify-content:center}</style>';
 	}
 
 	public static function menu() {
@@ -52,7 +59,7 @@ class PLS_Admin {
 	 */
 	public static function header( $title ) {
 		echo '<div class="pls-head">';
-		echo '<img class="pls-head__logo" src="' . esc_url( PLS_URL . 'assets/logo-light.jpg' ) . '" alt="Projify Lab">';
+		echo '<img class="pls-head__logo" src="' . esc_url( PLS_URL . 'assets/logo.jpg' ) . '" alt="" width="56" height="56">';
 		echo '<div class="pls-head__text"><span class="pls-head__eyebrow">Projifylab System</span><h1>' . esc_html( $title ) . '</h1></div>';
 		echo '</div>';
 	}
@@ -80,12 +87,12 @@ class PLS_Admin {
 			),
 			array(
 				'label' => 'Chuyển ảnh WebP',
-				'value' => PLS_WebP::supported() ? 'Hỗ trợ' : 'Không hỗ trợ (cần GD hoặc Imagick có WebP)',
+				'value' => PLS_WebP::supported() ? 'Hỗ trợ' : 'Không hỗ trợ',
 				'ok'    => PLS_WebP::supported(),
 			),
 			array(
 				'label' => 'Đường dẫn tĩnh',
-				'value' => get_option( 'permalink_structure' ) ? 'Đã bật' : 'Đang dùng dạng mặc định (?p=)',
+				'value' => get_option( 'permalink_structure' ) ? 'Đã bật' : 'Chưa bật',
 				'ok'    => (bool) get_option( 'permalink_structure' ),
 			),
 		);

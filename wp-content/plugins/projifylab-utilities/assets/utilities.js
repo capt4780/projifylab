@@ -17,7 +17,7 @@
 	$(document).on('click', '.plu-js-remove', function () {
 		var $row = $(this).closest('.pls-row');
 		var name = $.trim($row.find('.plu-head-name').text()) || 'mục này';
-		if (window.confirm('Xoá ' + name + '? Thay đổi có hiệu lực sau khi bấm “Lưu thay đổi”.')) {
+		if (window.confirm('Xoá ' + name + '?')) {
 			$row.remove();
 		}
 	});
@@ -34,7 +34,29 @@
 
 	$(document).on('click', '.plu-js-toggle', function () {
 		var $row = $(this).closest('.pls-row').toggleClass('is-collapsed');
-		$(this).text($row.hasClass('is-collapsed') ? 'Sửa' : 'Thu gọn');
+		$(this).toggleClass('is-active', !$row.hasClass('is-collapsed'));
+		if (!$row.hasClass('is-collapsed')) { $row.find('.pls-row__body input[type=text]').first().trigger('focus'); }
+	});
+
+	// Tên file APK đã chọn.
+	$(document).on('change', '.plu-js-file', function () {
+		var f = this.files && this.files[0];
+		var $form = $(this).closest('form');
+		$form.toggleClass('has-file', !!f);
+		$form.find('.plu-js-file-name').text(f ? f.name : 'Chọn file APK');
+	});
+
+	// Đang xử lý (server tải file từ Drive có thể mất một lúc).
+	$(document).on('submit', 'form', function (e) {
+		var $b = $(this).find('.plu-js-busy, button[type=submit].pls-btn--primary');
+		setTimeout(function () {
+			if (!e.isDefaultPrevented()) { $b.addClass('is-busy').prop('disabled', true); }
+		}, 0);
+	});
+
+	$(document).on('submit', '.plu-js-confirm', function (e) {
+		var name = $.trim($(this).closest('.pls-row').find('.pls-row__title strong').first().text()) || 'mục này';
+		if (!window.confirm('Xoá ' + name + '?')) { e.preventDefault(); e.stopImmediatePropagation(); }
 	});
 
 	$(document).on('input', '.plu-js-name', function () {

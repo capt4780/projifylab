@@ -84,7 +84,7 @@ object QrPayload {
         return "https://$t"
     }
 
-    private fun esc(s: String) = s.replace("\\", "\\\\").replace(";", "\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
 
     fun wifi(ssid: String, pass: String, sec: String, hidden: Boolean): String {
         val t = if (sec == "nopass" || pass.isEmpty()) "nopass" else sec
@@ -129,7 +129,7 @@ object QrPayload {
         return crc.toString(16).uppercase().padStart(4, '0')
     }
 
-    private fun vesc(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\;").replace("\n", "\\n")
+    private fun vesc(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
 
     fun vcard(f: Map<String, String>): String {
         val sb = StringBuilder("BEGIN:VCARD\nVERSION:3.0\n")

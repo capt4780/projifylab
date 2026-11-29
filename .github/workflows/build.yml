@@ -90,11 +90,9 @@ jobs:
           SIGNED="${{ steps.sign.outputs.signed }}"
           if [ "$SIGNED" = "true" ]; then KEYNOTE="Đã ký bằng khoá chính thức."; else KEYNOTE="Bản thử: chưa có khoá ký chính thức trong Secrets nên KHÔNG cập nhật đè được lên bản này sau này."; fi
           cat > notes.md <<NOTES
-          Thông tin để nhập vào wp-admin › Projifylab System › Utilities › Cập nhật app:
-
-          - Mã phiên bản (versionCode): **${{ github.run_number }}**
-          - Tên phiên bản: **1.0.${{ github.run_number }}**
-          - Dung lượng (MB): **${{ steps.pack.outputs.mb }}**
+          - versionCode: **${{ github.run_number }}**
+          - Phiên bản: **1.0.${{ github.run_number }}**
+          - Dung lượng: **${{ steps.pack.outputs.mb }} MB**
           - SHA-256: \`${{ steps.pack.outputs.sha }}\`
 
           $KEYNOTE
@@ -104,3 +102,26 @@ jobs:
           gh release create utilities-latest dist/Utilities.apk dist/wp-content.zip \
             --title "Utilities 1.0.${{ github.run_number }}" \
             --notes-file notes.md --latest
+
+      - name: Đăng lên WordPress
+        if: steps.sign.outputs.signed == 'true'
+        continue-on-error: true
+        env:
+          WP_USER: ${{ secrets.WP_USER }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}
+          WP_SITE: https://projifylab.com
+        run: |
+          if [ -z "$WP_USER" ] || [ -z "$WP_APP_PASSWORD" ]; then
+            echo "::notice::Chưa có WP_USER / WP_APP_PASSWORD, bỏ qua bước đăng lên WordPress."
+            exit 0
+          fi
+          PASS=$(printf '%s' "$WP_APP_PASSWORD" | tr -d ' ')
+          for URL in "$WP_SITE/wp-json/projifylab/v1/utilities/release" "$WP_SITE/?rest_route=/projifylab/v1/utilities/release"; do
+            CODE=$(curl -sS -o resp.json -w '%{http_code}' --max-time 600 -u "$WP_USER:$PASS" \
+              -A "ProjifyLab-CI" -F "apk=@dist/Utilities.apk;type=application/vnd.android.package-archive" "$URL" || echo 000)
+            echo "$URL -> $CODE"; cat resp.json 2>/dev/null | head -c 600; echo
+            if [ "$CODE" = "200" ]; then echo "::notice::Đã đăng bản 1.0.${{ github.run_number }} lên WordPress"; exit 0; fi
+            if [ "$CODE" = "401" ] || [ "$CODE" = "403" ] || [ "$CODE" = "409" ]; then break; fi
+          done
+          echo "::warning::Không đăng được lên WordPress (HTTP $CODE). Dùng Cập nhật thủ công trong wp-admin."
+          exit 1

@@ -22,7 +22,7 @@
 
 /* Đầu trang */
 .pls-head { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
-.pls-head__logo { width: 56px; height: 56px; mix-blend-mode: multiply; flex-shrink: 0; }
+.pls-head__logo { width: 56px; height: 56px; border-radius: 31%; flex-shrink: 0; object-fit: cover; }
 .pls-head__text { display: flex; flex-direction: column; min-width: 0; }
 .pls-head__eyebrow { font-size: 12px; color: var(--pls-muted); font-weight: 500; }
 .pls-head h1 { margin: 0; padding: 0; font-size: 24px; font-weight: 700; line-height: 1.25; color: var(--pls-ink); }
@@ -100,7 +100,6 @@
 }
 .pls-field textarea { min-height: 88px; resize: vertical; }
 .pls-field input:focus, .pls-field textarea:focus, .pls-field select:focus { border-color: var(--pls-blue); box-shadow: 0 0 0 3px #DCE4FF; outline: none; }
-.pls-field small { color: var(--pls-muted); font-size: 12px; }
 .pls-check { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; min-height: 40px; }
 .pls-check input { margin: 0; }
 @media (max-width: 960px) {
@@ -119,7 +118,7 @@
 .pls-row__body { padding: 4px 14px 16px; border-top: 1px solid var(--pls-line); padding-top: 14px; }
 .pls-row.is-collapsed .pls-row__body { display: none; }
 .pls-empty { padding: 28px; text-align: center; color: var(--pls-muted); border: 1px dashed #C3CBE3; border-radius: 14px; }
-.pls-sticky-save { position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(to top, #F0F0F1 70%, rgba(240,240,241,0)); z-index: 5; }
+.pls-card__foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--pls-line); }
 
 /* Utilities */
 .plu-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -127,9 +126,53 @@
 .plu-icon__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 40px; }
 .plu-util-check { min-height: 40px; padding: 0 4px; }
 .plu-util-check input { width: 18px; height: 18px; }
-.plu-bookmark { align-items: flex-end; flex-wrap: wrap; padding: 14px; }
-.plu-bookmark__fields { flex: 1 1 420px; min-width: 0; }
-.plu-endpoint code { display: block; padding: 12px 14px; border-radius: 10px; background: #F3F5FC; font-size: 14px; word-break: break-all; }
 .plu-form .pls-card:last-of-type { margin-bottom: 0; }
 .pls-row__icon[src=""], .pls-row__icon:not([src]) { visibility: hidden; }
-.plu-note { margin: 14px 0 0; color: var(--pls-muted); font-size: 13px; }
+
+/* Utilities: Cập nhật app */
+.plu-release { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.plu-release__icon { width: 56px; height: 56px; border-radius: 31%; object-fit: cover; flex-shrink: 0; }
+.plu-release__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.plu-release__text strong { font-size: 16px; }
+.plu-release__text span { color: var(--pls-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plu-force { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--pls-line); }
+.plu-upload { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.plu-upload__pick { position: relative; overflow: hidden; flex: 1 1 220px; min-width: 0; justify-content: flex-start; }
+.plu-upload__pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.plu-upload__pick input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.plu-upload__pick:focus-within { outline: 3px solid #A9BCFF; outline-offset: 2px; }
+.plu-upload.has-file .plu-upload__pick { border-color: var(--pls-blue); color: var(--pls-blue-dark); background: var(--pls-blue-soft); }
+.plu-dim { color: var(--pls-muted); font-weight: 400; }
+.pls-list__value code { background: var(--pls-bg); padding: 4px 8px; border-radius: 8px; font-size: 12px; }
+.pls-list__row form { margin: 0; }
+.plu-svg { flex-shrink: 0; }
+
+/* Công tắc */
+.plu-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; min-height: 40px; position: relative; }
+.plu-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.plu-switch__track { width: 40px; height: 24px; border-radius: 12px; background: #C9D0E4; position: relative; transition: background .15s; flex-shrink: 0; }
+.plu-switch__track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 9px; background: #fff; box-shadow: 0 1px 2px rgba(15,22,51,.25); transition: transform .15s; }
+.plu-switch input:checked + .plu-switch__track { background: var(--pls-blue); }
+.plu-switch input:checked + .plu-switch__track::after { transform: translateX(16px); }
+.plu-switch input:focus-visible + .plu-switch__track { outline: 3px solid #A9BCFF; outline-offset: 2px; }
+
+/* Kho APK */
+.plu-add { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.plu-add__name { flex: 1 1 200px; }
+.plu-add__url { flex: 3 1 320px; }
+.plu-add__btn { min-width: 96px; }
+.pls-btn.is-busy { opacity: .6; pointer-events: none; }
+.pls-btn.is-active { border-color: var(--pls-blue); color: var(--pls-blue-dark); background: var(--pls-blue-soft); }
+.plu-apk-icon { width: 40px; height: 40px; border-radius: 12px; background: #E3F6EC; color: var(--pls-green); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1; }
+.plu-apk-icon svg { width: 18px; height: 18px; }
+.plu-apk-icon b { font-size: 8px; font-weight: 700; letter-spacing: .04em; margin-top: 1px; }
+.pls-row.is-off .pls-row__title, .pls-row.is-off .plu-apk-icon { opacity: .55; }
+.pls-row__tools form { margin: 0; display: inline-flex; }
+.pls-row__tools { flex-wrap: wrap; justify-content: flex-end; }
+.plu-row-extra { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+	.pls-row__head { flex-wrap: wrap; }
+	.pls-row__tools { width: 100%; justify-content: flex-start; }
+	.plu-hide-sm { display: none; }
+	.pls-list__row { flex-wrap: wrap; }
+}
