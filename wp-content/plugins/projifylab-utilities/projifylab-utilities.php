@@ -3,7 +3,7 @@
  * Plugin Name:       ProjifyLab Utilities
  * Plugin URI:        https://projifylab.com
  * Description:       Quản lý app Android ProjifyLab Utilities: bản cập nhật APK, Kho APK (tải từ Google Drive), danh sách tiện ích, trang ghim của Trình duyệt. App đọc dữ liệu tại /projifylab-utilities-app. Cần plugin ProjifyLab System.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Requires Plugins:  projifylab-system
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PLU_VERSION', '1.0.0' );
+define( 'PLU_VERSION', '1.0.1' );
 define( 'PLU_FILE', __FILE__ );
 define( 'PLU_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PLU_URL', plugin_dir_url( __FILE__ ) );

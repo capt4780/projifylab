@@ -20,7 +20,7 @@ class PLU_Data {
 			'store'   => 'Kho APK',
 			'files'   => 'Quản lý file',
 			'browser' => 'Trình duyệt',
-			'wifi'    => 'Gửi file Wi-Fi',
+			'transfer' => 'Gởi & nhận file',
 			'cleanup' => 'Dọn dẹp',
 		);
 	}
@@ -66,6 +66,16 @@ class PLU_Data {
 
 		foreach ( $saved as $u ) {
 			if ( empty( $u['key'] ) ) {
+				continue;
+			}
+			// Tiện ích cũ "Gửi file Wi-Fi" đã đổi thành "Gởi & nhận file".
+			if ( 'wifi' === $u['key'] ) {
+				$u['key'] = 'transfer';
+				if ( empty( $u['name'] ) || false !== stripos( (string) $u['name'], 'wi-fi' ) ) {
+					$u['name'] = $native['transfer'];
+				}
+			}
+			if ( isset( $seen[ $u['key'] ] ) ) {
 				continue;
 			}
 			if ( isset( $native[ $u['key'] ] ) ) {

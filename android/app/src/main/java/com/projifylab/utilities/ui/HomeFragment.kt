@@ -183,7 +183,7 @@ class HomeFragment : Fragment() {
             "store" -> Triple(R.drawable.ic_store, C.BLUE, C.BLUE_SOFT)
             "files" -> Triple(R.drawable.ic_folder, C.BLUE, C.BLUE_SOFT)
             "browser" -> Triple(R.drawable.ic_globe, C.BLUE, C.BLUE_SOFT)
-            "wifi" -> Triple(R.drawable.ic_wifi, C.PURPLE, C.PURPLE_SOFT)
+            "transfer" -> Triple(R.drawable.ic_xfer, C.PURPLE, C.PURPLE_SOFT)
             "cleanup" -> Triple(R.drawable.ic_cleanup, C.PURPLE, C.PURPLE_SOFT)
             else -> Triple(R.drawable.ic_globe, C.PURPLE, C.PURPLE_SOFT)
         }
@@ -223,7 +223,7 @@ class HomeFragment : Fragment() {
             "store" -> main?.selectTab(MainActivity.TAB_STORE)
             "files" -> main?.selectTab(MainActivity.TAB_FILES)
             "browser" -> startActivity(Intent(ctx, BrowserActivity::class.java))
-            "wifi" -> startActivity(Intent(ctx, WifiSendActivity::class.java))
+            "transfer" -> startActivity(Intent(ctx, com.projifylab.utilities.transfer.TransferActivity::class.java))
             "cleanup" -> startActivity(Intent(ctx, CleanupActivity::class.java))
             else -> if (u.url.isNotBlank()) {
                 startActivity(

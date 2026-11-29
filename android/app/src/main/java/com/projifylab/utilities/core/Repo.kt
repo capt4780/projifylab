@@ -56,7 +56,7 @@ object Repo {
         Utility("store", "native", "Kho APK", "", ""),
         Utility("files", "native", "Quản lý file", "", ""),
         Utility("browser", "native", "Trình duyệt", "", ""),
-        Utility("wifi", "native", "Gửi file Wi-Fi", "", ""),
+        Utility("transfer", "native", "Gởi & nhận file", "", ""),
         Utility("cleanup", "native", "Dọn dẹp", "", ""),
     )
 
@@ -139,10 +139,13 @@ object Repo {
         }
         val utilities = mutableListOf<Utility>()
         o.optJSONArray("utilities")?.forEachObj {
-            val key = it.str("key")
+            val rawKey = it.str("key")
+            val key = if (rawKey == "wifi") "transfer" else rawKey
             val type = it.str("type").ifBlank { "native" }
             if (key.isNotBlank() && (type == "native" && defaultUtilities.any { d -> d.key == key } || type == "web" && it.str("url").isNotBlank())) {
-                utilities += Utility(key, type, it.str("name").ifBlank { defaultUtilities.firstOrNull { d -> d.key == key }?.name ?: key }, it.str("url"), it.str("icon"))
+                val defName = defaultUtilities.firstOrNull { d -> d.key == key }?.name ?: key
+                val name = it.str("name").let { n -> if (n.isBlank() || (rawKey == "wifi" && n.contains("Wi-Fi", true))) defName else n }
+                utilities += Utility(key, type, name, it.str("url"), it.str("icon"))
             }
         }
         val apps = mutableListOf<StoreApp>()
