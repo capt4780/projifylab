@@ -146,7 +146,7 @@ class CleanupActivity : AppCompatActivity() {
             body.addView(card(16).apply {
                 val r = hbox(12)
                 r.addView(iconBox(R.drawable.ic_folder, C.AMBER, C.AMBER_SOFT, 40, 20, 12))
-                r.addView(text("Cấp quyền truy cập file để quét toàn bộ máy", 14f, C.INK, bold = true, lines = 2), lp(0, WRAP, 1f))
+                r.addView(text("Cần quyền truy cập file", 14f, C.INK, bold = true, lines = 2), lp(0, WRAP, 1f))
                 addView(r)
                 addView(button("Cấp quyền", BtnKind.PRIMARY) { Device.requestAllFiles(this@CleanupActivity) }, lp(WRAP, WRAP).margins(t = dp(12)))
             }, lp().margins(b = dp(14)))

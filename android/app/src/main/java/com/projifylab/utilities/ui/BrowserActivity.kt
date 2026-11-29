@@ -159,7 +159,11 @@ class BrowserActivity : AppCompatActivity() {
         web.setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
 
         address = EditText(this).apply {
-            hint = "Tìm hoặc nhập địa chỉ"
+            hint = ""
+            contentDescription = "Địa chỉ web"
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
+            compoundDrawablePadding = dp(10)
+            if (android.os.Build.VERSION.SDK_INT >= 23) compoundDrawableTintList = android.content.res.ColorStateList.valueOf(C.MUTED)
             setSingleLine()
             textSize = if (tv) 18f else 15f
             setTextColor(C.INK)

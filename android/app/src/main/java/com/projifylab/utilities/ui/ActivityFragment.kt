@@ -115,7 +115,7 @@ class ActivityFragment : Fragment() {
         val ctx = requireContext()
         AlertDialog.Builder(ctx)
             .setTitle("Xoá lịch sử hoạt động?")
-            .setMessage("Các mục đã xong sẽ bị xoá khỏi danh sách. File APK đã tải trong app cũng được xoá; file đã nhận vẫn giữ nguyên.")
+            .setMessage("File APK đã tải trong app cũng bị xoá.")
             .setPositiveButton("Xoá") { _, _ ->
                 Downloader.clearFinished(ctx)
                 Transfer.clearFinished()

@@ -356,7 +356,7 @@ class FilesFragment : Fragment(), BackHandler {
         val ctx = requireContext()
         AlertDialog.Builder(ctx)
             .setTitle("Xoá ${f.name}?")
-            .setMessage(if (f.isDirectory) "Toàn bộ nội dung trong thư mục sẽ bị xoá." else "File sẽ bị xoá khỏi máy.")
+            .apply { if (f.isDirectory) setMessage("Xoá cả nội dung bên trong.") }
             .setPositiveButton("Xoá") { _, _ ->
                 val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
                 if (!ok) Toast.makeText(ctx, "Không xoá được", Toast.LENGTH_SHORT).show()

@@ -159,7 +159,6 @@ class TransferActivity : AppCompatActivity() {
         body.addView(card(24).apply {
             addView(iconBox(R.drawable.ic_xfer, C.AMBER, C.AMBER_SOFT, 48, 24, 14))
             addView(text("Chưa kết nối mạng", 16f, C.INK, bold = true), lp().margins(t = dp(12)))
-            addView(text("Kết nối Wi-Fi, mạng dây hoặc điểm phát sóng rồi thử lại.", 14f, C.INK2, lines = 2), lp().margins(t = dp(4)))
             addView(button("Thử lại", BtnKind.PRIMARY) { Transfer.retry(this@TransferActivity) }, lp(WRAP, WRAP).margins(t = dp(14)))
         })
     }
@@ -211,7 +210,8 @@ class TransferActivity : AppCompatActivity() {
             }
             val prev = codeInput?.text?.toString() ?: ""
             val input = EditText(context).apply {
-                hint = "Nhập mã 6 số"
+                hint = "••••••"
+                contentDescription = "Mã kết nối"
                 setText(prev)
                 setSelection(prev.length)
                 inputType = InputType.TYPE_CLASS_NUMBER
