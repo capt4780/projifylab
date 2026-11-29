@@ -51,7 +51,6 @@ class SettingsFragment : Fragment() {
 
     private lateinit var body: LinearLayout
     private var checking = false
-    private var gpu: String? = null
     private val selfJob = "projifylab-utilities-self"
 
     private val repoListener: () -> Unit = { view?.post { render() } }
@@ -69,10 +68,6 @@ class SettingsFragment : Fragment() {
         page.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = ctx.vbox()
         page.addView(ctx.scrollPage(body), lp(MATCH, 0, 1f))
-        Thread {
-            val g = DeviceInfo.gpu()
-            body.post { gpu = g; if (isAdded) render() }
-        }.start()
         render()
         return page
     }
@@ -277,10 +272,9 @@ class SettingsFragment : Fragment() {
 
     private fun deviceGroups(): List<View> {
         val ctx = requireContext()
-        val chipRows = mutableListOf(kv(tr("Tên chip"), DeviceInfo.chip()), kv(tr("Số nhân"), DeviceInfo.cpuText()))
-        gpu?.takeIf { it.isNotBlank() }?.let { chipRows += kv("GPU", it) }
+        val chipRows = listOf(kv(tr("Tên chip"), DeviceInfo.chip()), kv(tr("Số nhân"), DeviceInfo.cpuText()))
         return listOf(
-            devGroup(R.drawable.ic_phone, tr("Máy"), listOf(kv(tr("Tên thiết bị"), Device.deviceName(ctx)), kv(tr("Hệ điều hành"), Device.androidShort()))),
+            devGroup(R.drawable.ic_phone, tr("Máy"), listOf(kv(tr("Tên thiết bị"), android.os.Build.MODEL), kv(tr("Hệ điều hành"), Device.androidShort()))),
             devGroup(R.drawable.ic_chip, "Chip", chipRows),
             devGroup(R.drawable.ic_disk, tr("Bộ nhớ"), listOf(bar(tr("Dung lượng"), DeviceInfo.storage()), bar("RAM", DeviceInfo.ram(ctx)))),
             devGroup(R.drawable.ic_desktop, tr("Màn hình"), listOf(kv(tr("Độ phân giải"), DeviceInfo.resolution(ctx)), kv(tr("Tần số quét"), "${DeviceInfo.maxHz(ctx)} Hz"))),
@@ -325,11 +319,10 @@ class SettingsFragment : Fragment() {
         val ctx = requireContext()
         val ram = DeviceInfo.ram(ctx); val st = DeviceInfo.storage()
         return listOfNotNull(
-            tr("Tên thiết bị") + ": " + Device.deviceName(ctx),
+            tr("Tên thiết bị") + ": " + android.os.Build.MODEL,
             tr("Hệ điều hành") + ": " + Device.androidShort(),
             tr("Tên chip") + ": " + DeviceInfo.chip(),
             tr("Số nhân") + ": " + DeviceInfo.cpuText(),
-            gpu?.takeIf { it.isNotBlank() }?.let { "GPU: $it" },
             tr("Dung lượng") + ": " + DeviceInfo.gbText(st.used) + " / " + st.label + " GB",
             "RAM: " + DeviceInfo.gbText(ram.used) + " / " + ram.label + " GB",
             tr("Độ phân giải") + ": " + DeviceInfo.resolution(ctx),
