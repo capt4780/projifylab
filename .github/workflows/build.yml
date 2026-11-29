@@ -44,9 +44,14 @@ jobs:
 
       - name: Khoá ký app
         id: sign
+        env:
+          PL_KEYSTORE_PASSWORD: ${{ secrets.PL_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$PL_KEYSTORE_B64" ]; then
-            echo "$PL_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            printf '%s' "$PL_KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks" || {
+              echo "::error::PL_KEYSTORE_BASE64 không hợp lệ (dán thiếu hoặc thừa ký tự). Độ dài nhận được: ${#PL_KEYSTORE_B64}"; exit 1; }
+            keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$PL_KEYSTORE_PASSWORD" > /dev/null || {
+              echo "::error::Mật khẩu PL_KEYSTORE_PASSWORD không khớp keystore"; exit 1; }
             echo "PL_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
