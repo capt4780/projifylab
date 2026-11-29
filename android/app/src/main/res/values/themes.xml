@@ -47,7 +47,7 @@
         <item name="android:textColor">@color/blue_dark</item>
     </style>
 
-    <style name="PL.Title">
+    <style name="PL.Title" parent="">
         <item name="android:textSize">@dimen/title_size</item>
         <item name="android:textColor">@color/ink</item>
         <item name="android:fontFamily">sans-serif-medium</item>
@@ -56,7 +56,7 @@
         <item name="android:ellipsize">end</item>
     </style>
 
-    <style name="PL.Section">
+    <style name="PL.Section" parent="">
         <item name="android:textSize">16sp</item>
         <item name="android:textColor">@color/ink</item>
         <item name="android:textStyle">bold</item>
@@ -64,14 +64,14 @@
         <item name="android:ellipsize">end</item>
     </style>
 
-    <style name="PL.Body">
+    <style name="PL.Body" parent="">
         <item name="android:textSize">14sp</item>
         <item name="android:textColor">@color/ink</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
     </style>
 
-    <style name="PL.Caption">
+    <style name="PL.Caption" parent="">
         <item name="android:textSize">12sp</item>
         <item name="android:textColor">@color/muted</item>
         <item name="android:maxLines">1</item>
