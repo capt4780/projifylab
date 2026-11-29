@@ -94,7 +94,13 @@ class BrowserActivity : AppCompatActivity() {
         val tv = Device.isTv(this)
         val wide = isWide()
 
-        web = WebView(this).apply { id = R.id.pl_webview }
+        web = try {
+            WebView(this).apply { id = R.id.pl_webview }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Máy chưa có Android System WebView. Hãy cài hoặc cập nhật WebView.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         mobileUa = web.settings.userAgentString
         with(web.settings) {
             javaScriptEnabled = true
@@ -236,18 +242,18 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        try { web.destroy() } catch (_: Exception) {}
+        if (::web.isInitialized) try { web.destroy() } catch (_: Exception) {}
         super.onDestroy()
     }
 
     override fun onPause() {
         super.onPause()
-        web.onPause()
+        if (::web.isInitialized) web.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
+        if (::web.isInitialized) web.onResume()
     }
 
     /* ---------------- Điều hướng ---------------- */
@@ -461,6 +467,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::cursor.isInitialized) return super.dispatchKeyEvent(event)
         val active = cursorOn && start.visibility != View.VISIBLE && !address.hasFocus()
         if (active) {
             cursor.visibility = View.VISIBLE

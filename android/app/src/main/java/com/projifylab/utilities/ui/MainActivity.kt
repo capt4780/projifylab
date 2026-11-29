@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
 
         nav.selectedItemId = current.hashCode()
-        show(current)
+        if (supportFragmentManager.findFragmentByTag(current) == null) show(current)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -141,7 +141,7 @@ class MainActivity : AppCompatActivity() {
                 tx.hide(f)
             }
         }
-        tx.commitAllowingStateLoss()
+        tx.commitNowAllowingStateLoss()
     }
 
     companion object {
