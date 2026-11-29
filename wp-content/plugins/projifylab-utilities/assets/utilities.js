@@ -1,4 +1,4 @@
-/* ProjifyLab Utilities – quản trị */
+/* Utilities – quản trị */
 (function ($) {
 	'use strict';
 	var seq = 0;

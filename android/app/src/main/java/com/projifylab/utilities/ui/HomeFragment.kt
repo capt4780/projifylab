@@ -22,6 +22,10 @@ import com.projifylab.utilities.core.Utility
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.dp
 import com.projifylab.utilities.core.dpf
+import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.barButton
+import com.projifylab.utilities.core.BarMenu
+import android.widget.Toast
 import com.projifylab.utilities.core.hbox
 import com.projifylab.utilities.core.iconBox
 import com.projifylab.utilities.core.lp
@@ -62,18 +66,14 @@ class HomeFragment : Fragment() {
 
     private fun header(): View {
         val ctx = requireContext()
-        return ctx.hbox(10).apply {
-            setBackgroundColor(C.CARD)
-            val pad = ctx.pagePad()
-            setPadding(pad - ctx.dp(6), ctx.dp(8), pad, ctx.dp(8))
-            minimumHeight = ctx.dp(72)
-            addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.logo_light)
-                contentDescription = "Projify Lab"
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(56)))
-            addView(ctx.text(getString(R.string.app_name), if (ctx.screenWidthDp >= 840) 22f else 18f, C.INK, bold = true), lp(0, WRAP, 1f))
-        }
+        return ctx.appBar("Utilities", null,
+            ctx.barButton(R.drawable.ic_refresh, "Làm mới") {
+                Repo.refresh(ctx) { ok -> if (isAdded && !ok) Toast.makeText(ctx, "Không kết nối được máy chủ", Toast.LENGTH_SHORT).show() }
+            },
+            listOf(
+                BarMenu("Kiểm tra cập nhật") { Common.checkUpdate(requireActivity()) },
+                BarMenu("Giới thiệu") { Common.about(requireActivity()) },
+            ))
     }
 
     override fun onStart() {
@@ -128,14 +128,6 @@ class HomeFragment : Fragment() {
 
         body.addView(ctx.text("Tiện ích", 16f, C.INK, bold = true), lp().margins(b = ctx.dp(12)))
         body.addView(grid(Repo.manifest.utilities))
-
-        val jobs = Downloader.all().filter { it.state != Downloader.State.FAILED || it.error != null }
-        if (jobs.isNotEmpty()) {
-            body.addView(ctx.text("Tải xuống", 16f, C.INK, bold = true), lp().margins(t = ctx.dp(24), b = ctx.dp(12)))
-            val list = ctx.vbox(10)
-            jobs.forEach { list.addView(jobRow(it)) }
-            body.addView(list)
-        }
     }
 
     private fun banner(iconRes: Int, tint: Int, bg: Int, title: String, action: String, onClick: () -> Unit): View {
@@ -220,8 +212,8 @@ class HomeFragment : Fragment() {
         val ctx = requireContext()
         val main = activity as? MainActivity
         when (u.key) {
-            "store" -> main?.selectTab(MainActivity.TAB_STORE)
-            "files" -> main?.selectTab(MainActivity.TAB_FILES)
+            "store" -> HostActivity.openStore(ctx)
+            "files" -> HostActivity.openFiles(ctx)
             "browser" -> startActivity(Intent(ctx, BrowserActivity::class.java))
             "transfer" -> startActivity(Intent(ctx, com.projifylab.utilities.transfer.TransferActivity::class.java))
             "cleanup" -> startActivity(Intent(ctx, CleanupActivity::class.java))
@@ -232,39 +224,6 @@ class HomeFragment : Fragment() {
                         .putExtra(BrowserActivity.EXTRA_APP_TITLE, u.name)
                 )
             }
-        }
-    }
-
-    private fun jobRow(j: Downloader.Job): View {
-        val ctx = requireContext()
-        return ctx.hbox(12).apply {
-            background = roundRect(C.CARD, ctx.dpf(18f))
-            setPadding(ctx.dp(14), ctx.dp(12), ctx.dp(14), ctx.dp(12))
-            minimumHeight = ctx.dp(64)
-            val done = j.state == Downloader.State.DONE
-            addView(ctx.iconBox(
-                if (done) R.drawable.ic_check else R.drawable.ic_download,
-                if (done) C.GREEN else C.BLUE, if (done) C.GREEN_SOFT else C.BLUE_SOFT, 40, 20, 12
-            ))
-            val col = ctx.vbox()
-            col.addView(ctx.text(j.title, 14f, C.INK, bold = true))
-            when (j.state) {
-                Downloader.State.RUNNING, Downloader.State.QUEUED -> {
-                    val bar = ctx.progress().apply { progress = (j.fraction * 1000).toInt() }
-                    bars[j.id] = bar
-                    col.addView(bar, lp(MATCH, ctx.dp(6)).margins(t = ctx.dp(6)))
-                }
-                Downloader.State.PAUSED -> col.addView(ctx.text("Tạm dừng · ${Fmt.size(j.done)}", 12f, C.MUTED))
-                Downloader.State.DONE -> col.addView(ctx.text("Đã tải · ${Fmt.size(j.total)}", 12f, C.MUTED))
-                Downloader.State.FAILED -> col.addView(ctx.text(j.error ?: "Lỗi", 12f, C.RED, lines = 2))
-            }
-            addView(col, lp(0, WRAP, 1f))
-            if (j.state == Downloader.State.RUNNING) {
-                addView(ctx.text("${(j.fraction * 100).toInt()}%", 12f, C.BLUE_DARK, bold = true).also { pcts[j.id] = it })
-            }
-            isFocusable = true
-            isClickable = true
-            setOnClickListener { (activity as? MainActivity)?.selectTab(MainActivity.TAB_STORE) }
         }
     }
 }

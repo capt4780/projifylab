@@ -1,4 +1,4 @@
-name: Build ProjifyLab Utilities
+name: Build Utilities
 
 on:
   push:
@@ -70,10 +70,10 @@ jobs:
         id: pack
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/ProjifyLab-Utilities.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/Utilities.apk"
           zip -qr dist/wp-content.zip wp-content
-          SHA=$(sha256sum dist/ProjifyLab-Utilities.apk | cut -d' ' -f1)
-          SIZE=$(stat -c %s dist/ProjifyLab-Utilities.apk)
+          SHA=$(sha256sum dist/Utilities.apk | cut -d' ' -f1)
+          SIZE=$(stat -c %s dist/Utilities.apk)
           MB=$(awk "BEGIN{printf \"%.1f\", $SIZE/1048576}")
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "mb=$MB" >> "$GITHUB_OUTPUT"
@@ -101,6 +101,6 @@ jobs:
           NOTES
           gh release delete app-latest --yes --cleanup-tag 2>/dev/null || true
           gh release delete utilities-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create utilities-latest dist/ProjifyLab-Utilities.apk dist/wp-content.zip \
-            --title "ProjifyLab Utilities 1.0.${{ github.run_number }}" \
+          gh release create utilities-latest dist/Utilities.apk dist/wp-content.zip \
+            --title "Utilities 1.0.${{ github.run_number }}" \
             --notes-file notes.md --latest

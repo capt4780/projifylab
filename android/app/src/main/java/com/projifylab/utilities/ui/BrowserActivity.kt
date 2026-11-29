@@ -40,7 +40,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.projifylab.utilities.R
+import com.projifylab.utilities.core.BarMenu
 import com.projifylab.utilities.core.Bookmark
+import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.appLogo
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.C
 import com.projifylab.utilities.core.Device
 import com.projifylab.utilities.core.MATCH
@@ -75,7 +79,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var cursor: CursorView
     private var appTitle: String? = null
     private var desktop = false
-    private var zoom = 100
+    private var cursorBtn: FrameLayout? = null
     private var cursorOn = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var mobileUa: String
@@ -154,17 +158,6 @@ class BrowserActivity : AppCompatActivity() {
         }
         web.setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
 
-        // Thanh trên
-        val top = hbox(8).apply {
-            setBackgroundColor(C.CARD)
-            val pad = pagePad()
-            setPadding(pad - dp(8), dp(10), pad - dp(8), dp(10))
-        }
-        top.addView(iconButton(R.drawable.ic_close, "Thoát trình duyệt") { finish() })
-        if (wide) {
-            top.addView(iconButton(R.drawable.ic_back, "Lùi") { if (web.canGoBack()) web.goBack() })
-            top.addView(iconButton(R.drawable.ic_refresh, "Tải lại") { web.reload() })
-        }
         address = EditText(this).apply {
             hint = "Tìm hoặc nhập địa chỉ"
             setSingleLine()
@@ -182,13 +175,27 @@ class BrowserActivity : AppCompatActivity() {
                 } else false
             }
         }
-        if (appTitle != null) {
-            top.addView(text(appTitle ?: "", if (tv) 20f else 17f, C.INK, bold = true), lp(0, WRAP, 1f).margins(l = dp(4)))
-            top.addView(iconButton(R.drawable.ic_refresh, "Tải lại") { web.reload() })
+        cursorBtn = if (tv) barButton(R.drawable.ic_cursor, "Chuột ảo") { setCursor(!cursorOn) } else null
+        val top = if (appTitle != null) {
+            appBar(appTitle ?: "", { finish() },
+                barButton(R.drawable.ic_refresh, "Tải lại") { web.reload() },
+                listOf(BarMenu("Mở bằng trình duyệt khác") {
+                    web.url?.let { Device.safeStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+                }))
         } else {
-            top.addView(address, lp(0, dp(48), 1f))
-            if (wide) top.addView(iconButton(R.drawable.ic_home, "Trang đầu") { showStart() })
-            top.addView(iconButton(R.drawable.ic_more, "Menu") {}.also { b -> b.setOnClickListener { v -> menu(v) } })
+            val items = mutableListOf<BarMenu>()
+            if (wide) {
+                items += BarMenu("Lùi") { if (web.canGoBack()) web.goBack() }
+                items += BarMenu("Tiến") { if (web.canGoForward()) web.goForward() }
+                items += BarMenu("Tải lại") { web.reload() }
+            }
+            items += BarMenu("Trang đầu") { showStart() }
+            items += BarMenu("Bật / tắt chế độ máy tính") { toggleDesktop() }
+            if (!tv) items += BarMenu("Bật / tắt chuột ảo") { setCursor(!cursorOn) }
+            items += BarMenu("Mở bằng trình duyệt khác") {
+                web.url?.let { Device.safeStart(this, Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
+            }
+            appBar("", { finish() }, cursorBtn, items, middle = address)
         }
 
         loadBar = progress().apply { visibility = View.GONE }
@@ -305,28 +312,6 @@ class BrowserActivity : AppCompatActivity() {
         if (start.visibility != View.VISIBLE) web.reload()
     }
 
-    private fun menu(anchor: View) {
-        val pm = PopupMenu(this, anchor, Gravity.END)
-        pm.menu.add(0, 1, 0, if (desktop) "Tắt chế độ máy tính" else "Bật chế độ máy tính")
-        pm.menu.add(0, 2, 1, "Cỡ chữ: $zoom%")
-        pm.menu.add(0, 3, 2, if (cursorOn) "Tắt chuột ảo" else "Bật chuột ảo")
-        pm.menu.add(0, 4, 3, "Trang đầu")
-        pm.setOnMenuItemClickListener {
-            when (it.itemId) {
-                1 -> toggleDesktop()
-                2 -> {
-                    zoom = when (zoom) { 100 -> 125; 125 -> 150; 150 -> 175; else -> 100 }
-                    web.settings.textZoom = zoom
-                    Toast.makeText(this, "Cỡ chữ $zoom%", Toast.LENGTH_SHORT).show()
-                }
-                3 -> setCursor(!cursorOn)
-                4 -> showStart()
-            }
-            true
-        }
-        pm.show()
-    }
-
     private fun download(url: String, ua: String?, disposition: String?, mime: String?) {
         val name = URLUtil.guessFileName(url, disposition, mime)
         if (name.endsWith(".apk", true) || mime == "application/vnd.android.package-archive") {
@@ -365,7 +350,11 @@ class BrowserActivity : AppCompatActivity() {
         content.setPadding(pad, dp(24), pad, dp(24))
         content.addView(text("Trang đã ghim", if (tv) 20f else 16f, C.INK, bold = true), lp().margins(b = dp(14)))
 
-        val pins = Repo.manifest.bookmarks.ifEmpty { listOf(Bookmark("Projifylab", "https://projifylab.com/")) }
+        val fixed = listOf(Bookmark("ProjifyLab", "https://projifylab.com/"), Bookmark("Google", "https://www.google.com/"))
+        val fixedHosts = fixed.map { (Uri.parse(it.url).host ?: "").removePrefix("www.") }
+        val pins = fixed + Repo.manifest.bookmarks.filter { b ->
+            (Uri.parse(b.url).host ?: "").removePrefix("www.") !in fixedHosts
+        }
         val span = when {
             tv -> 5
             screenWidthDp >= 840 -> 6
@@ -420,15 +409,12 @@ class BrowserActivity : AppCompatActivity() {
             contentDescription = b.title
             val host = Uri.parse(b.url).host ?: ""
             if (host.contains("projifylab")) {
-                addView(ImageView(context).apply {
-                    setImageResource(R.drawable.logo_light)
-                    background = roundRect(C.WHITE, dpf(16f))
-                }, LinearLayout.LayoutParams(dp(box), dp(box)))
+                addView(appLogo(box))
             } else {
                 val letter = (b.title.firstOrNull { it.isLetterOrDigit() } ?: '•').uppercaseChar().toString()
                 addView(text(letter, if (tv) 26f else 22f, C.BLUE, bold = true).apply {
                     gravity = Gravity.CENTER
-                    background = roundRect(C.BLUE_SOFT, dpf(16f))
+                    background = roundRect(C.BLUE_SOFT, dpf(box * 0.31f))
                 }, LinearLayout.LayoutParams(dp(box), dp(box)))
             }
             addView(text(b.title, if (tv) 15f else 12f, C.INK, bold = true).apply { gravity = Gravity.CENTER }, lp().margins(t = dp(8)))
@@ -460,6 +446,11 @@ class BrowserActivity : AppCompatActivity() {
 
     private fun setCursor(on: Boolean) {
         cursorOn = on
+        cursorBtn?.let { b ->
+            b.background = if (on) roundRect(C.BLUE_SOFT, dpf(14f)) else ContextCompat.getDrawable(this, R.drawable.bg_row)
+            (b.getChildAt(0) as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(if (on) C.BLUE else C.INK)
+            b.contentDescription = if (on) "Chuột ảo: đang bật" else "Chuột ảo: đang tắt"
+        }
         cursor.visibility = if (on && start.visibility != View.VISIBLE) View.VISIBLE else View.GONE
         if (on) cursor.post { cursor.center() }
     }

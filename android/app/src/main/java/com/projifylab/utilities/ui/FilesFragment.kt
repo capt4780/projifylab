@@ -27,6 +27,8 @@ import com.projifylab.utilities.core.Fmt
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.card
 import com.projifylab.utilities.core.dp
@@ -54,6 +56,7 @@ class FilesFragment : Fragment(), BackHandler {
     private var dir: File = root
     private var apkResults: List<File>? = null
     private var scanning = false
+    private var showHidden = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
@@ -62,10 +65,13 @@ class FilesFragment : Fragment(), BackHandler {
         root = volumeRootOf(dir) ?: Environment.getExternalStorageDirectory()
 
         val page = ctx.vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(ctx.appBar("Quản lý file", null,
-            ctx.iconButton(R.drawable.ic_up, "Lên thư mục cha") { onBack() },
-            ctx.iconButton(R.drawable.ic_refresh, "Làm mới") { render() }
-        ), lp(MATCH, WRAP))
+        page.addView(ctx.appBar("Quản lý file", { requireActivity().finish() },
+            ctx.barButton(R.drawable.ic_up, "Lên thư mục cha") { onBack() },
+            listOf(
+                BarMenu("Làm mới") { render() },
+                BarMenu("Hiện / ẩn file ẩn") { showHidden = !showHidden; render() },
+                BarMenu("Về bộ nhớ trong") { openPath(Environment.getExternalStorageDirectory().absolutePath) },
+            )), lp(MATCH, WRAP))
         page.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = ctx.vbox()
         page.addView(ctx.scrollPage(body), lp(MATCH, 0, 1f))
@@ -211,7 +217,7 @@ class FilesFragment : Fragment(), BackHandler {
         val entries: List<File> = when {
             results != null -> results
             else -> (dir.listFiles()?.toList() ?: emptyList())
-                .filter { !it.name.startsWith(".") }
+                .filter { showHidden || !it.name.startsWith(".") }
                 .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.getDefault()) }))
         }
         if (scanning) {

@@ -1,6 +1,6 @@
 <?php
 /**
- * Đường dẫn ảo /projifylab-utilities-app trả dữ liệu JSON cho app.
+ * Đường dẫn ảo /apps/utilities (và đường dẫn cũ /projifylab-utilities-app) trả dữ liệu JSON cho app.
  * Không có thư mục thật trên hosting.
  */
 
@@ -22,6 +22,7 @@ class PLU_Endpoint {
 
 	public static function add_rule() {
 		add_rewrite_rule( '^' . PLU_ENDPOINT . '/?$', 'index.php?' . self::QUERY_VAR . '=1', 'top' );
+		add_rewrite_rule( '^' . PLU_ENDPOINT_LEGACY . '/?$', 'index.php?' . self::QUERY_VAR . '=1', 'top' );
 	}
 
 	/** Tự làm mới đường dẫn khi plugin cập nhật, không cần vào Cài đặt › Đường dẫn tĩnh. */
@@ -38,7 +39,7 @@ class PLU_Endpoint {
 	}
 
 	public static function no_canonical( $redirect, $requested ) {
-		if ( false !== strpos( (string) $requested, '/' . PLU_ENDPOINT ) ) {
+		if ( false !== strpos( (string) $requested, '/' . PLU_ENDPOINT ) || false !== strpos( (string) $requested, '/' . PLU_ENDPOINT_LEGACY ) ) {
 			return false;
 		}
 		return $redirect;
@@ -53,7 +54,7 @@ class PLU_Endpoint {
 			if ( '' !== $home && 0 === strpos( $path, $home ) ) {
 				$path = trim( substr( $path, strlen( $home ) ), '/' );
 			}
-			$hit = ( PLU_ENDPOINT === $path );
+			$hit = ( PLU_ENDPOINT === $path || PLU_ENDPOINT_LEGACY === $path );
 		}
 		if ( $hit ) {
 			self::output();

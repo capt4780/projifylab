@@ -17,6 +17,8 @@ import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.Repo
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.dp
 import com.projifylab.utilities.core.dpf
@@ -38,7 +40,12 @@ class SettingsFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
         val page = ctx.vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(ctx.appBar("Cài đặt"), lp(MATCH, WRAP))
+        page.addView(ctx.appBar("Cài đặt", null,
+            ctx.barButton(R.drawable.ic_download, "Kiểm tra cập nhật") { Common.checkUpdate(requireActivity()) },
+            listOf(
+                BarMenu("Giới thiệu") { Common.about(requireActivity()) },
+                BarMenu("Thông tin ứng dụng (hệ thống)") { Device.openAppDetails(requireActivity()) },
+            )), lp(MATCH, WRAP))
         page.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = ctx.vbox()
         page.addView(ctx.scrollPage(body), lp(MATCH, 0, 1f))

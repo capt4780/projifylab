@@ -29,6 +29,8 @@ import com.projifylab.utilities.core.C
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.dp
 import com.projifylab.utilities.core.iconButton
@@ -62,7 +64,10 @@ class ScanActivity : AppCompatActivity() {
             addView(button("Nhập mã", BtnKind.OUTLINE) { finish() }, lp(MATCH, dp(52)))
         }
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Quét mã QR", { finish() }, iconButton(R.drawable.ic_flash, "Đèn flash") { toggleTorch() }), lp(MATCH, WRAP))
+        page.addView(appBar("Quét mã QR", { finish() },
+            barButton(R.drawable.ic_flash, "Đèn flash") { toggleTorch() },
+            listOf(BarMenu("Nhập mã") { finish() })), lp(MATCH, WRAP))
+        page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         page.addView(frame, lp(MATCH, 0, 1f))
         page.addView(bottom, lp(MATCH, WRAP))
         setContentView(page)

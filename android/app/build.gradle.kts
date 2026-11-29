@@ -11,12 +11,12 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.projifylab.utilities"
+        applicationId = "com.projifylab.apps.utilities"
         minSdk = 21
         targetSdk = 34
         versionCode = runNumber
         versionName = "1.0.$runNumber"
-        buildConfigField("String", "API_URL", "\"https://projifylab.com/projifylab-utilities-app\"")
+        buildConfigField("String", "API_URL", "\"https://projifylab.com/apps/utilities\"")
         vectorDrawables.useSupportLibrary = false
     }
 

@@ -222,17 +222,97 @@ class MaxWidthFrame(context: Context, private val maxWidthPx: Int) : FrameLayout
     }
 }
 
-/** Thanh tiêu đề trắng ở đầu mỗi màn hình. */
-fun Context.appBar(title: String, onBack: (() -> Unit)? = null, vararg actions: View): LinearLayout =
-    hbox(8).apply {
-        setBackgroundColor(C.CARD)
-        val pad = pagePad()
-        setPadding(if (onBack != null) pad - dp(8) else pad, dp(10), pad - dp(4), dp(10))
-        minimumHeight = dp(68)
-        if (onBack != null) addView(iconButton(R.drawable.ic_back, "Quay lại") { onBack() })
-        addView(text(title, if (screenWidthDp >= 840) 24f else 20f, C.INK, bold = true), lp(0, WRAP, 1f))
-        actions.forEach { addView(it) }
+/** Logo app (logo gốc) bo góc đồng bộ với ô icon tiện ích. */
+fun Context.appLogo(sizeDp: Int): ImageView = ImageView(this).apply {
+    setImageResource(R.drawable.app_icon_full)
+    scaleType = ImageView.ScaleType.CENTER_CROP
+    background = roundRect(C.CARD, dpf(sizeDp * 0.31f))
+    clipToOutline = true
+    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+    contentDescription = "Utilities"
+    layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+}
+
+/** Nút trên topbar: nền trong suốt, viền chọn xanh nhạt khi dùng remote. */
+fun Context.barButton(res: Int, desc: String, tint: Int = C.INK, active: Boolean = false, onClick: (View) -> Unit): FrameLayout =
+    FrameLayout(this).apply {
+        contentDescription = desc
+        isFocusable = true
+        isClickable = true
+        background = if (active) roundRect(C.BLUE_SOFT, dpf(14f)) else ContextCompat.getDrawable(context, R.drawable.bg_row)
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        addView(icon(res, if (active) C.BLUE else tint, 22).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+        })
+        setOnClickListener { onClick(it) }
     }
+
+/** Một mục trong menu ⋮ của topbar. */
+class BarMenu(val label: String, val action: () -> Unit)
+
+fun Context.showMenu(anchor: View, items: List<BarMenu>) {
+    val pm = android.widget.PopupMenu(this, anchor, Gravity.END)
+    items.forEachIndexed { i, m -> pm.menu.add(0, i, i, m.label) }
+    pm.setOnMenuItemClickListener { items.getOrNull(it.itemId)?.action?.invoke(); true }
+    pm.show()
+}
+
+/**
+ * Topbar chuẩn cho mọi màn hình: cao 64dp, nền trắng.
+ * Tab chính: logo + tiêu đề. Màn hình con: nút quay lại + tiêu đề.
+ * Bên phải luôn có 1 nút thao tác chính và menu ⋮.
+ */
+fun Context.appBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    primary: View?,
+    menu: List<BarMenu>,
+    middle: View? = null,
+): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    setBackgroundColor(C.CARD)
+    val tv = Device.isTv(context)
+    val pad = pagePad()
+    minimumHeight = dp(if (tv) 76 else 64)
+    setPadding(if (onBack != null) pad - dp(12) else pad, dp(8), pad - dp(12), dp(8))
+    if (onBack != null) {
+        addView(barButton(R.drawable.ic_back, "Quay lại") { onBack() })
+    } else {
+        addView(appLogo(if (tv) 44 else 36).apply {
+            (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(12)
+        })
+    }
+    if (middle != null) {
+        addView(middle, LinearLayout.LayoutParams(0, dp(if (tv) 52 else 46), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+    } else {
+        addView(text(title, if (tv) 24f else 20f, C.INK, bold = true), LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+            if (onBack != null) leftMargin = dp(4)
+        })
+    }
+    primary?.let { addView(it) }
+    val more = barButton(R.drawable.ic_more, "Menu") {}
+    more.setOnClickListener { v -> showMenu(v, menu) }
+    if (menu.isEmpty()) more.visibility = View.INVISIBLE
+    addView(more)
+}
+
+/** Đường kẻ dưới topbar. */
+fun Context.barLine(): View = View(this).apply { setBackgroundColor(C.LINE) }
+
+/** Xếp các ô thành lưới `span` cột, mọi ô trong hàng cao bằng nhau. */
+fun Context.gridOf(cells: List<View>, span: Int, gapPx: Int): LinearLayout {
+    val wrap = vbox()
+    cells.chunked(span).forEachIndexed { r, row ->
+        val line = EqualRow(this)
+        for (i in 0 until span) {
+            val v = if (i < row.size) row[i] else View(this)
+            line.addView(v, cellLp(if (i > 0) gapPx else 0))
+        }
+        wrap.addView(line, lp(MATCH, WRAP).margins(t = if (r > 0) gapPx else 0))
+    }
+    return wrap
+}
 
 /** Bọc nội dung cuộn: lề trang + giới hạn chiều rộng. */
 fun Context.scrollPage(content: View): android.widget.ScrollView =

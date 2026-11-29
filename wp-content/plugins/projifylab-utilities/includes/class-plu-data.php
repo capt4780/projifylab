@@ -1,6 +1,6 @@
 <?php
 /**
- * Dữ liệu của app ProjifyLab Utilities.
+ * Dữ liệu của app Utilities.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -47,9 +47,7 @@ class PLU_Data {
 	public static function get_bookmarks() {
 		$v = get_option( self::OPT_BOOKMARKS, null );
 		if ( null === $v ) {
-			return array(
-				array( 'title' => 'Projifylab', 'url' => home_url( '/' ) ),
-			);
+			return array();
 		}
 		return is_array( $v ) ? array_values( $v ) : array();
 	}
@@ -212,7 +210,7 @@ class PLU_Data {
 		}
 
 		return array(
-			'app'       => 'ProjifyLab Utilities',
+			'app'       => 'Utilities',
 			'api'       => 1,
 			'site'      => home_url( '/' ),
 			'generated' => time(),

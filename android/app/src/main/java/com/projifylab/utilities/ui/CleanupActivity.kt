@@ -24,6 +24,8 @@ import com.projifylab.utilities.core.Fmt
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.card
 import com.projifylab.utilities.core.dp
@@ -54,7 +56,12 @@ class CleanupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Dọn dẹp", { finish() }), lp(MATCH, WRAP))
+        page.addView(appBar("Dọn dẹp", { finish() },
+            barButton(R.drawable.ic_refresh, "Quét lại") { scan() },
+            listOf(
+                BarMenu("Gỡ ứng dụng") { startActivity(Intent(this, AppsUninstallActivity::class.java)) },
+                BarMenu("Bộ nhớ hệ thống") { if (!Device.safeStart(this, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))) Device.safeStart(this, Intent(Settings.ACTION_SETTINGS)) },
+            )), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))

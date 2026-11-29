@@ -32,8 +32,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nav: NavigationBarView
     private val tabs = listOf(
         Triple(TAB_HOME, "Tiện ích", R.drawable.ic_grid),
-        Triple(TAB_STORE, "Kho APK", R.drawable.ic_store),
-        Triple(TAB_FILES, "File", R.drawable.ic_folder),
+        Triple(TAB_ACTIVITY, "Hoạt động", R.drawable.ic_activity),
         Triple(TAB_SETTINGS, "Cài đặt", R.drawable.ic_settings),
     )
     private var current = TAB_HOME
@@ -98,12 +97,34 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(EXTRA_TAB)?.let { tab ->
-            selectTab(tab)
-            intent.getStringExtra(EXTRA_PATH)?.let { path ->
-                (supportFragmentManager.findFragmentByTag(TAB_FILES) as? FilesFragment)?.openPath(path)
-            }
+        intent.getStringExtra(EXTRA_TAB)?.let { tab -> selectTab(tab) }
+    }
+
+    private val badgeListener: () -> Unit = { updateBadge() }
+    private val dlBadge: (com.projifylab.utilities.download.Downloader.Job) -> Unit = { updateBadge() }
+
+    private fun updateBadge() {
+        val busy = com.projifylab.utilities.download.Downloader.active().isNotEmpty() ||
+            synchronized(com.projifylab.utilities.transfer.Transfer.items) { com.projifylab.utilities.transfer.Transfer.items.any { !it.finished && !it.failed } }
+        try {
+            val b = nav.getOrCreateBadge(TAB_ACTIVITY.hashCode())
+            b.backgroundColor = 0xFFE5484D.toInt()
+            b.isVisible = busy
+        } catch (_: Exception) {
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        com.projifylab.utilities.download.Downloader.addListener(dlBadge)
+        com.projifylab.utilities.transfer.Transfer.addListener(badgeListener)
+        updateBadge()
+    }
+
+    override fun onStop() {
+        com.projifylab.utilities.download.Downloader.removeListener(dlBadge)
+        com.projifylab.utilities.transfer.Transfer.removeListener(badgeListener)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -121,10 +142,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun create(key: String): Fragment = when (key) {
-        TAB_STORE -> StoreFragment()
-        TAB_FILES -> FilesFragment().apply {
-            intent.getStringExtra(EXTRA_PATH)?.let { arguments = Bundle().apply { putString(FilesFragment.ARG_PATH, it) } }
-        }
+        TAB_ACTIVITY -> ActivityFragment()
         TAB_SETTINGS -> SettingsFragment()
         else -> HomeFragment()
     }
@@ -146,18 +164,16 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val TAB_HOME = "home"
-        const val TAB_STORE = "store"
-        const val TAB_FILES = "files"
+        const val TAB_ACTIVITY = "activity"
         const val TAB_SETTINGS = "settings"
         const val EXTRA_TAB = "tab"
         const val EXTRA_PATH = "path"
         private const val STATE_TAB = "tab"
 
-        fun openFiles(ctx: Context, path: String) {
+        fun openTab(ctx: Context, tab: String) {
             ctx.startActivity(
                 Intent(ctx, MainActivity::class.java)
-                    .putExtra(EXTRA_TAB, TAB_FILES)
-                    .putExtra(EXTRA_PATH, path)
+                    .putExtra(EXTRA_TAB, tab)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             )
         }

@@ -56,7 +56,7 @@ class Source(val name: String, val size: Long, val open: () -> InputStream) {
 }
 
 /**
- * Gởi & nhận file hai chiều giữa các máy cùng cài ProjifyLab Utilities trong cùng một mạng.
+ * Gởi & nhận file hai chiều giữa các máy cùng cài Utilities trong cùng một mạng.
  * Máy hiện mã 6 số (và mã QR); máy kia nhập mã hoặc quét QR để kết nối.
  */
 object Transfer {
@@ -328,7 +328,7 @@ object Transfer {
         val c = uri?.getQueryParameter("c")
         val h = uri?.getQueryParameter("h")
         val p = uri?.getQueryParameter("p")?.toIntOrNull()
-        if (uri?.scheme != "projifylab" || c.isNullOrBlank()) { onFail("Mã QR không phải của ProjifyLab Utilities"); return }
+        if (uri?.scheme != "projifylab" || c.isNullOrBlank()) { onFail("Mã QR không phải của Utilities"); return }
         if (c == code) { onFail("Đây là mã của chính máy này"); return }
         state = State.CONNECTING
         changed()
@@ -501,6 +501,11 @@ object Transfer {
         } finally {
             sending = false
         }
+        changed()
+    }
+
+    fun clearFinished() {
+        synchronized(items) { items.removeAll { it.finished || it.failed } }
         changed()
     }
 

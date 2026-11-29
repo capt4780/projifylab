@@ -15,6 +15,9 @@ import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.Repo
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.appLogo
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.card
 import com.projifylab.utilities.core.dp
@@ -40,7 +43,10 @@ class UpdateActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         force = Repo.updateAvailable(this)?.force == true
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Cập nhật ứng dụng", if (force) null else ({ finish() })), lp(MATCH, WRAP))
+        page.addView(appBar("Cập nhật ứng dụng", if (force) null else ({ finish() }),
+            barButton(R.drawable.ic_refresh, "Kiểm tra lại") { Repo.refresh(this) { if (!isFinishing) render() } },
+            listOf(BarMenu("Giới thiệu") { Common.about(this) })), lp(MATCH, WRAP))
+        page.addView(android.view.View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
         setContentView(page)
@@ -73,12 +79,7 @@ class UpdateActivity : AppCompatActivity() {
         val u = Repo.updateAvailable(this)
         body.gravity = Gravity.CENTER_HORIZONTAL
 
-        body.addView(ImageView(this).apply {
-            setImageResource(R.drawable.logo_light)
-            background = roundRect(C.CARD, dpf(28f))
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            contentDescription = "Projify Lab"
-        }, LinearLayout.LayoutParams(dp(144), dp(144)).margins(t = dp(12)))
+        body.addView(appLogo(128), LinearLayout.LayoutParams(dp(128), dp(128)).margins(t = dp(12)))
 
         if (u == null) {
             body.addView(text("Đang dùng bản mới nhất", 20f, C.INK, bold = true).apply { gravity = Gravity.CENTER }, lp().margins(t = dp(20)))
@@ -87,7 +88,7 @@ class UpdateActivity : AppCompatActivity() {
             return
         }
 
-        body.addView(text("ProjifyLab Utilities ${u.versionName.ifBlank { u.versionCode.toString() }}", 22f, C.INK, bold = true, lines = 2).apply { gravity = Gravity.CENTER }, lp().margins(t = dp(18)))
+        body.addView(text("Utilities ${u.versionName.ifBlank { u.versionCode.toString() }}", 22f, C.INK, bold = true, lines = 2).apply { gravity = Gravity.CENTER }, lp().margins(t = dp(18)))
         body.addView(text("Đang dùng ${Device.appVersionName(this)}" + if (u.size > 0) " · ${Fmt.size(u.size)}" else "", 13f, C.MUTED).apply { gravity = Gravity.CENTER }, lp().margins(t = dp(4)))
 
         if (u.changelog.isNotBlank()) {
@@ -114,7 +115,7 @@ class UpdateActivity : AppCompatActivity() {
                 if (ready != null) Installer.install(this, ready)
                 else {
                     Device.requestNotify(this)
-                    Downloader.start(this, jobId, "ProjifyLab Utilities ${u.versionName}", u.url, u.mirror, u.sha256, u.size, true)
+                    Downloader.start(this, jobId, "Utilities ${u.versionName}", u.url, u.mirror, u.sha256, u.size, true)
                 }
             }, lp(MATCH, dp(54)).margins(t = dp(24)))
         }

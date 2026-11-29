@@ -61,7 +61,7 @@ object Repo {
     )
 
     @Volatile
-    var manifest: AppManifest = AppManifest(null, defaultUtilities, emptyList(), listOf(Bookmark("Projifylab", "https://projifylab.com/")))
+    var manifest: AppManifest = AppManifest(null, defaultUtilities, emptyList(), emptyList())
         private set
 
     @Volatile

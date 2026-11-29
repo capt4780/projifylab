@@ -37,7 +37,7 @@ object Installer {
         }
         if (!Device.canInstall(ctx)) {
             pending = file
-            Toast.makeText(ctx, "Bật “Cho phép cài ứng dụng” cho ProjifyLab Utilities rồi quay lại", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "Bật “Cho phép cài ứng dụng” cho Utilities rồi quay lại", Toast.LENGTH_LONG).show()
             Device.safeStart(ctx, Device.installPermissionIntent(ctx))
             return
         }

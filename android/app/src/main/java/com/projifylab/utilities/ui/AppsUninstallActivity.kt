@@ -13,6 +13,8 @@ import com.projifylab.utilities.core.Device
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.dp
 import com.projifylab.utilities.core.dpf
@@ -32,7 +34,11 @@ class AppsUninstallActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Gỡ ứng dụng", { finish() }), lp(MATCH, WRAP))
+        page.addView(appBar("Gỡ ứng dụng", { finish() },
+            barButton(com.projifylab.utilities.R.drawable.ic_refresh, "Làm mới") { render() },
+            listOf(BarMenu("Quản lý ứng dụng (hệ thống)") {
+                Device.safeStart(this, android.content.Intent(android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))
+            })), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))

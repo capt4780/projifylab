@@ -20,6 +20,9 @@ import com.projifylab.utilities.core.C
 import com.projifylab.utilities.core.Fmt
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.WRAP
+import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.dp
 import com.projifylab.utilities.core.dpf
@@ -49,29 +52,19 @@ class PickActivity : AppCompatActivity() {
     private val selected = linkedSetOf<String>()
     private lateinit var body: LinearLayout
     private lateinit var sendBtn: MaterialButton
-    private lateinit var selectAll: TextView
+    private var byName = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val page = vbox().apply { setBackgroundColor(C.BG) }
 
-        val bar = hbox(8).apply {
-            setBackgroundColor(C.CARD)
-            val pad = pagePad()
-            setPadding(pad - dp(8), dp(10), pad, dp(10))
-            minimumHeight = dp(68)
-            addView(iconButton(R.drawable.ic_close, "Đóng") { finish() })
-            addView(text("Chọn file", if (screenWidthDp >= 840) 24f else 20f, C.INK, bold = true), lp(0, WRAP, 1f))
-            selectAll = text("Chọn tất cả", 14f, C.BLUE, bold = true).apply {
-                gravity = Gravity.CENTER
-                minHeight = dp(48)
-                setPadding(dp(10), 0, dp(10), 0)
-                isFocusable = true; isClickable = true
-                background = ContextCompat.getDrawable(context, R.drawable.bg_row)
-                setOnClickListener { toggleAll() }
-            }
-            addView(selectAll)
-        }
+        val bar = appBar("Chọn file", { finish() },
+            barButton(R.drawable.ic_checkall, "Chọn tất cả") { toggleAll() },
+            listOf(
+                BarMenu("Bỏ chọn tất cả") { selected.clear(); render() },
+                BarMenu("Sắp xếp theo tên") { byName = true; render() },
+                BarMenu("Sắp xếp theo ngày") { byName = false; render() },
+            ))
         page.addView(bar, lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
 
@@ -112,7 +105,9 @@ class PickActivity : AppCompatActivity() {
     private fun entries(): Pair<List<File>, List<File>> {
         val all = (dir.listFiles()?.toList() ?: emptyList()).filter { !it.name.startsWith(".") }
         val folders = all.filter { it.isDirectory }.sortedBy { it.name.lowercase(Locale.getDefault()) }
-        val files = all.filter { it.isFile && matches(it) }.sortedByDescending { it.lastModified() }
+        val files = all.filter { it.isFile && matches(it) }.let { l ->
+            if (byName) l.sortedBy { it.name.lowercase(Locale.getDefault()) } else l.sortedByDescending { it.lastModified() }
+        }
         return folders to files
     }
 
@@ -203,9 +198,6 @@ class PickActivity : AppCompatActivity() {
             list.addView(text("Không có file", 14f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(MATCH, dp(64)))
         }
         body.addView(list)
-        val allOn = files.isNotEmpty() && files.all { it.absolutePath in selected }
-        selectAll.text = if (allOn) "Bỏ chọn" else "Chọn tất cả"
-        selectAll.visibility = if (files.isEmpty()) View.INVISIBLE else View.VISIBLE
         updateBottom()
     }
 

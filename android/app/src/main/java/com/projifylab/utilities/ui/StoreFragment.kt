@@ -24,6 +24,8 @@ import com.projifylab.utilities.core.Repo
 import com.projifylab.utilities.core.StoreApp
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.card
 import com.projifylab.utilities.core.dp
@@ -64,9 +66,15 @@ class StoreFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
         val root = ctx.vbox().apply { setBackgroundColor(C.BG) }
-        root.addView(ctx.appBar("Kho APK", null, ctx.iconButton(R.drawable.ic_refresh, "Làm mới") {
+        val reload = {
             Repo.refresh(ctx) { ok -> if (!ok && isAdded) Toast.makeText(ctx, "Không tải được danh sách: ${Repo.lastError ?: ""}", Toast.LENGTH_LONG).show() }
-        }), lp(MATCH, WRAP))
+        }
+        root.addView(ctx.appBar("Kho APK", { requireActivity().finish() },
+            ctx.barButton(R.drawable.ic_refresh, "Làm mới") { reload() },
+            listOf(
+                BarMenu("Xem hoạt động tải xuống") { MainActivity.openTab(requireActivity(), MainActivity.TAB_ACTIVITY) },
+                BarMenu("Quyền cài ứng dụng") { Device.safeStart(ctx, Device.installPermissionIntent(ctx)) },
+            )), lp(MATCH, WRAP))
         root.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
 
         val body = ctx.vbox()

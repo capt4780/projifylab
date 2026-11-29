@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name:       ProjifyLab Utilities
+ * Plugin Name:       Utilities
  * Plugin URI:        https://projifylab.com
- * Description:       Quản lý app Android ProjifyLab Utilities: bản cập nhật APK, Kho APK (tải từ Google Drive), danh sách tiện ích, trang ghim của Trình duyệt. App đọc dữ liệu tại /projifylab-utilities-app. Cần plugin ProjifyLab System.
- * Version:           1.0.1
+ * Description:       Quản lý app Android Utilities: bản cập nhật APK, Kho APK (tải từ Google Drive), danh sách tiện ích, trang ghim của Trình duyệt. App đọc dữ liệu tại /apps/utilities. Cần plugin ProjifyLab System.
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Requires Plugins:  projifylab-system
@@ -17,11 +17,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PLU_VERSION', '1.0.1' );
+define( 'PLU_VERSION', '1.1.0' );
 define( 'PLU_FILE', __FILE__ );
 define( 'PLU_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PLU_URL', plugin_dir_url( __FILE__ ) );
-define( 'PLU_ENDPOINT', 'projifylab-utilities-app' );
+define( 'PLU_ENDPOINT', 'apps/utilities' );
+define( 'PLU_ENDPOINT_LEGACY', 'projifylab-utilities-app' );
 
 require_once PLU_PATH . 'includes/class-plu-data.php';
 require_once PLU_PATH . 'includes/class-plu-endpoint.php';
@@ -35,7 +36,7 @@ add_action( 'admin_notices', function () {
 	if ( defined( 'PLS_VERSION' ) || ! current_user_can( 'activate_plugins' ) ) {
 		return;
 	}
-	echo '<div class="notice notice-warning"><p><strong>ProjifyLab Utilities</strong> cần plugin <strong>ProjifyLab System</strong>. Hãy bật ProjifyLab System để hiện mục quản lý.</p></div>';
+	echo '<div class="notice notice-warning"><p><strong>Utilities</strong> cần plugin <strong>ProjifyLab System</strong>. Hãy bật ProjifyLab System để hiện mục quản lý.</p></div>';
 } );
 
 register_activation_hook( __FILE__, function () {

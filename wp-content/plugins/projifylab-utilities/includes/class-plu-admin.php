@@ -209,7 +209,7 @@ class PLU_Admin {
 		$u = PLU_Data::get_update();
 		?>
 		<section class="pls-card">
-			<h2>Bản cập nhật ProjifyLab Utilities</h2>
+			<h2>Bản cập nhật Utilities</h2>
 			<div class="pls-fields">
 				<?php
 				self::field( 'Mã phiên bản (versionCode)', 'update[version_code]', $u['version_code'], 'number', array( 'min' => 1, 'step' => 1 ), 'Số nguyên, bản sau lớn hơn bản trước.' );
@@ -395,7 +395,7 @@ class PLU_Admin {
 		?>
 		<section class="pls-card">
 			<div class="plu-card-head">
-				<h2>Trang ghim trong Trình duyệt</h2>
+				<h2>Trang ghim thêm</h2>
 				<button type="button" class="pls-btn plu-js-add" data-tpl="plu-tpl-bookmark" data-target="#plu-bookmarks">Thêm trang</button>
 			</div>
 			<div class="pls-rows" id="plu-bookmarks">
@@ -405,6 +405,7 @@ class PLU_Admin {
 				}
 				?>
 			</div>
+			<p class="plu-note">App luôn ghim sẵn <strong>ProjifyLab</strong> và <strong>Google</strong>; các trang dưới đây hiện tiếp theo sau.</p>
 			<template id="plu-tpl-bookmark"><?php self::bookmark_row( '__i__', array() ); ?></template>
 		</section>
 		<?php
@@ -428,7 +429,7 @@ class PLU_Admin {
 					<li class="pls-list__row"><span class="pls-list__name">Bản cập nhật</span><span class="pls-list__value"><?php echo $manifest['update'] ? esc_html( $manifest['update']['versionName'] . ' (' . $manifest['update']['versionCode'] . ')' ) : 'Chưa có'; ?></span></li>
 					<li class="pls-list__row"><span class="pls-list__name">Kho APK</span><span class="pls-list__value"><?php echo (int) count( $manifest['apps'] ); ?> ứng dụng</span></li>
 					<li class="pls-list__row"><span class="pls-list__name">Tiện ích đang bật</span><span class="pls-list__value"><?php echo (int) count( $manifest['utilities'] ); ?></span></li>
-					<li class="pls-list__row"><span class="pls-list__name">Trang ghim</span><span class="pls-list__value"><?php echo (int) count( $manifest['bookmarks'] ); ?></span></li>
+					<li class="pls-list__row"><span class="pls-list__name">Trang ghim</span><span class="pls-list__value">2 cố định + <?php echo (int) count( $manifest['bookmarks'] ); ?></span></li>
 				</ul>
 			</section>
 		</div>

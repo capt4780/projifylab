@@ -36,6 +36,8 @@ import com.projifylab.utilities.core.Fmt
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.WRAP
 import com.projifylab.utilities.core.appBar
+import com.projifylab.utilities.core.BarMenu
+import com.projifylab.utilities.core.barButton
 import com.projifylab.utilities.core.button
 import com.projifylab.utilities.core.card
 import com.projifylab.utilities.core.dp
@@ -54,7 +56,7 @@ import com.projifylab.utilities.core.text
 import com.projifylab.utilities.core.vbox
 import java.io.File
 
-/** Gởi & nhận file hai chiều giữa các máy cài ProjifyLab Utilities. */
+/** Gởi & nhận file hai chiều giữa các máy cài Utilities. */
 class TransferActivity : AppCompatActivity() {
 
     private lateinit var body: LinearLayout
@@ -84,7 +86,12 @@ class TransferActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val page = vbox().apply { setBackgroundColor(C.BG) }
-        page.addView(appBar("Gởi & nhận file", { finish() }), lp(MATCH, WRAP))
+        page.addView(appBar("Gởi & nhận file", { finish() },
+            barButton(R.drawable.ic_folder, "Thư mục đã nhận") { com.projifylab.utilities.ui.HostActivity.openFiles(this, Transfer.saveDir.absolutePath) },
+            listOf(
+                BarMenu("Ngắt kết nối") { Transfer.disconnect() },
+                BarMenu("Xem hoạt động") { com.projifylab.utilities.ui.MainActivity.openTab(this, com.projifylab.utilities.ui.MainActivity.TAB_ACTIVITY) },
+            )), lp(MATCH, WRAP))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
@@ -304,7 +311,7 @@ class TransferActivity : AppCompatActivity() {
         }, lp(MATCH, dp(if (tv) 60 else 54)))
         val two = hbox(10)
         two.addView(button("Thư mục đã nhận", BtnKind.SOFT) {
-            startActivity(Intent(this, FolderActivity::class.java).putExtra(FolderActivity.EXTRA_PATH, Transfer.saveDir.absolutePath))
+            com.projifylab.utilities.ui.HostActivity.openFiles(this, Transfer.saveDir.absolutePath)
         }, lp(0, dp(48), 1f))
         two.addView(button("Ngắt kết nối", BtnKind.DANGER) { Transfer.disconnect() }, lp(0, dp(48), 1f))
         actions.addView(two, lp().margins(t = dp(10)))
@@ -370,7 +377,7 @@ class TransferActivity : AppCompatActivity() {
             if (it.finished && it.incoming && f != null) {
                 isFocusable = true; isClickable = true
                 background = ContextCompat.getDrawable(context, R.drawable.bg_row)
-                setOnClickListener { startActivity(Intent(this@TransferActivity, FolderActivity::class.java).putExtra(FolderActivity.EXTRA_PATH, f.parent ?: Transfer.saveDir.absolutePath)) }
+                setOnClickListener { com.projifylab.utilities.ui.HostActivity.openFiles(this@TransferActivity, f.parent ?: Transfer.saveDir.absolutePath) }
             }
         }
     }

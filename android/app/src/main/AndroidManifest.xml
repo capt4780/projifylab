@@ -69,7 +69,7 @@
             android:name=".transfer.PickActivity"
             android:exported="false" />
         <activity
-            android:name=".transfer.FolderActivity"
+            android:name=".ui.HostActivity"
             android:exported="false" />
         <activity
             android:name=".ui.CleanupActivity"

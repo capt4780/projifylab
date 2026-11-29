@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       ProjifyLab System
  * Plugin URI:        https://projifylab.com
- * Description:       Trung tâm quản lý Projifylab System: các hệ thống dùng chung (System) và thiết lập website (Website). Là nền tảng cho plugin ProjifyLab Utilities và các tính năng sau này.
+ * Description:       Trung tâm quản lý Projifylab System: các hệ thống dùng chung (System) và thiết lập website (Website). Là nền tảng cho plugin Utilities và các tính năng sau này.
  * Version:           1.0.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
@@ -30,7 +30,7 @@ add_action( 'plugins_loaded', function () {
 	PLS_Admin::init();
 	PLS_Website::init();
 	/**
-	 * Báo cho các plugin con (ProjifyLab Utilities, tính năng sau này) rằng hệ thống đã sẵn sàng.
+	 * Báo cho các plugin con (Utilities, tính năng sau này) rằng hệ thống đã sẵn sàng.
 	 */
 	do_action( 'projifylab_system_loaded' );
 } );

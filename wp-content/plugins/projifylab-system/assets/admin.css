@@ -132,3 +132,4 @@
 .plu-endpoint code { display: block; padding: 12px 14px; border-radius: 10px; background: #F3F5FC; font-size: 14px; word-break: break-all; }
 .plu-form .pls-card:last-of-type { margin-bottom: 0; }
 .pls-row__icon[src=""], .pls-row__icon:not([src]) { visibility: hidden; }
+.plu-note { margin: 14px 0 0; color: var(--pls-muted); font-size: 13px; }

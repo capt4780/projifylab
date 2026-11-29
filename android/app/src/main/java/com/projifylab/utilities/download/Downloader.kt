@@ -116,6 +116,21 @@ object Downloader {
 
     fun forget(id: String) { jobs.remove(id) }
 
+    /** Xoá lịch sử: bỏ các việc đã xong/lỗi và file APK đã tải trong app. */
+    fun clearFinished(ctx: Context) {
+        jobs.values.filter { it.state == State.DONE || it.state == State.FAILED || it.state == State.PAUSED }.forEach { j ->
+            jobs.remove(j.id)
+            File(j.file.path + ".part").delete()
+        }
+        dir(ctx).listFiles()?.forEach { f -> if (jobs.values.none { it.file == f || File(it.file.path + ".part") == f }) f.delete() }
+        main.post { synchronized(listeners) { listeners.toList() }.forEach { it(Job("", "", emptyList(), "", 0, File(""), false)) } }
+    }
+
+    /** File APK đã tải còn trên máy nhưng không còn trong danh sách việc. */
+    fun leftoverFiles(ctx: Context): List<File> =
+        dir(ctx).listFiles()?.filter { f -> f.isFile && f.name.endsWith(".apk") && jobs.values.none { it.file == f } }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+
     private fun run(ctx: Context, job: Job) {
         job.state = State.RUNNING
         emit(job)
