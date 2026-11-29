@@ -374,12 +374,10 @@ class BrowserActivity : AppCompatActivity() {
         }
         val gap = dp(if (tv) 20 else 10)
         pins.chunked(span).forEachIndexed { r, row ->
-            val line = hbox().apply { gravity = Gravity.TOP }
+            val line = com.projifylab.utilities.core.EqualRow(this)
             for (i in 0 until span) {
                 val v: View = if (i < row.size) pin(row[i], tv) else View(this)
-                val p = LinearLayout.LayoutParams(0, WRAP, 1f)
-                if (i > 0) p.leftMargin = gap
-                line.addView(v, p)
+                line.addView(v, com.projifylab.utilities.core.cellLp(if (i > 0) gap else 0))
             }
             content.addView(line, lp().margins(t = if (r > 0) gap else 0))
         }

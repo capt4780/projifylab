@@ -176,7 +176,7 @@ class FilesFragment : Fragment(), BackHandler {
         }
 
         // Lối tắt
-        val quick = ctx.hbox()
+        val quick = com.projifylab.utilities.core.EqualRow(ctx)
         val q = listOf(
             Triple("APK", R.drawable.ic_store, C.BLUE) to { scanApk() },
             Triple("Ảnh", R.drawable.ic_image, C.PURPLE) to { go(File(root, Environment.DIRECTORY_DCIM)) },
@@ -195,9 +195,7 @@ class FilesFragment : Fragment(), BackHandler {
                 addView(ctx.text(label, 12f, C.INK, bold = true).apply { gravity = Gravity.CENTER }, lp().margins(t = ctx.dp(6)))
                 setOnClickListener { action() }
             }
-            val p = lp(0, MATCH, 1f)
-            if (i > 0) p.leftMargin = ctx.dp(10)
-            quick.addView(cell, p)
+            quick.addView(cell, com.projifylab.utilities.core.cellLp(if (i > 0) ctx.dp(10) else 0))
         }
         body.addView(quick, lp().margins(b = ctx.dp(16)))
 

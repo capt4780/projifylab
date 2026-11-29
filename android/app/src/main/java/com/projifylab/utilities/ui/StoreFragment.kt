@@ -145,12 +145,10 @@ class StoreFragment : Fragment() {
         val span = if (ctx.screenWidthDp >= 600) 2 else 1
         val gap = ctx.dp(12)
         shown.chunked(span).forEachIndexed { r, row ->
-            val line = ctx.hbox().apply { gravity = Gravity.TOP }
+            val line = com.projifylab.utilities.core.EqualRow(ctx)
             for (i in 0 until span) {
                 val v = if (i < row.size) item(row[i]) else View(ctx)
-                val p = LinearLayout.LayoutParams(0, MATCH, 1f)
-                if (i > 0) p.leftMargin = gap
-                line.addView(v, p)
+                line.addView(v, com.projifylab.utilities.core.cellLp(if (i > 0) gap else 0))
             }
             list.addView(line, lp(MATCH, WRAP).margins(t = if (r > 0) gap else 0))
         }

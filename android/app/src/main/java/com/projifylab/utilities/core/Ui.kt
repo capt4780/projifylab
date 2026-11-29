@@ -245,3 +245,34 @@ fun Context.scrollPage(content: View): android.widget.ScrollView =
         frame.addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
         addView(frame, FrameLayout.LayoutParams(MATCH, WRAP))
     }
+
+/**
+ * Hàng chia cột đều: các ô cao bằng ô cao nhất trong hàng, không bị kéo giãn theo màn hình.
+ */
+class EqualRow(context: Context) : LinearLayout(context) {
+    init {
+        orientation = HORIZONTAL
+        isBaselineAligned = false
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wrap = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.UNSPECIFIED)
+        super.onMeasure(widthMeasureSpec, wrap)
+        var max = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility != GONE) max = maxOf(max, c.measuredHeight)
+        }
+        val exact = MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY)
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (c.visibility != GONE && c.measuredHeight != max) {
+                c.measure(MeasureSpec.makeMeasureSpec(c.measuredWidth, MeasureSpec.EXACTLY), exact)
+            }
+        }
+        setMeasuredDimension(measuredWidth, max + paddingTop + paddingBottom)
+    }
+}
+
+/** Ô trong EqualRow: chiếm 1 phần chiều ngang, cao theo nội dung. */
+fun cellLp(leftMarginPx: Int = 0) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = leftMarginPx }

@@ -166,12 +166,10 @@ class HomeFragment : Fragment() {
         val gap = ctx.dp(12)
         val wrap = ctx.vbox()
         items.chunked(n).forEachIndexed { r, row ->
-            val line = ctx.hbox().apply { gravity = Gravity.TOP }
+            val line = com.projifylab.utilities.core.EqualRow(ctx)
             for (i in 0 until n) {
                 val cell: View = if (i < row.size) tile(row[i]) else View(ctx)
-                val p = LinearLayout.LayoutParams(0, MATCH, 1f)
-                if (i > 0) p.leftMargin = gap
-                line.addView(cell, p)
+                line.addView(cell, com.projifylab.utilities.core.cellLp(if (i > 0) gap else 0))
             }
             wrap.addView(line, lp(MATCH, WRAP).margins(t = if (r > 0) gap else 0))
         }
