@@ -113,7 +113,7 @@ fun Context.vbox(gapDp: Int = 0): LinearLayout = LinearLayout(this).apply {
 fun Context.hbox(gapDp: Int = 0): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
-    baselineAligned = false
+    isBaselineAligned = false
     if (gapDp > 0) {
         showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
         dividerDrawable = GradientDrawable().apply { setSize(dp(gapDp), 1); setColor(0) }
