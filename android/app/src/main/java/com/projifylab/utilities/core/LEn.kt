@@ -123,6 +123,7 @@ internal val EN_MAP: Map<String, String> = hashMapOf(
     "Màu" to "Color",
     "Máy chưa có Android System WebView. Hãy cài hoặc cập nhật WebView." to "Android System WebView is missing. Install or update WebView.",
     "Máy không có camera" to "This device has no camera",
+    "Máy không có màn hình cấp quyền" to "This device has no permission screen",
     "Máy không mở được trình cài đặt" to "Couldn't open the installer",
     "Máy kia đang kết nối với máy khác" to "The other device is connected to another device",
     "Máy kia" to "Other device",

@@ -88,18 +88,25 @@ object Device {
 
     fun androidShort(): String = "Android ${Build.VERSION.RELEASE}"
 
-    /** Mở màn hình cấp quyền truy cập file phù hợp phiên bản Android. */
+    /** Mở màn hình cấp quyền truy cập file phù hợp phiên bản Android; luôn có đường lùi để nút không bao giờ "im lặng". */
     fun requestAllFiles(activity: Activity) {
+        val pkg = Uri.parse("package:${activity.packageName}")
         if (Build.VERSION.SDK_INT >= 30) {
-            val specific = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${activity.packageName}"))
-            if (!safeStart(activity, specific)) {
-                safeStart(activity, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-            }
+            val opened = safeStart(activity, Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg)) ||
+                safeStart(activity, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) ||
+                safeStart(activity, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)) ||
+                safeStart(activity, Intent(Settings.ACTION_SETTINGS))
+            if (!opened) android.widget.Toast.makeText(activity, tr("Máy không có màn hình cấp quyền"), android.widget.Toast.LENGTH_LONG).show()
         } else if (Build.VERSION.SDK_INT >= 23) {
-            activity.requestPermissions(
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                REQ_STORAGE
-            )
+            try {
+                activity.requestPermissions(
+                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    REQ_STORAGE
+                )
+            } catch (_: Exception) {
+                if (!safeStart(activity, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)))
+                    android.widget.Toast.makeText(activity, tr("Máy không có màn hình cấp quyền"), android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
