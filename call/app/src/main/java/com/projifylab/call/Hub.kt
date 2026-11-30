@@ -21,6 +21,9 @@ object Hub {
     @Volatile
     var service: InCallService? = null
 
+    @Volatile
+    var recStatus: String = ""
+
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 

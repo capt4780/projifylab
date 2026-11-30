@@ -192,7 +192,13 @@ class MainActivity : Activity() {
             letterSpacing = 0.04f
             setOnLongClickListener { showLog(); true }
         }
-        col.addView(title, lp(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(title, lp(0, -2, 1f))
+        head.addView(pill("Bản ghi", false) { showRecordings() }, lp(dp(96), dp(40)))
+        col.addView(head, lp(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(12) })
 
         banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -578,9 +584,10 @@ class MainActivity : Activity() {
         }
         if (Hub.stateOf(c) == Call.STATE_ACTIVE && start > 0) {
             val s = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(0)
-            timerText.text = String.format("%02d:%02d", s / 60, s % 60)
+            val t = String.format("%02d:%02d", s / 60, s % 60)
+            timerText.text = if (Hub.recStatus.isNotEmpty()) "$t · ● ${Hub.recStatus}" else t
         } else {
-            timerText.text = ""
+            timerText.text = Hub.recStatus
         }
     }
 
@@ -602,6 +609,7 @@ class MainActivity : Activity() {
         need.add(Manifest.permission.CALL_PHONE)
         need.add(Manifest.permission.READ_PHONE_STATE)
         need.add(Manifest.permission.READ_PHONE_NUMBERS)
+        need.add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
@@ -639,6 +647,74 @@ class MainActivity : Activity() {
         if (requestCode == 77) {
             Dbg.add("Kết quả đặt mặc định: ${if (resultCode == RESULT_OK) "đã đặt" else "bị từ chối"} · mặc định=${isDefault()}")
             refresh()
+        }
+    }
+
+    // ---------- danh sách bản ghi ----------
+
+    private var player: android.media.MediaPlayer? = null
+
+    private fun showRecordings() {
+        val files = Rec.files(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        if (files.isEmpty()) {
+            box.addView(tv("Chưa có bản ghi nào.", 14f, MUTED).apply { setPadding(dp(8), dp(16), dp(8), dp(16)) })
+        }
+        for (f in files.take(40)) {
+            val p = f.name.removeSuffix(".wav").split("-")
+            if (p.size < 7) continue
+            val d = p[1]
+            val tm = p[2]
+            val whenTxt = "${tm.substring(0, 2)}:${tm.substring(2, 4)} · ${d.substring(6, 8)}/${d.substring(4, 6)}"
+            val rate = p[5].drop(1).toIntOrNull() ?: 16000
+            val secs = ((f.length() - 44) / (rate * 2L)).coerceAtLeast(0)
+            val pct = p[6].drop(1).toIntOrNull() ?: 100
+            val src = if (p[4] == "call") "Cả hai bên (VOICE_CALL)" else "Micro"
+            val verdict = if (pct >= 95) "Im lặng $pct% · không có tiếng" else "Im lặng $pct% · có tiếng"
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = round(SURFACE, 14, STROKE)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                isClickable = true
+            }
+            row.addView(tv("${p[3]} · $whenTxt", 15f, TEXT, true))
+            row.addView(tv("$src · ${secs / 60}:${String.format("%02d", secs % 60)}", 12f, MUTED), lp(-1, -2).apply { topMargin = dp(4) })
+            row.addView(tv(verdict, 12f, if (pct >= 95) DANGER else MUTED), lp(-1, -2).apply { topMargin = dp(2) })
+            row.setOnClickListener { playFile(f) }
+            box.addView(row, lp(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        val sv = ScrollView(this)
+        sv.addView(box)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Bản ghi (chạm để nghe)")
+            .setView(sv)
+            .setPositiveButton("Đóng", null)
+            .setOnDismissListener { stopPlayer() }
+            .show()
+    }
+
+    private fun stopPlayer() {
+        try {
+            player?.release()
+        } catch (_: Throwable) {
+        }
+        player = null
+    }
+
+    private fun playFile(f: java.io.File) {
+        stopPlayer()
+        try {
+            player = android.media.MediaPlayer().apply {
+                setDataSource(f.absolutePath)
+                prepare()
+                start()
+                setOnCompletionListener { stopPlayer() }
+            }
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Không phát được: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -22,11 +22,14 @@ import android.telecom.TelecomManager
  */
 class CallService : InCallService() {
 
+    private var rec: Rec? = null
+
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
             try {
                 Dbg.add("Trạng thái: ${stateName(state)}")
                 pickSimIfNeeded(call)
+                syncRec(call)
                 Hub.changed()
                 Notifier.update(this@CallService)
             } catch (e: Throwable) {
@@ -70,6 +73,7 @@ class CallService : InCallService() {
             call.registerCallback(callback)
             Dbg.add("Cuộc gọi mới ${Hub.numberOf(call)} · ${stateName(Hub.stateOf(call))}")
             pickSimIfNeeded(call)
+            syncRec(call)
             openUi()
             Hub.changed()
             Notifier.update(this)
@@ -83,6 +87,7 @@ class CallService : InCallService() {
             call.unregisterCallback(callback)
             Hub.calls.remove(call)
             Dbg.add("Cuộc gọi kết thúc")
+            stopRec()
             Hub.changed()
             Notifier.update(this)
         } catch (e: Throwable) {
@@ -111,6 +116,57 @@ class CallService : InCallService() {
             }
         } catch (e: Throwable) {
             Dbg.add("Lỗi chọn SIM: ${e.message}")
+        }
+    }
+
+    /** Bắt đầu ghi khi cuộc gọi nói chuyện, dừng khi kết thúc. */
+    private fun syncRec(call: Call) {
+        val st = Hub.stateOf(call)
+        if (st == Call.STATE_ACTIVE && rec == null) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                Hub.recStatus = "Chưa cấp quyền ghi âm"
+                Dbg.add("Không ghi âm: thiếu quyền micro")
+                return
+            }
+            goForeground()
+            val r = Rec(applicationContext, Hub.numberOf(call))
+            rec = r
+            r.start()
+            Hub.recStatus = "Đang ghi âm"
+            Dbg.add("Bắt đầu ghi âm")
+        } else if (st == Call.STATE_DISCONNECTED || st == Call.STATE_DISCONNECTING) {
+            stopRec()
+        }
+    }
+
+    private fun stopRec() {
+        val r = rec ?: return
+        rec = null
+        r.stop()
+        Hub.recStatus = ""
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+        }
+        Dbg.add("Dừng ghi âm")
+    }
+
+    private fun goForeground() {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("rec", "Ghi âm cuộc gọi", NotificationManager.IMPORTANCE_LOW))
+            val n = Notification.Builder(this, "rec")
+                .setSmallIcon(R.drawable.ic_call)
+                .setContentTitle("Đang ghi âm cuộc gọi")
+                .setOngoing(true)
+                .build()
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                startForeground(22, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(22, n)
+            }
+        } catch (e: Throwable) {
+            Dbg.add("Không bật được chế độ ghi nền: ${e.javaClass.simpleName} ${e.message}")
         }
     }
 
