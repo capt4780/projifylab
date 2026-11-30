@@ -97,7 +97,7 @@ class TransferActivity : AppCompatActivity() {
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "transfer"))
         Transfer.start(this)
         handleQr(intent)
     }

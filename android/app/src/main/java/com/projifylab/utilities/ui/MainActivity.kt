@@ -20,7 +20,12 @@ import com.projifylab.utilities.R
 import com.projifylab.utilities.core.C
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.Repo
-import com.projifylab.utilities.core.isWide
+import com.projifylab.utilities.core.Device
+import com.projifylab.utilities.core.LayoutMode
+import com.projifylab.utilities.core.Nav
+import com.projifylab.utilities.core.appLogo
+import com.projifylab.utilities.core.dp
+import com.projifylab.utilities.core.layoutMode
 import com.projifylab.utilities.core.lp
 import com.projifylab.utilities.download.Installer
 
@@ -31,7 +36,9 @@ interface BackHandler {
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var nav: NavigationBarView
+    private var nav: NavigationBarView? = null
+    private var sideHolder: FrameLayout? = null
+    private var sideBusy = false
     private val tabs = listOf(
         Triple(TAB_HOME, tr("Tiện ích"), R.drawable.ic_grid),
         Triple(TAB_ACTIVITY, tr("Hoạt động"), R.drawable.ic_activity),
@@ -44,39 +51,51 @@ class MainActivity : AppCompatActivity() {
         current = savedInstanceState?.getString(STATE_TAB) ?: intent.getStringExtra(EXTRA_TAB) ?: TAB_HOME
 
         val content = FrameLayout(this).apply { id = R.id.pl_content }
-        val wide = isWide()
-        nav = if (wide) NavigationRailView(this) else BottomNavigationView(this)
-        nav.setBackgroundColor(C.CARD)
-        nav.itemIconTintList = ContextCompat.getColorStateList(this, R.color.nav_item)
-        nav.itemTextColor = ContextCompat.getColorStateList(this, R.color.nav_item)
-        nav.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-        tabs.forEachIndexed { i, (key, title, icon) ->
-            nav.menu.add(Menu.NONE, key.hashCode(), i, title).setIcon(icon)
-        }
-        nav.setOnItemSelectedListener { item ->
-            val key = tabs.firstOrNull { it.first.hashCode() == item.itemId }?.first ?: TAB_HOME
-            show(key)
-            true
-        }
-
-        val root = LinearLayout(this).apply {
-            setBackgroundColor(C.BG)
-            if (wide) {
-                orientation = LinearLayout.HORIZONTAL
-                addView(nav, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, MATCH))
-                addView(View(context).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(1, MATCH))
-                addView(content, lp(0, MATCH, 1f))
+        val mode = layoutMode()
+        val root = LinearLayout(this).apply { setBackgroundColor(C.BG) }
+        if (mode == LayoutMode.WIDE) {
+            // PC, tablet ngang, TV: sidebar trái có lối tắt tiện ích.
+            sideHolder = FrameLayout(this)
+            root.orientation = LinearLayout.HORIZONTAL
+            root.addView(sideHolder, LinearLayout.LayoutParams(dp(if (Device.isTv(this)) 272 else 256), MATCH))
+            root.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(1, MATCH))
+            root.addView(content, lp(0, MATCH, 1f))
+            nav = null
+        } else {
+            val n: NavigationBarView = if (mode == LayoutMode.MEDIUM) NavigationRailView(this) else BottomNavigationView(this)
+            n.setBackgroundColor(C.CARD)
+            n.itemIconTintList = ContextCompat.getColorStateList(this, R.color.nav_item)
+            n.itemTextColor = ContextCompat.getColorStateList(this, R.color.nav_item)
+            n.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
+            tabs.forEachIndexed { i, (key, title, icon) ->
+                n.menu.add(Menu.NONE, key.hashCode(), i, title).setIcon(icon)
+            }
+            n.setOnItemSelectedListener { item ->
+                val key = tabs.firstOrNull { it.first.hashCode() == item.itemId }?.first ?: TAB_HOME
+                show(key)
+                true
+            }
+            nav = n
+            if (mode == LayoutMode.MEDIUM) {
+                (n as NavigationRailView).headerView ?: n.addHeaderView(appLogo(44).apply {
+                    layoutParams = android.view.ViewGroup.MarginLayoutParams(dp(44), dp(44)).apply { topMargin = dp(8); bottomMargin = dp(16) }
+                })
+                root.orientation = LinearLayout.HORIZONTAL
+                root.addView(n, LinearLayout.LayoutParams(dp(96), MATCH))
+                root.addView(View(this).apply { setBackgroundColor(C.LINE) }, LinearLayout.LayoutParams(1, MATCH))
+                root.addView(content, lp(0, MATCH, 1f))
             } else {
-                orientation = LinearLayout.VERTICAL
-                addView(content, lp(MATCH, 0, 1f))
-                addView(View(context).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
-                addView(nav, lp(MATCH, LinearLayout.LayoutParams.WRAP_CONTENT))
+                root.orientation = LinearLayout.VERTICAL
+                root.addView(content, lp(MATCH, 0, 1f))
+                root.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
+                root.addView(n, lp(MATCH, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
         }
         setContentView(root)
 
-        nav.selectedItemId = current.hashCode()
+        nav?.selectedItemId = current.hashCode()
         if (supportFragmentManager.findFragmentByTag(current) == null) show(current)
+        renderSide()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -108,22 +127,45 @@ class MainActivity : AppCompatActivity() {
     private fun updateBadge() {
         val busy = com.projifylab.utilities.download.Downloader.active().isNotEmpty() ||
             synchronized(com.projifylab.utilities.transfer.Transfer.items) { com.projifylab.utilities.transfer.Transfer.items.any { !it.finished && !it.failed } }
+        val n = nav
+        if (n == null) {
+            if (busy != sideBusy) { sideBusy = busy; renderSide() }
+            return
+        }
         try {
-            val b = nav.getOrCreateBadge(TAB_ACTIVITY.hashCode())
+            val b = n.getOrCreateBadge(TAB_ACTIVITY.hashCode())
             b.backgroundColor = 0xFFE5484D.toInt()
             b.isVisible = busy
         } catch (_: Exception) {
         }
     }
 
+    private val repoSide: () -> Unit = { runOnUiThread { renderSide() } }
+
+    /** Vẽ lại sidebar (đổi tab, đổi danh sách tiện ích). */
+    private fun renderSide() {
+        val h = sideHolder ?: return
+        val active = when (current) {
+            TAB_ACTIVITY -> Nav.ACTIVITY
+            TAB_SETTINGS -> Nav.SETTINGS
+            else -> Nav.HOME
+        }
+        val focused = h.findFocus() != null
+        h.removeAllViews()
+        h.addView(Nav.sidebar(this, active) { tab -> selectTab(tab) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        if (focused) h.post { h.requestFocus() }
+    }
+
     override fun onStart() {
         super.onStart()
+        Repo.addListener(repoSide)
         com.projifylab.utilities.download.Downloader.addListener(dlBadge)
         com.projifylab.utilities.transfer.Transfer.addListener(badgeListener)
         updateBadge()
     }
 
     override fun onStop() {
+        Repo.removeListener(repoSide)
         com.projifylab.utilities.download.Downloader.removeListener(dlBadge)
         com.projifylab.utilities.transfer.Transfer.removeListener(badgeListener)
         super.onStop()
@@ -140,7 +182,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun selectTab(key: String) {
-        nav.selectedItemId = key.hashCode()
+        val n = nav
+        if (n != null) n.selectedItemId = key.hashCode()
+        else {
+            show(key)
+            renderSide()
+        }
     }
 
     private fun create(key: String): Fragment = when (key) {

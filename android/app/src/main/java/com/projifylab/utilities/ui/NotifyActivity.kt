@@ -63,6 +63,6 @@ class NotifyActivity : AppCompatActivity() {
         }
         body.addView(card)
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "settings"))
     }
 }

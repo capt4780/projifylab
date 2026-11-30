@@ -82,7 +82,7 @@ class PickActivity : AppCompatActivity() {
         bottom.addView(sendBtn, FrameLayout.LayoutParams(MATCH, dp(54)))
         page.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         page.addView(bottom, lp(MATCH, WRAP))
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "transfer"))
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

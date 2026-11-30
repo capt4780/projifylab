@@ -40,6 +40,9 @@ import com.projifylab.utilities.core.roundRect
 import com.projifylab.utilities.core.scrollPage
 import com.projifylab.utilities.core.text
 import com.projifylab.utilities.core.vbox
+import com.projifylab.utilities.core.LayoutMode
+import com.projifylab.utilities.core.isTwoPane
+import com.projifylab.utilities.core.layoutMode
 import com.projifylab.utilities.download.Downloader
 import com.projifylab.utilities.download.Installer
 import com.projifylab.utilities.transfer.Transfer
@@ -49,7 +52,11 @@ import java.io.File
 /** Hoạt động: tải xuống, gởi & nhận, bản cập nhật — dùng chung cho mọi tiện ích. */
 class ActivityFragment : Fragment() {
 
-    private enum class Filter(val label: String) { ALL(tr("Tất cả")), DOWNLOAD(tr("Tải xuống")), TRANSFER(tr("Gởi & nhận")) }
+    private enum class Filter(val icon: Int, private val vi: String) {
+        ALL(R.drawable.ic_activity, "Tất cả"), DOWNLOAD(R.drawable.ic_download, "Tải xuống"),
+        TRANSFER(R.drawable.ic_xfer, "Gởi & nhận"), UPDATE(R.drawable.ic_refresh, "Cập nhật");
+        val label: String get() = tr(vi)
+    }
 
     private class Row(
         val key: String,
@@ -65,6 +72,7 @@ class ActivityFragment : Fragment() {
         val onAction: (() -> Unit)? = null,
         val onClick: (() -> Unit)? = null,
         val ok: Boolean = false,
+        val kind: String = "dl",
     )
 
     private var filter = Filter.ALL
@@ -129,10 +137,19 @@ class ActivityFragment : Fragment() {
 
     /* ---------------- Dữ liệu ---------------- */
 
-    private fun rows(): List<Row> {
+    private fun matches(r: Row, f: Filter) = when (f) {
+        Filter.ALL -> true
+        Filter.DOWNLOAD -> r.kind == "dl"
+        Filter.TRANSFER -> r.kind == "tr"
+        Filter.UPDATE -> r.kind == "update"
+    }
+
+    private fun rows(): List<Row> = allRows().filter { matches(it, filter) }
+
+    private fun allRows(): List<Row> {
         val ctx = requireContext()
         val out = mutableListOf<Row>()
-        if (filter != Filter.TRANSFER) {
+        run {
             Downloader.all().forEach { j ->
                 val running = j.state == Downloader.State.RUNNING || j.state == Downloader.State.QUEUED
                 val web = j.id.startsWith("web-")
@@ -153,6 +170,7 @@ class ActivityFragment : Fragment() {
                     action = if (done) tr("Cài đặt") else null,
                     onAction = if (done) ({ Installer.install(ctx, j.file) }) else null,
                     onClick = { if (src == "Kho APK") HostActivity.openStore(requireActivity()) },
+                    kind = if (j.id == "projifylab-utilities-self") "update" else "dl",
                 )
             }
             Downloader.leftoverFiles(ctx).forEach { f ->
@@ -163,7 +181,7 @@ class ActivityFragment : Fragment() {
                 )
             }
         }
-        if (filter != Filter.DOWNLOAD) {
+        run {
             synchronized(Transfer.items) { Transfer.items.toList() }.forEach { t ->
                 val up = !t.incoming
                 val running = !t.finished && !t.failed
@@ -178,6 +196,7 @@ class ActivityFragment : Fragment() {
                     if (up) R.drawable.ic_up else R.drawable.ic_down, if (up) C.BLUE else C.PURPLE, if (up) C.BLUE_SOFT else C.PURPLE_SOFT,
                     t.name, tr("Gởi & nhận"), meta, if (t.failed) C.RED else C.MUTED, t.fraction, Long.MAX_VALUE - t.id,
                     ok = t.finished,
+                    kind = "tr",
                     onClick = {
                         if (f != null) HostActivity.openFiles(requireActivity(), f.parent)
                         else startActivity(Intent(ctx, TransferActivity::class.java))
@@ -211,8 +230,10 @@ class ActivityFragment : Fragment() {
         val list = rows()
         signature = list.joinToString("|") { it.key + ":" + it.running + ":" + it.meta.substringBefore(" / ").takeIf { _ -> !it.running }.orEmpty() }
 
+        if (ctx.isTwoPane()) { renderTwoPane(list); return }
+
         val chips = ctx.hbox(8)
-        Filter.values().forEach { f ->
+        Filter.values().filter { it != Filter.UPDATE }.forEach { f ->
             val on = f == filter
             chips.addView(ctx.text(f.label, 13f, if (on) C.WHITE else C.INK, bold = on).apply {
                 gravity = Gravity.CENTER
@@ -254,6 +275,142 @@ class ActivityFragment : Fragment() {
         val done = list.filter { !it.running }.sortedByDescending { it.time }
         if (running.isNotEmpty()) section(tr("Đang chạy"), running)
         if (done.isNotEmpty()) section(tr("Đã xong"), done)
+    }
+
+    /* ---------------- Tablet / PC / TV: kiểu Quản lý file ---------------- */
+
+    private fun card(): LinearLayout {
+        val ctx = requireContext()
+        return ctx.vbox().apply { background = roundRect(C.CARD, ctx.dpf(20f)) }
+    }
+
+    private fun renderTwoPane(list: List<Row>) {
+        val ctx = requireContext()
+        val wide = ctx.layoutMode() == LayoutMode.WIDE
+        val all = allRows()
+
+        val left = card().apply { setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8)) }
+        Filter.values().forEach { f ->
+            val on = f == filter
+            val n = all.count { matches(it, f) }
+            left.addView(ctx.hbox(12).apply {
+                minimumHeight = ctx.dp(52)
+                setPadding(ctx.dp(12), 0, ctx.dp(12), 0)
+                isFocusable = true; isClickable = true
+                background = if (on) roundRect(C.BLUE_SOFT, ctx.dpf(14f)) else ContextCompat.getDrawable(ctx, R.drawable.bg_row)
+                if (on && android.os.Build.VERSION.SDK_INT >= 23) foreground = ContextCompat.getDrawable(ctx, R.drawable.bg_focus_ring)
+                addView(ctx.icon(f.icon, if (on) C.BLUE else C.MUTED, 20))
+                addView(ctx.text(f.label, 14f, if (on) C.BLUE_DARK else C.INK, bold = on), lp(0, WRAP, 1f))
+                addView(ctx.text(n.toString(), 13f, C.MUTED))
+                setOnClickListener { filter = f; render() }
+            }, lp(MATCH, WRAP).margins(b = ctx.dp(2)))
+        }
+
+        val right = card().apply { setPadding(ctx.dp(16), ctx.dp(4), ctx.dp(16), ctx.dp(8)) }
+        right.addView(ctx.text(filter.label, 15f, C.INK, bold = true).apply {
+            gravity = Gravity.CENTER_VERTICAL; minHeight = ctx.dp(52)
+        }, lp(MATCH, WRAP))
+        Repo.updateAvailable(ctx)?.let { u ->
+            right.addView(ctx.hbox(12).apply {
+                background = roundRect(C.BLUE_SOFT, ctx.dpf(14f))
+                setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8))
+                minimumHeight = ctx.dp(56)
+                isFocusable = true; isClickable = true
+                addView(ctx.iconBox(R.drawable.ic_download, C.WHITE, C.BLUE, 36, 18, 10))
+                addView(ctx.text(tr("Có bản cập nhật ${u.versionName.ifBlank { u.versionCode.toString() }}"), 14f, C.INK, bold = true), lp(0, WRAP, 1f))
+                setOnClickListener { startActivity(Intent(ctx, UpdateActivity::class.java)) }
+            }, lp(MATCH, WRAP).margins(b = ctx.dp(8)))
+        }
+        if (list.isEmpty()) {
+            right.addView(ctx.text(tr("Chưa có hoạt động"), 14f, C.MUTED).apply {
+                gravity = Gravity.CENTER; minHeight = ctx.dp(120)
+            }, lp(MATCH, WRAP))
+        } else {
+            right.addView(headerRow(wide))
+            val ordered = list.filter { it.running } + list.filter { !it.running }.sortedByDescending { it.time }
+            ordered.take(300).forEach { r -> right.addView(tableRow(r, wide)) }
+        }
+
+        body.addView(ctx.hbox(20).apply {
+            gravity = Gravity.TOP
+            addView(left, lp(ctx.dp(if (wide) 240 else 200), WRAP))
+            addView(right, lp(0, WRAP, 1f))
+        })
+    }
+
+    private fun cols(wide: Boolean): IntArray = if (wide) intArrayOf(0, 110, 190, 130, 48) else intArrayOf(0, 150, 48)
+
+    private fun headerRow(wide: Boolean): View {
+        val ctx = requireContext()
+        val labels = if (wide) listOf(tr("Tên"), tr("Nguồn"), tr("Trạng thái"), tr("Thời gian"), "") else listOf(tr("Tên"), tr("Trạng thái"), "")
+        return ctx.hbox(12).apply {
+            minimumHeight = ctx.dp(36)
+            labels.forEachIndexed { i, l ->
+                val w = cols(wide)[i]
+                addView(ctx.text(l, 12f, C.MUTED, bold = true), if (w == 0) lp(0, WRAP, 1f) else lp(ctx.dp(w), WRAP))
+            }
+        }.also { h ->
+            h.post { }
+        }.let { h ->
+            ctx.vbox().apply {
+                addView(h)
+                addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
+            }
+        }
+    }
+
+    private fun timeText(t: Long): String = if (t in 1 until 32503680000000L) Fmt.date(t) else ""
+
+    private fun statusView(r: Row): View {
+        val ctx = requireContext()
+        return ctx.vbox().apply {
+            val meta = ctx.text(r.meta, 13f, if (r.running) C.BLUE_DARK else if (r.metaColor == C.RED) C.RED else if (r.ok || r.action != null) C.GREEN else C.MUTED, bold = true, lines = 2)
+            addView(meta)
+            if (r.running) {
+                val bar = ctx.progress().apply { progress = (r.fraction * 1000).toInt() }
+                addView(bar, lp(MATCH, ctx.dp(6)).margins(t = ctx.dp(6)))
+                bars[r.key] = bar to meta
+            }
+        }
+    }
+
+    private fun tableRow(r: Row, wide: Boolean): View {
+        val ctx = requireContext()
+        val c = cols(wide)
+        val row = ctx.hbox(12).apply {
+            minimumHeight = ctx.dp(60)
+            setPadding(0, ctx.dp(8), 0, ctx.dp(8))
+            if (r.onClick != null) {
+                isFocusable = true; isClickable = true
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_row)
+                setOnClickListener { r.onClick.invoke() }
+            }
+            val name = ctx.hbox(10).apply {
+                addView(ctx.iconBox(r.icon, r.tint, r.bg, 36, 18, 10))
+                addView(ctx.vbox().apply {
+                    addView(ctx.text(r.name, 14f, C.INK, bold = true).apply { ellipsize = TextUtils.TruncateAt.MIDDLE })
+                    if (!wide) addView(ctx.text(listOf(r.source, timeText(r.time)).filter { it.isNotBlank() }.joinToString(" · "), 12f, C.MUTED))
+                }, lp(0, WRAP, 1f))
+            }
+            addView(name, lp(0, WRAP, 1f))
+            if (wide) addView(ctx.text(r.source, 13f, C.MUTED), lp(ctx.dp(c[1]), WRAP))
+            addView(statusView(r), lp(ctx.dp(if (wide) c[2] else c[1]), WRAP))
+            if (wide) addView(ctx.text(timeText(r.time), 13f, C.MUTED), lp(ctx.dp(c[3]), WRAP))
+            val actW = ctx.dp(c.last())
+            when {
+                r.action != null -> addView(ctx.button(r.action, BtnKind.PRIMARY) { r.onAction?.invoke() }.apply {
+                    minHeight = ctx.dp(40); minimumHeight = ctx.dp(40)
+                }, lp(WRAP, ctx.dp(40)))
+                r.ok -> addView(android.widget.FrameLayout(ctx).apply {
+                    addView(ctx.icon(R.drawable.ic_check, C.GREEN, 20), android.widget.FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.CENTER))
+                }, lp(actW, ctx.dp(40)))
+                else -> addView(View(ctx), lp(actW, 1))
+            }
+        }
+        return ctx.vbox().apply {
+            addView(row)
+            addView(View(ctx).apply { setBackgroundColor(0xFFEEF1F8.toInt()) }, lp(MATCH, 1))
+        }
     }
 
     private fun section(title: String, items: List<Row>) {

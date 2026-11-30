@@ -45,6 +45,9 @@ import com.projifylab.utilities.core.scrollPage
 import com.projifylab.utilities.core.text
 import com.projifylab.utilities.core.tr
 import com.projifylab.utilities.core.vbox
+import com.projifylab.utilities.core.LayoutMode
+import com.projifylab.utilities.core.isTwoPane
+import com.projifylab.utilities.core.layoutMode
 import com.projifylab.utilities.download.Downloader
 
 class SettingsFragment : Fragment() {
@@ -289,7 +292,8 @@ class SettingsFragment : Fragment() {
         val perms = permissions()
         val devs = deviceGroups()
 
-        if (ctx.isWide()) {
+        if (ctx.isTwoPane()) { renderTwoPane(perms); return }
+        if (false) {
             val cols = ctx.hbox().apply { gravity = Gravity.TOP }
             val c1 = ctx.vbox(); val c2 = ctx.vbox(); val c3 = ctx.vbox()
             c1.addView(updateCard())
@@ -311,6 +315,120 @@ class SettingsFragment : Fragment() {
             body.addView(section(tr("Khác"), false))
             body.addView(others())
         }
+    }
+
+    /* ---------------- Tablet / PC / TV: kiểu Quản lý file ---------------- */
+
+    private var cat = "update"
+
+    private fun permCount(): Int {
+        val ctx = requireContext()
+        var n = 0
+        if (!Device.canInstall(ctx)) n++
+        if (!Device.hasAllFiles(ctx)) n++
+        if (Device.hasCameraHw(ctx) && !Device.hasCamera(ctx)) n++
+        if (!Device.hasLocation(ctx)) n++
+        if (Build.VERSION.SDK_INT >= 33 && !Device.hasNotify(ctx)) n++
+        return n
+    }
+
+    private fun updateStatus(): Pair<String, Int> {
+        val ctx = requireContext()
+        val job = Downloader.get(selfJob)
+        if (job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED))
+            return tr("Đang tải ${(job.fraction * 100).toInt()}%") to C.BLUE_DARK
+        val u = Repo.updateAvailable(ctx)
+        if (u != null) return (tr("Có bản") + " " + u.versionName) to C.BLUE_DARK
+        if (Repo.lastError != null) return tr("Không kết nối được máy chủ") to C.RED
+        return tr("Đã mới nhất") to C.GREEN
+    }
+
+    private fun sectionHead(icon: Int, title: String): View {
+        val ctx = requireContext()
+        return ctx.vbox().apply {
+            addView(ctx.hbox(10).apply {
+                minimumHeight = ctx.dp(44)
+                addView(ctx.icon(icon, C.BLUE, 18))
+                addView(ctx.text(title.uppercase(), 12f, C.MUTED, bold = true), lp(0, WRAP, 1f))
+            })
+            addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
+            layoutParams = lp(MATCH, WRAP).margins(t = ctx.dp(8))
+        }
+    }
+
+    private fun renderTwoPane(perms: View?) {
+        val ctx = requireContext()
+        val wide = ctx.layoutMode() == LayoutMode.WIDE
+        val pc = permCount()
+        if (cat == "perms" && pc == 0) cat = "update"
+
+        val left = ctx.vbox().apply {
+            background = roundRect(C.CARD, ctx.dpf(20f))
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+        }
+        fun item(key: String?, icon: Int, title: String, sub: String?, subColor: Int, onClick: () -> Unit) {
+            val on = key != null && key == cat
+            left.addView(ctx.hbox(12).apply {
+                minimumHeight = ctx.dp(56)
+                setPadding(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
+                isFocusable = true; isClickable = true
+                background = if (on) roundRect(C.BLUE_SOFT, ctx.dpf(14f)) else ContextCompat.getDrawable(ctx, R.drawable.bg_row)
+                if (on && Build.VERSION.SDK_INT >= 23) foreground = ContextCompat.getDrawable(ctx, R.drawable.bg_focus_ring)
+                addView(ctx.icon(icon, if (on) C.BLUE else C.MUTED, 20))
+                addView(ctx.vbox().apply {
+                    addView(ctx.text(title, 14f, if (on) C.BLUE_DARK else C.INK, bold = on))
+                    if (!sub.isNullOrBlank()) addView(ctx.text(sub, 12f, subColor, bold = subColor != C.MUTED))
+                }, lp(0, WRAP, 1f))
+                setOnClickListener { onClick() }
+            }, lp(MATCH, WRAP).margins(b = ctx.dp(2)))
+        }
+        val (us, uc) = updateStatus()
+        item("update", R.drawable.ic_download, tr("Cập nhật"), us, uc) { cat = "update"; render() }
+        if (pc > 0) item("perms", R.drawable.ic_shield, tr("Quyền"), tr("$pc chưa cấp"), C.AMBER) { cat = "perms"; render() }
+        item("device", R.drawable.ic_phone, tr("Thiết bị"), android.os.Build.MODEL, C.MUTED) { cat = "device"; render() }
+        item(null, R.drawable.ic_test, tr("Kiểm tra thiết bị"), null, C.MUTED) { startActivity(Intent(ctx, DeviceTestActivity::class.java)) }
+        item(null, R.drawable.ic_lang, tr("Ngôn ngữ"), if (Prefs.lang(ctx) == Prefs.LANG_EN) "English" else tr("Tiếng Việt"), C.MUTED) { pickLanguage() }
+        item(null, R.drawable.ic_bell, tr("Thông báo"), null, C.MUTED) { startActivity(Intent(ctx, NotifyActivity::class.java)) }
+
+        val right = ctx.vbox().apply {
+            background = roundRect(C.CARD, ctx.dpf(20f))
+            setPadding(ctx.dp(16), ctx.dp(4), ctx.dp(16), ctx.dp(12))
+        }
+        val title = when (cat) { "perms" -> tr("Quyền"); "device" -> tr("Thiết bị"); else -> tr("Cập nhật") }
+        right.addView(ctx.text(title, 15f, C.INK, bold = true).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = ctx.dp(52) }, lp(MATCH, WRAP))
+        when (cat) {
+            "perms" -> perms?.let {
+                it.background = null
+                it.setPadding(0, 0, 0, 0)
+                right.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
+                right.addView(it)
+            }
+            "device" -> {
+                val ram = DeviceInfo.ram(ctx); val st = DeviceInfo.storage()
+                right.addView(sectionHead(R.drawable.ic_phone, tr("Máy")))
+                right.addView(kv(tr("Tên thiết bị"), android.os.Build.MODEL)); right.addView(divider(), lp(MATCH, 1))
+                right.addView(kv(tr("Hệ điều hành"), Device.androidShort()))
+                right.addView(sectionHead(R.drawable.ic_chip, "Chip"))
+                right.addView(kv(tr("Tên chip"), DeviceInfo.chip())); right.addView(divider(), lp(MATCH, 1))
+                right.addView(kv(tr("Số nhân"), DeviceInfo.cpuText()))
+                right.addView(sectionHead(R.drawable.ic_disk, tr("Bộ nhớ")))
+                right.addView(bar(tr("Dung lượng"), st)); right.addView(divider(), lp(MATCH, 1))
+                right.addView(bar("RAM", ram))
+                right.addView(sectionHead(R.drawable.ic_desktop, tr("Màn hình")))
+                right.addView(kv(tr("Độ phân giải"), DeviceInfo.resolution(ctx))); right.addView(divider(), lp(MATCH, 1))
+                right.addView(kv(tr("Tần số quét"), "${DeviceInfo.maxHz(ctx)} Hz"))
+            }
+            else -> {
+                right.addView(View(ctx).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
+                right.addView(updateCard().apply { background = null; setPadding(0, ctx.dp(16), 0, ctx.dp(4)) })
+            }
+        }
+
+        body.addView(ctx.hbox(20).apply {
+            gravity = Gravity.TOP
+            addView(left, lp(ctx.dp(if (wide) 240 else 200), WRAP))
+            addView(right, lp(0, WRAP, 1f))
+        })
     }
 
     /* ------------------------------------------------------------ */

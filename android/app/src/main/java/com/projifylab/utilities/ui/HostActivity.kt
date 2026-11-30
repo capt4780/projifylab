@@ -14,7 +14,9 @@ class HostActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(FrameLayout(this).apply { id = R.id.pl_content })
+        val holder = FrameLayout(this).apply { id = R.id.pl_content }
+        val key = if (intent.getStringExtra(EXTRA_SCREEN) == SCREEN_FILES) "files" else "store"
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, holder, key))
         if (savedInstanceState == null) {
             val f: Fragment = when (intent.getStringExtra(EXTRA_SCREEN)) {
                 SCREEN_STORE -> StoreFragment()

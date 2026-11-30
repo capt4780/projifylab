@@ -111,7 +111,7 @@ class DeviceTestActivity : AppCompatActivity() {
         listBody = vbox()
         listPage.addView(scrollPage(listBody), lp(MATCH, 0, 1f))
         root.addView(listPage, FrameLayout.LayoutParams(MATCH, MATCH))
-        setContentView(root)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, root, "settings"))
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (current != null) { queue.clear(); stop(null) } else finish()

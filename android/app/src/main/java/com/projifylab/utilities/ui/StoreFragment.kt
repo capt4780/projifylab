@@ -1,6 +1,7 @@
 package com.projifylab.utilities.ui
 
 import com.projifylab.utilities.core.tr
+import com.projifylab.utilities.core.layoutMode
 
 import android.os.Bundle
 import android.view.Gravity
@@ -152,7 +153,7 @@ class StoreFragment : Fragment() {
             return
         }
 
-        val span = if (ctx.screenWidthDp >= 600) 2 else 1
+        val span = when { ctx.layoutMode() == com.projifylab.utilities.core.LayoutMode.WIDE -> 3; ctx.screenWidthDp >= 600 -> 2; else -> 1 }
         val gap = ctx.dp(12)
         shown.chunked(span).forEachIndexed { r, row ->
             val line = com.projifylab.utilities.core.EqualRow(ctx)

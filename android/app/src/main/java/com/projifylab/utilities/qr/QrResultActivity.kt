@@ -85,7 +85,7 @@ class QrResultActivity : AppCompatActivity() {
         entry = e
         page = vbox().apply { setBackgroundColor(C.BG) }
         body = vbox()
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "qr"))
     }
 
     override fun onResume() {

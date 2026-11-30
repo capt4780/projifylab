@@ -51,7 +51,7 @@ class UpdateActivity : AppCompatActivity() {
         page.addView(android.view.View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "settings"))
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (force) moveTaskToBack(true) else finish()

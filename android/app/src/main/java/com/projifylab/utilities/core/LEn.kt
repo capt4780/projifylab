@@ -271,6 +271,11 @@ internal val EN_MAP: Map<String, String> = hashMapOf(
     "Ứng dụng" to "App",
     "Kho APK" to "APK Store",
     "Tiếng Việt" to "Tiếng Việt",
+    "Nguồn" to "Source",
+    "Trạng thái" to "Status",
+    "Thời gian" to "Time",
+    "Kích thước" to "Size",
+    "Ngày" to "Date",
 )
 
 internal val EN_PATTERNS: List<Pair<String, String>> = listOf(
@@ -292,6 +297,7 @@ internal val EN_PATTERNS: List<Pair<String, String>> = listOf(
     "(.*?)\\ chưa\\ thử" to "{0} not tested",
     "(.*?)\\ ứng\\ dụng" to "{0} apps",
     "Đang\\ tải\\ (.*?)" to "Downloading {0}",
+    "(.*?)\\ chưa\\ cấp" to "{0} not granted",
     "Đã\\ dọn\\ (.*?)" to "Cleaned {0}",
     "Xoá\\ (.*?)\\?" to "Delete {0}?",
     "(.*?)\\ nhân" to "{0} cores",

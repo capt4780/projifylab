@@ -46,7 +46,7 @@ class QrActivity : AppCompatActivity() {
         page.addView(barLine(), lp(MATCH, 1))
         body = vbox()
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "qr"))
     }
 
     override fun onResume() {

@@ -1,6 +1,11 @@
 package com.projifylab.utilities.ui
 
 import com.projifylab.utilities.core.tr
+import com.projifylab.utilities.core.Nav
+import com.projifylab.utilities.core.Fmt
+import com.projifylab.utilities.core.isTwoPane
+import com.projifylab.utilities.core.layoutMode
+import com.projifylab.utilities.core.progress
 
 import android.content.Intent
 import android.os.Bundle
@@ -16,7 +21,6 @@ import androidx.fragment.app.Fragment
 import com.projifylab.utilities.R
 import com.projifylab.utilities.core.C
 import com.projifylab.utilities.core.Device
-import com.projifylab.utilities.core.Fmt
 import com.projifylab.utilities.core.ImageLoader
 import com.projifylab.utilities.core.MATCH
 import com.projifylab.utilities.core.Repo
@@ -33,7 +37,6 @@ import com.projifylab.utilities.core.iconBox
 import com.projifylab.utilities.core.lp
 import com.projifylab.utilities.core.margins
 import com.projifylab.utilities.core.pagePad
-import com.projifylab.utilities.core.progress
 import com.projifylab.utilities.core.roundRect
 import com.projifylab.utilities.core.screenWidthDp
 import com.projifylab.utilities.core.scrollPage
@@ -96,17 +99,9 @@ class HomeFragment : Fragment() {
         render()
     }
 
-    private fun span(): Int {
-        val ctx = requireContext()
-        val w = ctx.screenWidthDp
-        return when {
-            Device.isTv(ctx) -> 5
-            w >= 1100 -> 6
-            w >= 840 -> 5
-            w >= 600 -> 4
-            else -> 3
-        }
-    }
+    private fun span(): Int = 3
+
+    private val big: Boolean get() = requireContext().isTwoPane()
 
     private fun render() {
         if (!isAdded || !::body.isInitialized) return
@@ -128,8 +123,9 @@ class HomeFragment : Fragment() {
             ) { Device.safeStart(ctx, Device.installPermissionIntent(ctx)) }, lp().margins(b = ctx.dp(16)))
         }
 
-        body.addView(ctx.text(tr("Tiện ích"), 16f, C.INK, bold = true), lp().margins(b = ctx.dp(12)))
+        if (!big) body.addView(ctx.text(tr("Tiện ích"), 16f, C.INK, bold = true), lp().margins(b = ctx.dp(12)))
         body.addView(grid(Repo.manifest.utilities))
+        if (ctx.layoutMode() == com.projifylab.utilities.core.LayoutMode.WIDE) running()?.let { body.addView(it) }
     }
 
     private fun banner(iconRes: Int, tint: Int, bg: Int, title: String, action: String, onClick: () -> Unit): View {
@@ -173,27 +169,20 @@ class HomeFragment : Fragment() {
     private fun tile(u: Utility): View {
         val ctx = requireContext()
         val tv = Device.isTv(ctx)
-        val (iconRes, tint, bg) = when (u.key) {
-            "store" -> Triple(R.drawable.ic_store, C.BLUE, C.BLUE_SOFT)
-            "files" -> Triple(R.drawable.ic_folder, C.BLUE, C.BLUE_SOFT)
-            "browser" -> Triple(R.drawable.ic_globe, C.BLUE, C.BLUE_SOFT)
-            "transfer" -> Triple(R.drawable.ic_xfer, C.PURPLE, C.PURPLE_SOFT)
-            "cleanup" -> Triple(R.drawable.ic_cleanup, C.PURPLE, C.PURPLE_SOFT)
-            "qr" -> Triple(R.drawable.ic_qr, C.BLUE, C.BLUE_SOFT)
-            else -> Triple(R.drawable.ic_globe, C.PURPLE, C.PURPLE_SOFT)
-        }
-        val box = if (tv) 64 else if (ctx.screenWidthDp >= 840) 60 else 52
+        val st = Nav.style(u.key)
+        val box = if (big) 64 else 52
         return ctx.vbox().apply {
-            gravity = Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.CENTER
             background = ContextCompat.getDrawable(ctx, R.drawable.bg_tile)
-            setPadding(ctx.dp(6), ctx.dp(14), ctx.dp(6), ctx.dp(12))
+            setPadding(ctx.dp(6), ctx.dp(if (big) 20 else 14), ctx.dp(6), ctx.dp(if (big) 18 else 12))
+            if (big) minimumHeight = ctx.dp(148)
             isFocusable = true
             isClickable = true
             contentDescription = tr(u.name)
             if (u.type == "web" && u.icon.isNotBlank()) {
                 val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
                 val frame = FrameLayout(ctx).apply {
-                    background = roundRect(bg, ctx.dpf(16f))
+                    background = roundRect(st.bg, ctx.dpf(16f))
                     clipToOutline = true
                     outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                     addView(img, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -201,33 +190,51 @@ class HomeFragment : Fragment() {
                 ImageLoader.load(img, u.icon, R.drawable.ic_globe)
                 addView(frame, LinearLayout.LayoutParams(ctx.dp(box), ctx.dp(box)))
             } else {
-                addView(ctx.iconBox(iconRes, tint, bg, box, if (tv) 30 else 26, 16))
+                addView(ctx.iconBox(st.icon, st.tint, st.bg, box, if (big) 30 else 26, if (big) 18 else 16))
             }
-            addView(ctx.text(tr(u.name), if (tv) 16f else if (ctx.screenWidthDp < 360) 12f else 13f, C.INK, bold = true, lines = 2).apply {
+            addView(ctx.text(tr(u.name), if (tv) 16f else if (big) 15f else if (ctx.screenWidthDp < 360) 12f else 13f, C.INK, bold = true, lines = 2).apply {
                 gravity = Gravity.CENTER
                 setLineSpacing(0f, 1.05f)
-            }, lp(MATCH, WRAP).margins(t = ctx.dp(8)))
+            }, lp(MATCH, WRAP).margins(t = ctx.dp(if (big) 12 else 8)))
             setOnClickListener { open(u) }
         }
     }
 
-    private fun open(u: Utility) {
+    /** Mục "Đang chạy" trên PC/TV: các lượt tải đang diễn ra. */
+    private fun running(): View? {
         val ctx = requireContext()
-        val main = activity as? MainActivity
-        when (u.key) {
-            "store" -> HostActivity.openStore(ctx)
-            "files" -> HostActivity.openFiles(ctx)
-            "browser" -> startActivity(Intent(ctx, BrowserActivity::class.java))
-            "transfer" -> startActivity(Intent(ctx, com.projifylab.utilities.transfer.TransferActivity::class.java))
-            "cleanup" -> startActivity(Intent(ctx, CleanupActivity::class.java))
-            "qr" -> startActivity(Intent(ctx, com.projifylab.utilities.qr.QrActivity::class.java))
-            else -> if (u.url.isNotBlank()) {
-                startActivity(
-                    Intent(ctx, BrowserActivity::class.java)
-                        .putExtra(BrowserActivity.EXTRA_URL, u.url)
-                        .putExtra(BrowserActivity.EXTRA_APP_TITLE, u.name)
-                )
-            }
+        val list = Downloader.active()
+        if (list.isEmpty()) return null
+        val box = ctx.vbox()
+        box.addView(ctx.text(tr("Đang chạy"), 16f, C.INK, bold = true), lp().margins(t = ctx.dp(24), b = ctx.dp(12)))
+        val card = ctx.vbox().apply {
+            background = roundRect(C.CARD, ctx.dpf(20f))
+            setPadding(ctx.dp(16), ctx.dp(4), ctx.dp(16), ctx.dp(4))
         }
+        list.forEachIndexed { i, j ->
+            if (i > 0) card.addView(View(ctx).apply { setBackgroundColor(0xFFEEF1F8.toInt()) }, lp(MATCH, 1))
+            card.addView(ctx.hbox(14).apply {
+                minimumHeight = ctx.dp(72)
+                isFocusable = true
+                isClickable = true
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_row)
+                setOnClickListener { (activity as? MainActivity)?.selectTab(MainActivity.TAB_ACTIVITY) }
+                val s = Nav.style("store")
+                addView(ctx.iconBox(s.icon, s.tint, s.bg, 44, 22, 12))
+                addView(ctx.vbox().apply {
+                    addView(ctx.hbox(12).apply {
+                        addView(ctx.text(j.title, 15f, C.INK, bold = true), lp(0, WRAP, 1f))
+                        addView(ctx.text(Fmt.size(j.done) + " / " + Fmt.size(j.total), 13f, C.MUTED))
+                    })
+                    addView(ctx.progress().apply { max = 1000; progress = (j.fraction * 1000).toInt() }, lp(MATCH, ctx.dp(6)).margins(t = ctx.dp(8)))
+                }, lp(0, WRAP, 1f))
+            })
+        }
+        box.addView(card)
+        return box
+    }
+
+    private fun open(u: Utility) {
+        Nav.openUtility(requireContext(), u)
     }
 }

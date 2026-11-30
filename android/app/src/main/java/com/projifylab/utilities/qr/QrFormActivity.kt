@@ -67,7 +67,7 @@ class QrFormActivity : AppCompatActivity() {
         body.addView(button(if (editing != null) tr("Lưu") else tr("Tạo mã"), BtnKind.PRIMARY) { submit() },
             lp(MATCH, dp(if (Device.isTv(this)) 56 else 52)).margins(t = dp(16)))
         page.addView(scrollPage(body), lp(MATCH, 0, 1f))
-        setContentView(page)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, page, "qr"))
         build()
     }
 

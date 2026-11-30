@@ -238,7 +238,7 @@ class BrowserActivity : AppCompatActivity() {
             root.addView(View(this).apply { setBackgroundColor(C.LINE) }, lp(MATCH, 1))
             root.addView(bar, lp(MATCH, WRAP))
         }
-        setContentView(root)
+        setContentView(com.projifylab.utilities.core.Nav.wrap(this, root, "browser"))
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

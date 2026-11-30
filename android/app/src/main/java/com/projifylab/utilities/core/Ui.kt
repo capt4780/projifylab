@@ -37,6 +37,7 @@ object C {
     const val AMBER_SOFT = 0xFFFFF4DB.toInt()
     const val RED = 0xFFB42318.toInt()
     const val WHITE = 0xFFFFFFFF.toInt()
+    const val FOCUS = 0xFFA9BCFF.toInt()
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -58,7 +59,7 @@ fun Context.pagePad(): Int = when {
 }
 
 /** Nội dung rộng tối đa (dp). */
-fun Context.contentMaxDp(): Int = if (screenWidthDp >= 840 || Device.isTv(this)) 1200 else 720
+fun Context.contentMaxDp(): Int = if (screenWidthDp >= 840 || Device.isTv(this)) 1040 else 720
 
 fun roundRect(color: Int, radiusPx: Float, strokeColor: Int = 0, strokePx: Int = 0): GradientDrawable =
     GradientDrawable().apply {
