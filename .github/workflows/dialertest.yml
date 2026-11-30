@@ -1,0 +1,64 @@
+name: Build dialer test APK
+
+# Chỉ chạy trên nhánh dialer-test, không ảnh hưởng bản build Utilities trên main.
+on:
+  push:
+    branches: [dialer-test]
+    paths:
+      - 'dialertest/**'
+      - '.github/workflows/dialertest.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dialertest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dialertest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        working-directory: .
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" > /dev/null || true
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Đặt tên file
+        run: |
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/TT-Thu-goi-ghi-am.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TT-Thu-goi-ghi-am-apk
+          path: dist/TT-Thu-goi-ghi-am.apk
+
+      - name: Phát hành bản thử (tải trực tiếp trên điện thoại)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete dialer-test --yes --cleanup-tag 2>/dev/null || true
+          gh release create dialer-test dist/TT-Thu-goi-ghi-am.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "TT Thử gọi và ghi âm (bản thử)" \
+            --notes "Bản thử, ký bằng khoá debug. Không phải app Utilities."
