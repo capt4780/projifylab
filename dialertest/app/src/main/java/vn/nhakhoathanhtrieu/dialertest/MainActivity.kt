@@ -74,6 +74,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLog.init(this)
+        AppLog.installCrashLogger()
         setContentView(buildUi())
         AppLog.add("Máy: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         handleDialIntent(intent)
@@ -564,6 +565,7 @@ class MainActivity : Activity() {
         val startedAt = System.currentTimeMillis()
         try {
             tm.placeCall(Uri.fromParts("tel", number, null), extras)
+            AppLog.add("Đã gửi lệnh gọi cho hệ thống (pid ${android.os.Process.myPid()})")
         } catch (e: Exception) {
             AppLog.add("Không gọi được: ${e.javaClass.simpleName} ${e.message}")
             toast("Không gọi được, xem nhật ký")

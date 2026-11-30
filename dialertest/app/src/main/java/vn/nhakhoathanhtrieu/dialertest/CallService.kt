@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.Process
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -92,8 +94,19 @@ class CallService : InCallService() {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        AppLog.installCrashLogger()
         instance = this
-        AppLog.add("Dịch vụ cuộc gọi đã chạy")
+        AppLog.add("Dịch vụ cuộc gọi đã chạy (pid ${Process.myPid()})")
+    }
+
+    override fun onBind(intent: Intent?): IBinder? {
+        AppLog.add("Hệ thống kết nối vào dịch vụ cuộc gọi (onBind)")
+        return super.onBind(intent)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        AppLog.add("Hệ thống ngắt kết nối dịch vụ cuộc gọi (onUnbind)")
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
@@ -102,6 +115,15 @@ class CallService : InCallService() {
     }
 
     override fun onCallAdded(call: Call) {
+        AppLog.add("onCallAdded được gọi")
+        try {
+            handleAdded(call)
+        } catch (e: Throwable) {
+            AppLog.add("Lỗi trong onCallAdded: ${e.stackTraceToString().take(900)}")
+        }
+    }
+
+    private fun handleAdded(call: Call) {
         lastAddedAt = System.currentTimeMillis()
         calls.add(call)
         call.registerCallback(callback)

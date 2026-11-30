@@ -43,6 +43,20 @@ object AppLog {
         if (l != null) Handler(Looper.getMainLooper()).post { l() }
     }
 
+    /** Ghi lỗi làm app sập vào nhật ký để xem lại sau. */
+    fun installCrashLogger() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        if (prev is CrashLogger) return
+        Thread.setDefaultUncaughtExceptionHandler(CrashLogger(prev))
+    }
+
+    private class CrashLogger(val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            add("LỖI SẬP APP (${t.name}): ${e.stackTraceToString().take(1200)}")
+            prev?.uncaughtException(t, e)
+        }
+    }
+
     @Synchronized
     fun text(): String = lines.joinToString("\n")
 
