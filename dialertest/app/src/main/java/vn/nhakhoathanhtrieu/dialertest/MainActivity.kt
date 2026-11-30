@@ -16,9 +16,14 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.telecom.Call
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -56,6 +61,8 @@ class MainActivity : Activity() {
     private lateinit var hangBtn: TextView
     private lateinit var resultBox: LinearLayout
     private lateinit var phoneInput: EditText
+    private lateinit var simBox: LinearLayout
+    private var sims: List<SimOption> = emptyList()
     private lateinit var logText: TextView
 
     private var player: MediaPlayer? = null
@@ -137,6 +144,9 @@ class MainActivity : Activity() {
 
         // Gọi
         val call = card(root, "3. Gọi thử")
+        call.addView(text("Gọi bằng SIM nào", 14f, cMuted))
+        simBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        call.addView(simBox)
         phoneInput = input("Số điện thoại cần gọi", InputType.TYPE_CLASS_PHONE)
         call.addView(phoneInput)
         call.addView(button("Gọi", primary = true) { startCall() })
@@ -264,6 +274,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         refreshStatus()
+        refreshSims()
         refreshModes()
         refreshCall()
         refreshResults()
@@ -462,6 +473,69 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- gọi
 
+    data class SimOption(val handle: PhoneAccountHandle, val key: String, val title: String)
+
+    @SuppressLint("MissingPermission")
+    private fun loadSims(): List<SimOption> {
+        if (!has(Manifest.permission.READ_PHONE_STATE)) return emptyList()
+        return try {
+            val tm = getSystemService(TelecomManager::class.java)
+            val list = ArrayList<SimOption>()
+            for (h in tm.callCapablePhoneAccounts) {
+                val acc = tm.getPhoneAccount(h)
+                var title = acc?.label?.toString() ?: h.id
+                try {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        val tel = getSystemService(TelephonyManager::class.java)
+                        val subId = tel.getSubscriptionId(h)
+                        val info = getSystemService(SubscriptionManager::class.java).getActiveSubscriptionInfo(subId)
+                        if (info != null) title = "SIM ${info.simSlotIndex + 1} · ${info.carrierName}"
+                    }
+                } catch (_: Exception) {
+                }
+                list.add(SimOption(h, h.componentName.flattenToString() + "|" + h.id, title))
+            }
+            list
+        } catch (e: Exception) {
+            AppLog.add("Không đọc được danh sách SIM: ${e.javaClass.simpleName} ${e.message}")
+            emptyList()
+        }
+    }
+
+    private fun refreshSims() {
+        simBox.removeAllViews()
+        sims = loadSims()
+        if (sims.isEmpty()) {
+            simBox.addView(text("Chưa đọc được SIM. Hãy cấp quyền gọi điện và quyền trạng thái điện thoại.", 13f, cMuted))
+            return
+        }
+        val saved = prefs.getString("sim_key", null)
+        val chosen = sims.firstOrNull { it.key == saved } ?: sims[0]
+        if (saved != chosen.key) prefs.edit().putString("sim_key", chosen.key).apply()
+        for (sim in sims) {
+            val on = sim.key == chosen.key
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(if (on) cLight else Color.WHITE)
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(if (on) 2 else 1), if (on) cPrimary else cBorder)
+                }
+                isClickable = true
+                setOnClickListener {
+                    prefs.edit().putString("sim_key", sim.key).apply()
+                    refreshSims()
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            }
+            box.addView(text((if (on) "● " else "○ ") + sim.title, 15f, cText, bold = true))
+            simBox.addView(box)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startCall() {
         val number = phoneInput.text.toString().trim()
@@ -474,17 +548,35 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 21)
             return
         }
+        val tm = getSystemService(TelecomManager::class.java)
+        AppLog.add("App Điện thoại mặc định hiện tại: ${tm.defaultDialerPackage}")
         if (!isDefaultDialer()) {
-            AppLog.add("Cảnh báo: app chưa là app Điện thoại mặc định, cuộc gọi sẽ do app khác xử lý")
+            AppLog.add("Chưa là app Điện thoại mặc định nên không gọi, tránh nhảy sang màn hình gọi của máy")
+            toast("Hãy đặt app này làm app Điện thoại mặc định trước")
+            requestDialerRole()
+            return
         }
-        AppLog.add("Gọi $number, cách ghi: ${CallRecorder.modeById(prefs.getString("mode", "call")).label}")
+        val extras = Bundle()
+        val key = prefs.getString("sim_key", null)
+        val sim = sims.firstOrNull { it.key == key }
+        if (sim != null) extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, sim.handle)
+        AppLog.add("Gọi $number bằng ${sim?.title ?: "SIM mặc định"}, cách ghi: ${CallRecorder.modeById(prefs.getString("mode", "call")).label}")
+        val startedAt = System.currentTimeMillis()
         try {
-            val tm = getSystemService(TelecomManager::class.java)
-            tm.placeCall(Uri.fromParts("tel", number, null), Bundle())
+            tm.placeCall(Uri.fromParts("tel", number, null), extras)
         } catch (e: Exception) {
             AppLog.add("Không gọi được: ${e.javaClass.simpleName} ${e.message}")
             toast("Không gọi được, xem nhật ký")
+            return
         }
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (CallService.lastAddedAt < startedAt) {
+                AppLog.add(
+                    "Sau 4 giây dịch vụ cuộc gọi của app chưa nhận được cuộc gọi, hệ thống có thể đã chuyển sang app Điện thoại gốc. " +
+                        "Hãy gửi nhật ký này cho người hỗ trợ."
+                )
+            }
+        }, 4000)
     }
 
     // ---------------------------------------------------------------- nghe lại

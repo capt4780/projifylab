@@ -31,6 +31,8 @@ class CallService : InCallService() {
         var audioState: CallAudioState? = null
         @Volatile
         var recording = false
+        @Volatile
+        var lastAddedAt = 0L
 
         fun current(): Call? = calls.firstOrNull()
 
@@ -100,6 +102,7 @@ class CallService : InCallService() {
     }
 
     override fun onCallAdded(call: Call) {
+        lastAddedAt = System.currentTimeMillis()
         calls.add(call)
         call.registerCallback(callback)
         val state = stateOf(call)
