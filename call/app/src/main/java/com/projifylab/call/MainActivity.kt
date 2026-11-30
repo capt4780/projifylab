@@ -244,7 +244,7 @@ class MainActivity : Activity() {
             onUp = { c, longPress -> if (!longPress) appendNumber(c) },
             onLong = { c -> if (c == '0') appendNumber('+') }
         )
-        col.addView(pad, lp(dp(340), -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        col.addView(pad, lp(minOf(dp(340), resources.displayMetrics.widthPixels - dp(40)), -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
 
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -272,7 +272,7 @@ class MainActivity : Activity() {
         val delBox = FrameLayout(this)
         delBox.addView(del, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         bottom.addView(delBox, lp(0, dp(72), 1f))
-        col.addView(bottom, lp(dp(340), -2).apply {
+        col.addView(bottom, lp(minOf(dp(340), resources.displayMetrics.widthPixels - dp(40)), -2).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(8)
         })
@@ -407,9 +407,9 @@ class MainActivity : Activity() {
             background = round(SURFACE, 32)
             isClickable = true
         }
-        v.addView(tv(c.toString(), 26f, TEXT))
+        v.addView(tv(c.toString(), 26f, TEXT).apply { gravity = Gravity.CENTER }, lp(-1, -2))
         if (sub.isNotEmpty()) {
-            v.addView(tv(sub, 9f, MUTED).apply { letterSpacing = 0.15f }, lp(-2, -2).apply { topMargin = dp(2) })
+            v.addView(tv(sub, 9f, MUTED).apply { letterSpacing = 0.15f; gravity = Gravity.CENTER }, lp(-1, -2).apply { topMargin = dp(2) })
         }
         var fired = false
         val longRun = Runnable {
@@ -477,7 +477,7 @@ class MainActivity : Activity() {
                 onDown = { c -> Hub.dtmfDown(c); if (dtmf.length < 24) dtmf.append(c); dtmfText.text = dtmf.toString() },
                 onUp = { _, _ -> Hub.dtmfUp() }
             ),
-            lp(dp(320), -2)
+            lp(minOf(dp(320), resources.displayMetrics.widthPixels - dp(48)), -2)
         )
         callView.addView(dtmfPanel, lp(-1, -2).apply { bottomMargin = dp(16) })
 
