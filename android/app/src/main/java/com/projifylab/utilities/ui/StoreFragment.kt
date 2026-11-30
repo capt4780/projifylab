@@ -153,7 +153,7 @@ class StoreFragment : Fragment() {
             return
         }
 
-        val span = when { ctx.layoutMode() == com.projifylab.utilities.core.LayoutMode.WIDE -> 3; ctx.screenWidthDp >= 600 -> 2; else -> 1 }
+        val span = when { big() -> 2; ctx.screenWidthDp >= 600 -> 2; else -> 1 }
         val gap = ctx.dp(12)
         shown.chunked(span).forEachIndexed { r, row ->
             val line = com.projifylab.utilities.core.EqualRow(ctx)
@@ -191,15 +191,18 @@ class StoreFragment : Fragment() {
     private fun progressText(j: Downloader.Job): String =
         if (j.total > 0) "${Fmt.size(j.done)} / ${Fmt.size(j.total)}" else Fmt.size(j.done)
 
+    private fun big() = requireContext().layoutMode() == com.projifylab.utilities.core.LayoutMode.WIDE
+
     private fun item(a: StoreApp): View {
         val ctx = requireContext()
+        val big = big()
         val inst = installed(a)
         val update = hasUpdate(a)
         val job = Downloader.get(a.id)
         val ready = Downloader.downloadedFile(ctx, a.id)
 
-        val c = ctx.card(16)
-        val head = ctx.hbox(12)
+        val c = ctx.card(if (big) 20 else 16)
+        val head = ctx.hbox(if (big) 16 else 12)
         val img = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = roundRect(C.BLUE_SOFT, ctx.dpf(16f))
@@ -211,10 +214,10 @@ class StoreFragment : Fragment() {
             img.scaleType = ImageView.ScaleType.CENTER
             img.imageTintList = android.content.res.ColorStateList.valueOf(C.BLUE)
         }
-        head.addView(img, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(56)))
+        head.addView(img, LinearLayout.LayoutParams(ctx.dp(if (big) 64 else 56), ctx.dp(if (big) 64 else 56)))
 
         val col = ctx.vbox()
-        col.addView(ctx.text(a.name, 15f, C.INK, bold = true))
+        col.addView(ctx.text(a.name, if (big) 18f else 15f, C.INK, bold = true, lines = 2))
         val metaText = when {
             job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED) -> progressText(job)
             job != null && job.state == Downloader.State.PAUSED -> tr("Tạm dừng · ${progressText(job)}")
@@ -228,7 +231,7 @@ class StoreFragment : Fragment() {
             ready != null -> C.GREEN
             else -> C.MUTED
         }
-        val meta = ctx.text(metaText, 12f, metaColor, lines = 2)
+        val meta = ctx.text(metaText, if (big) 14f else 12f, metaColor, lines = 2)
         if (job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED)) {
             val bar = ctx.progress().apply { progress = (job.fraction * 1000).toInt() }
             bars[a.id] = bar
@@ -245,7 +248,7 @@ class StoreFragment : Fragment() {
 
         val actions = ctx.hbox(8)
         fun add(label: String, kind: BtnKind, weight: Boolean = true, cb: () -> Unit) {
-            actions.addView(ctx.button(label, kind, cb), if (weight) lp(0, WRAP, 1f) else lp(WRAP, WRAP))
+            actions.addView(ctx.button(label, kind, cb), if (weight && !big) lp(0, WRAP, 1f) else lp(WRAP, WRAP))
         }
         when {
             job != null && (job.state == Downloader.State.RUNNING || job.state == Downloader.State.QUEUED) -> {
@@ -270,7 +273,7 @@ class StoreFragment : Fragment() {
             }
             else -> add(tr("Tải & cài"), BtnKind.PRIMARY) { startDownload(a) }
         }
-        c.addView(actions, lp().margins(t = ctx.dp(14)))
+        c.addView(actions, lp().margins(t = ctx.dp(if (big) 16 else 14)))
         return c
     }
 
