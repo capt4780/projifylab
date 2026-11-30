@@ -283,6 +283,4 @@ class StoreFragment : Fragment() {
         Downloader.start(act, a.id, a.name, a.url, a.mirror, a.sha256, a.size, autoInstall = true)
     }
 
-    @Suppress("unused")
-    private fun pad() = requireContext().pagePad()
 }

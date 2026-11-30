@@ -116,7 +116,6 @@ object Downloader {
         }
     }
 
-    fun forget(id: String) { jobs.remove(id) }
 
     /** Xoá lịch sử: bỏ các việc đã xong/lỗi và file APK đã tải trong app. */
     fun clearFinished(ctx: Context) {
@@ -288,9 +287,5 @@ object Downloader {
         job.total = job.done
     }
 
-    /** Mở trang cài từ thông báo hoặc nút "Cài đặt". */
-    fun installIntentFor(ctx: Context, file: File): Intent = Installer.viewIntent(ctx, file)
 
-    @Suppress("unused")
-    private val sdk = Build.VERSION.SDK_INT
 }

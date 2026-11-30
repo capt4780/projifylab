@@ -2,8 +2,6 @@ package com.projifylab.utilities.core
 
 import android.app.ActivityManager
 import android.content.Context
-import android.opengl.EGL14
-import android.opengl.GLES20
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
@@ -15,8 +13,6 @@ import java.io.File
 object DeviceInfo {
 
     class Mem(val used: Long, val total: Long, val label: Long)
-
-    @Volatile private var gpuCache: String? = null
 
     fun chip(): String {
         if (Build.VERSION.SDK_INT >= 31) {
@@ -74,37 +70,6 @@ object DeviceInfo {
             } catch (_: Exception) { }
         }
         return max / 1_000_000.0
-    }
-
-    /** Tên GPU qua OpenGL ES, gọi ở luồng nền. */
-    fun gpu(): String {
-        gpuCache?.let { return it }
-        val r = try { readGpu() } catch (_: Throwable) { null }
-        val v = r?.takeIf { it.isNotBlank() } ?: ""
-        gpuCache = v
-        return v
-    }
-
-    private fun readGpu(): String? {
-        val dpy = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-        val ver = IntArray(2)
-        if (!EGL14.eglInitialize(dpy, ver, 0, ver, 1)) return null
-        try {
-            val attrs = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE)
-            val cfgs = arrayOfNulls<android.opengl.EGLConfig>(1)
-            val n = IntArray(1)
-            if (!EGL14.eglChooseConfig(dpy, attrs, 0, cfgs, 0, 1, n, 0) || n[0] == 0) return null
-            val ctx = EGL14.eglCreateContext(dpy, cfgs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
-            val surf = EGL14.eglCreatePbufferSurface(dpy, cfgs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
-            EGL14.eglMakeCurrent(dpy, surf, surf, ctx)
-            val name = GLES20.glGetString(GLES20.GL_RENDERER)
-            EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            EGL14.eglDestroySurface(dpy, surf)
-            EGL14.eglDestroyContext(dpy, ctx)
-            return name
-        } finally {
-            EGL14.eglTerminate(dpy)
-        }
     }
 
     private val RAM_STEPS = longArrayOf(1, 2, 3, 4, 6, 8, 10, 12, 16, 18, 20, 24, 32)

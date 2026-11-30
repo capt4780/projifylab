@@ -251,7 +251,6 @@ class SettingsFragment : Fragment() {
         if (!Device.canInstall(ctx)) rows += permRow(R.drawable.ic_store, tr("Cài ứng dụng")) { Device.safeStart(act, Device.installPermissionIntent(ctx)) }
         if (!Device.hasAllFiles(ctx)) rows += permRow(R.drawable.ic_folder, tr("Truy cập mọi tệp")) { Device.requestAllFiles(act) }
         if (Device.hasCameraHw(ctx) && !Device.hasCamera(ctx)) rows += permRow(R.drawable.ic_camera, "Camera") { Device.requestCamera(act) }
-        if (!Device.hasLocation(ctx)) rows += permRow(R.drawable.ic_location, tr("Vị trí")) { Device.requestLocation(act) }
         if (Build.VERSION.SDK_INT >= 33 && !Device.hasNotify(ctx)) rows += permRow(R.drawable.ic_bell, tr("Thông báo")) { Device.requestNotify(act) }
         if (rows.isEmpty()) return null
         val g = group()
@@ -327,7 +326,6 @@ class SettingsFragment : Fragment() {
         if (!Device.canInstall(ctx)) n++
         if (!Device.hasAllFiles(ctx)) n++
         if (Device.hasCameraHw(ctx) && !Device.hasCamera(ctx)) n++
-        if (!Device.hasLocation(ctx)) n++
         if (Build.VERSION.SDK_INT >= 33 && !Device.hasNotify(ctx)) n++
         return n
     }

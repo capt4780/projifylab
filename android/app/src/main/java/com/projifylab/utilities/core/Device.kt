@@ -3,7 +3,6 @@ package com.projifylab.utilities.core
 import android.Manifest
 import android.app.Activity
 import android.app.UiModeManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,7 +10,6 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import java.text.DecimalFormat
@@ -33,7 +31,6 @@ object Device {
     val brand: String get() = (Build.MANUFACTURER ?: "").replaceFirstChar { it.uppercase() }
     val model: String get() = Build.MODEL ?: ""
 
-    fun androidName(): String = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
 
     /* ---------------- Quyền ---------------- */
 
@@ -57,7 +54,6 @@ object Device {
     const val REQ_STORAGE = 4101
     const val REQ_NOTIFY = 4102
     const val REQ_CAMERA = 4103
-    const val REQ_LOCATION = 4104
 
     fun hasCameraHw(ctx: Context): Boolean = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 
@@ -66,16 +62,6 @@ object Device {
 
     fun requestCamera(activity: Activity) {
         if (Build.VERSION.SDK_INT >= 23) activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
-    }
-
-    fun hasLocation(ctx: Context): Boolean =
-        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-    fun requestLocation(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= 23) activity.requestPermissions(
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION
-        )
     }
 
     /** Tên thiết bị người dùng đặt (nếu có), không thì hãng + model. */
@@ -120,37 +106,6 @@ object Device {
             activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
         }
     }
-
-    fun ignoresBattery(ctx: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 23) return true
-        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        return pm.isIgnoringBatteryOptimizations(ctx.packageName)
-    }
-
-    /** Xin bỏ tối ưu pin, rồi mở trang tự khởi động riêng của hãng (nếu có). */
-    fun openBatteryGuide(activity: Activity) {
-        if (Build.VERSION.SDK_INT >= 23 && !ignoresBattery(activity)) {
-            @Suppress("BatteryLife")
-            val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}"))
-            if (safeStart(activity, i)) return
-        }
-        for (c in autostartComponents()) {
-            if (safeStart(activity, Intent().setComponent(c))) return
-        }
-        openAppDetails(activity)
-    }
-
-    private fun autostartComponents(): List<ComponentName> = listOf(
-        ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
-        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
-        ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
-        ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
-        ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
-        ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-        ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
-        ComponentName("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"),
-        ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.MainActivity"),
-    )
 
     fun openAppDetails(ctx: Context) {
         safeStart(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))

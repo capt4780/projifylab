@@ -15,7 +15,7 @@ android {
         minSdk = 21
         targetSdk = 34
         versionCode = runNumber
-        versionName = "1.0.$runNumber"
+        versionName = "1.1.$runNumber"
         buildConfigField("String", "API_URL", "\"https://projifylab.com/apps/utilities\"")
         buildConfigField("String", "API_URL_FALLBACK", "\"https://projifylab.com/projifylab-utilities-app\"")
         vectorDrawables.useSupportLibrary = false

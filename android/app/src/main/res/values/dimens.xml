@@ -1,11 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="page_pad">20dp</dimen>
-    <dimen name="gap">12dp</dimen>
-    <dimen name="radius_card">20dp</dimen>
-    <dimen name="tile_icon_box">52dp</dimen>
-    <dimen name="content_max">720dp</dimen>
     <dimen name="title_size">20sp</dimen>
-    <integer name="home_span">3</integer>
-    <integer name="list_span">1</integer>
 </resources>

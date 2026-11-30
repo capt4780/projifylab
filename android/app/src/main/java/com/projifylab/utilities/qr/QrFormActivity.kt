@@ -3,7 +3,6 @@ package com.projifylab.utilities.qr
 import com.projifylab.utilities.core.tr
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
@@ -99,9 +98,7 @@ class QrFormActivity : AppCompatActivity() {
             QrType.LINK -> add("Link", "url", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
             QrType.TEXT -> add(tr("Nội dung"), "text", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 5)
             QrType.WIFI -> {
-                val fill = barButton(R.drawable.ic_location, tr("Wi-Fi đang dùng")) { fillSsid() }
-                ssidInput = add(tr("Tên Wi-Fi"), "ssid", trailing = fill)
-                if (ssidInput?.text.isNullOrEmpty()) currentSsid()?.let { ssidInput?.setText(it) }
+                ssidInput = add(tr("Tên Wi-Fi"), "ssid")
                 if (f["sec"] != "nopass") add(tr("Mật khẩu"), "pass", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
                 label(tr("Bảo mật"))
                 val opts = listOf("WPA" to "WPA/WPA2", "WEP" to "WEP", "nopass" to tr("Không"))
@@ -161,27 +158,6 @@ class QrFormActivity : AppCompatActivity() {
 
     private fun label(s: String) {
         form.addView(text(s, 13f, C.INK2, bold = true), lp(MATCH, WRAP).margins(b = dp(6)))
-    }
-
-    @Suppress("DEPRECATION")
-    private fun currentSsid(): String? {
-        if (!Device.hasLocation(this)) return null
-        return try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            wm.connectionInfo?.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != "<unknown ssid>" && it != "0x" }
-        } catch (_: Exception) { null }
-    }
-
-    private fun fillSsid() {
-        if (!Device.hasLocation(this)) { Device.requestLocation(this); return }
-        val s = currentSsid()
-        if (s == null) Toast.makeText(this, tr("Chưa kết nối Wi-Fi"), Toast.LENGTH_SHORT).show()
-        else ssidInput?.setText(s)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == Device.REQ_LOCATION) currentSsid()?.let { ssidInput?.setText(it) }
     }
 
     private fun pickBank() {

@@ -55,7 +55,7 @@ jobs:
             echo "PL_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Thiếu secret PL_KEYSTORE_BASE64: không build bằng khoá debug để tránh APK không cập nhật đè được"; exit 1
           fi
 
       - name: Build APK

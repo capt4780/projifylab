@@ -8,8 +8,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.net.wifi.WifiConfiguration
-import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
 import android.provider.ContactsContract
@@ -213,33 +211,6 @@ object QrSheetHost {
                     .putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(b.build()))
                 a.startActivity(i)
                 return
-            } catch (_: Exception) { }
-        }
-        if (Build.VERSION.SDK_INT < 29) {
-            try {
-                val wm = a.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                if (!wm.isWifiEnabled) wm.isWifiEnabled = true
-                val cfg = WifiConfiguration().apply {
-                    SSID = "\"" + w.ssid + "\""
-                    hiddenSSID = w.hidden
-                    when {
-                        open -> allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE)
-                        wep -> {
-                            allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE)
-                            allowedAuthAlgorithms.set(WifiConfiguration.AuthAlgorithm.OPEN)
-                            allowedAuthAlgorithms.set(WifiConfiguration.AuthAlgorithm.SHARED)
-                            wepKeys[0] = if (w.pass.matches(Regex("^[0-9A-Fa-f]+$")) && (w.pass.length == 10 || w.pass.length == 26)) w.pass else "\"" + w.pass + "\""
-                            wepTxKeyIndex = 0
-                        }
-                        else -> preSharedKey = "\"" + w.pass + "\""
-                    }
-                }
-                val id = wm.addNetwork(cfg)
-                if (id >= 0) {
-                    wm.disconnect(); wm.enableNetwork(id, true); wm.reconnect()
-                    Toast.makeText(a, tr("Đang kết nối ") + w.ssid, Toast.LENGTH_SHORT).show()
-                    return
-                }
             } catch (_: Exception) { }
         }
         // Không tự thêm được: chép mật khẩu và mở cài đặt Wi-Fi.

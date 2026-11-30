@@ -532,8 +532,6 @@ class FilesFragment : Fragment(), BackHandler {
         }.start()
     }
 
-    @Suppress("unused")
-    private fun narrow() = requireContext().screenWidthDp < 360
 
     companion object {
         const val ARG_PATH = "path"

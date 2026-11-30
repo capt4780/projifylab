@@ -96,6 +96,25 @@ object Transfer {
     private val listeners = mutableSetOf<() -> Unit>()
     private var users = 0
     @Volatile private var sending = false
+    private val wrongGuesses = HashSet<String>()
+    private var wrongSince = 0L
+
+    private fun newCode() = (100000 + SecureRandom().nextInt(900000)).toString()
+
+    /** Ghi nhận mã sai từ máy khác; dò nhiều mã khác nhau trong thời gian ngắn thì đổi mã mới. */
+    @Synchronized
+    private fun noteWrong(guess: String) {
+        if (state != State.READY || guess.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - wrongSince > 300_000) { wrongGuesses.clear(); wrongSince = now }
+        wrongGuesses.add(guess)
+        if (wrongGuesses.size >= 8) {
+            code = newCode()
+            wrongGuesses.clear()
+            wrongSince = now
+            changed()
+        }
+    }
 
     fun addListener(l: () -> Unit) { synchronized(listeners) { listeners.add(l) } }
     fun removeListener(l: () -> Unit) { synchronized(listeners) { listeners.remove(l) } }
@@ -180,7 +199,8 @@ object Transfer {
         users++
         appCtx = ctx.applicationContext
         if (state != State.OFF && state != State.NO_NETWORK) { changed(); return }
-        code = (100000 + SecureRandom().nextInt(900000)).toString()
+        code = newCode()
+        wrongGuesses.clear()
         if (localIp() == null) {
             state = State.NO_NETWORK
             changed()
@@ -243,6 +263,7 @@ object Transfer {
             val hello = JSONObject(input.readUTF())
             val ok = hello.optString("m") == MAGIC && hello.optString("code") == code && state == State.READY
             if (!ok) {
+                if (hello.optString("m") == MAGIC) noteWrong(hello.optString("code"))
                 output.writeUTF(JSONObject().put("t", "deny").put("busy", state == State.CONNECTED).toString())
                 output.flush()
                 s.close()
@@ -270,6 +291,7 @@ object Transfer {
                 val p = DatagramPacket(buf, buf.size)
                 sock.receive(p)
                 val msg = String(p.data, 0, p.length, Charsets.UTF_8).split(' ')
+                if (msg.size >= 2 && msg[0] == "PLUFIND" && msg[1] != code) noteWrong(msg[1])
                 if (msg.size >= 2 && msg[0] == "PLUFIND" && msg[1] == code && state == State.READY) {
                     val port = server?.localPort ?: continue
                     val reply = "PLUHERE $port".toByteArray(Charsets.UTF_8)
