@@ -70,11 +70,6 @@ class QrFormActivity : AppCompatActivity() {
         build()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (type == QrType.WIFI && ssidInput?.text.isNullOrEmpty()) currentSsid()?.let { ssidInput?.setText(it) }
-    }
-
     private fun bind(et: EditText, key: String) {
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
