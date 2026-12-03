@@ -1,0 +1,74 @@
+# ProjifyLab v0.2.0 — bản tích hợp mở rộng (chưa nghiệm thu v1.0)
+
+Đây là bản nâng cấp có mã thực thi từ v0.1.0. Không phải bộ full production đã nghiệm thu. Không chứa API key hay dữ liệu mẫu. Cài trên WordPress thử nghiệm trước, sao lưu database, wp-config.php và theme/plugin hiện có. Không ghi đè website đang hoạt động khi chưa thử nghiệm.
+
+## Cài đặt
+1. WordPress 6.5+, PHP 8.1+ (ưu tiên 8.3), mbstring, OpenSSL, cURL, MySQL/MariaDB, HTTPS, REST API và outbound HTTPS; cron thật. PHP memory 128–256 MB trở lên là mục tiêu thử nghiệm, chưa benchmark hosting. Timeout đủ cho từng request API 45–55 giây. Không cần PC/VPS/Runtime riêng.
+2. Giải nén wp-content vào gốc WordPress hoặc cài hai ZIP riêng qua WP Admin. Không xóa wp-content cũ. Kích hoạt plugin ProjifyLab Core trước, theme ProjifyLab sau bằng admin chủ sở hữu. Nếu nâng cấp, dùng tính năng thay thế plugin/theme hiện tại; không xóa cơ sở dữ liệu.
+3. Truy cập trang chủ, đăng nhập. Tắt cache trang/REST đã đăng nhập. Vào Cài đặt và kết nối OpenRouter, GitHub App và Google OAuth (các bước chi tiết trong phụ lục). Bật thêm Docs, Sheets, Slides API trong cùng Google Cloud Project nếu dùng công cụ văn phòng. Tạo doanh nghiệp, dự án, hội thoại.
+4. Kiểm tra tác vụ AI đơn giản trước, rồi bật chế độ nhóm chuyên gia. Chỉ bật tự động hóa định kỳ sau khi đã kiểm tra Cron, quota và chi phí. Không dùng thông tin nhạy cảm trước khi kiểm định bảo mật và điều khoản xử lý dữ liệu của model.
+
+## Chức năng bổ sung trong v0.2.0
+- Điều phối thích ứng theo độ dài/từ khóa hoặc lựa chọn nhanh/nhóm. Mỗi tác vụ nhóm chạy kế hoạch, dự thảo, kiểm định, sửa tối đa một lần và kiểm định lại. Một bước = một request API. Lưu checkpoint, model thực dùng, token nếu API trả về, phân vai R/A/V, C/I tham vấn/thông báo dự kiến, S dành cho chủ sở hữu khi cần. V phải khác R để đánh dấu `ai_review_pass`; nếu thiếu verifier hoặc không đạt thì bàn giao bản dự thảo có cảnh báo. RACI-VS không phải hệ thống kiểm định thực nghiệm: C/I/S chưa có workflow riêng; không đánh giá AI là 10/10 thực tế.
+- Chọn tối đa 3 model theo bước và model phản biện tùy chọn. Mặc định `openrouter/auto`; chưa có benchmark tự động để chọn model tối ưu. Lưu model thực tế từ API. Giới hạn số lượt gọi AI theo ngày, dừng nhận/chạy tác vụ mới. Không ngắt request đã gửi. Không phải giới hạn USD; đặt budget tại tài khoản OpenRouter nữa.
+- Quyết định, yêu cầu khóa, kỹ năng/SOP, bộ nhớ dự án có thêm/sửa/lưu trữ và lịch sử phiên bản nội bộ. Ngữ cảnh truyền dữ liệu có hiệu lực theo phạm vi dự án, số lượng và độ dài có giới hạn; không phải RAG hoàn chỉnh. Khóa yêu cầu là tiêu chí instruction/AI review, không phải đảm bảo bất biến đầu ra.
+- Artifact Workspace: tạo/sửa file md/txt/html/svg/csv/json, lưu mỗi bản riêng lên Google Drive, mở bản cũ và lưu thành phiên bản mới. Preview HTML/SVG tĩnh, iframe sandbox không script/network theo CSP; không cung cấp trình kéo thả layer hoặc live app có JS. Không render video. File native Docs/Sheets/Slides tạo qua Google API khi được cấp quyền, dùng nội dung nhập trực tiếp; Slides bố cục cơ bản. Không tự động xuất mọi định dạng Office từ file sinh AI.
+- Cloud execution: gửi yêu cầu được xác nhận đến OpenRouter Responses API với web_search hoặc shell server tool; không chạy lệnh tại WP. Shell beta, tùy model/quota/workspace. Lưu văn bản kết quả và loại output, cho lưu thành artifact. Chưa tự tải file nhị phân từ sandbox hoặc gắn file Drive vào sandbox; chưa bảo đảm tác vụ dài quá timeout. Tham chiếu: https://openrouter.ai/blog/announcements/shell-tool/ .
+- Tự động hóa giờ/ngày/tuần trên Cron, dùng hội thoại dự án và task queue. Nếu hội thoại bận, lượt định kỳ có thể bị bỏ qua. Thử lại checkpoint chỉ cho tác vụ chat mới nhất bị lỗi, cần người dùng xác nhận vì có thể phát sinh phí. Không đảm bảo exactly-once khi host ngắt giữa API và lưu kết quả.
+- Mô phỏng quỹ có tính toán thực bằng PHP, không phải mô hình dự báo. R&D phân tích thông số hệ thống và số lỗi gần đây, tạo đề xuất trước/sau, phương án, rủi ro, kế hoạch test, duyệt/từ chối và hash phạm vi đề xuất. Có tùy chọn phân tích mỗi ngày. Duyệt đề xuất KHÔNG phải duyệt bản build; không tự merge/cập nhật production. Chưa có tự lập trình, staging, test/release/rollback tự động. Đây là giới hạn trọng yếu so với v1.0 yêu cầu.
+- GitHub App dispatch workflow có lưu run ID nếu API trả về và kiểm tra trạng thái thực tế. Workflow phải được chủ sở hữu cấu hình trước. Không dùng GitHub Actions cho tác vụ ngoài phát triển phần mềm.
+
+## Giới hạn còn lại / điều kiện nghiệm thu
+Google Drive đang lưu file và phiên bản sản phẩm; tin nhắn và record vẫn lưu tại MySQL, hội thoại đồng bộ JSON Drive có giới hạn. Chưa chuyển Drive thành nguồn lưu bộ nhớ chính, chưa có RAG/embedding, công cụ biên tập đầy đủ, benchmark, tối ưu hạ tầng tự động, Evolution toàn hệ thống, nhiều nhân sự chạy song song, cơ chế tự phát triển và tự cập nhật an toàn. Không tuyên bố hoàn thành các mục đó. Chưa thử OpenRouter/Google/GitHub thật, chưa chạy trên WordPress/hosting thật, chưa audit bảo mật. PHP/JS lint không chứng minh runtime hoạt động. Không cài production.
+
+## QA thực hiện
+Kiểm tra cú pháp toàn bộ PHP/JS, cấu trúc ZIP; Chromium 6 viewport 320×640, 360×800, 390×844, 768×1024, 1024×768, 1440×900 với REST fixture. Kiểm tra chat, profile 8 tab, wizard, các trang mới (knowledge/artifact/task/intelligence/settings), form record/artifact/simulation, light/dark. Không phát hiện overflow ngang ở container kiểm tra hoặc JS exception trong các kịch bản đó. Chưa kiểm tra Safari/iOS, mọi nội dung dài hoặc kết nối API thật. QA-REPORT.json là kết quả kiểm tra trình duyệt, không phải test backend.
+
+---
+## Phụ lục: hướng dẫn OAuth, GitHub và Cron từ bản nền tảng
+Phần dưới đây được giữ lại để tham khảo kết nối; các mô tả phạm vi v0.1.0 là lịch sử, không thay thế trạng thái v0.2.0 nêu trên.
+
+# Phụ lục cài đặt — cấu hình kết nối kế thừa từ v0.1.0
+
+Bản nền tảng chạy thử, không phải toàn bộ hệ thống AI tự vận hành đã hoàn thành. Không có dữ liệu minh họa được cài vào database. Không chứa API key. Chưa kiểm thử trên WordPress thật hoặc hosting người dùng, chưa kiểm thử live ba dịch vụ bên ngoài. **Cài trên website thử nghiệm / backup trước, không ghi đè website đang hoạt động.**
+
+## 1. Bộ cài
+- `wp-content/themes/projifylab`: theme độc lập, giao diện Chat-first, logo não nguyên mẫu từ prototype đã duyệt, nền đen/trắng/xám + xanh dương. Mobile bottom navigation, desktop sidebar.
+- `wp-content/plugins/projifylab-core`: plugin REST API, database, queue và connector.
+- Không cần Elementor, PC, VPS hoặc runtime riêng cho bản này.
+
+## 2. Điều kiện và cài đặt
+WordPress 6.5+; PHP 8.1+ (khuyến nghị 8.3), mbstring, OpenSSL, cURL, MySQL/MariaDB; HTTPS; REST API, outbound HTTPS, Cron thật; memory 128 MB trở lên, ưu tiên 256 MB; HTTP/PHP timeout đủ cho request model tối đa khoảng 45 giây. Upload giới hạn 8 MB, phụ thuộc hosting. Không cam kết hoạt động trên mọi shared hosting.
+
+1. Cài WordPress sạch trên subdomain hoặc site thử nghiệm. Sao lưu file, DB và wp-config.php nếu dùng site sẵn có.
+2. Giải nén bộ `wp-content` tại thư mục gốc của website, nơi có `wp-config.php`. Chỉ thêm 2 thư mục theme/plugin; không xóa wp-content đang có. Hoặc dùng 2 ZIP riêng cài qua wp-admin.
+3. Đăng nhập wp-admin bằng tài khoản chủ sở hữu. Kích hoạt plugin **ProjifyLab Core** trước, sau đó kích hoạt theme **ProjifyLab**. Plugin gắn quyền sử dụng với ID tài khoản admin kích hoạt đầu tiên; không kích hoạt qua WP-CLI khi chưa có user.
+4. Mở trang chủ. Giao diện yêu cầu đăng nhập WordPress; đăng ký tài khoản công khai nên tắt. Tắt cache trang và cache REST cho ứng dụng đã đăng nhập. Nếu REST nonce hết hạn, tải lại trang.
+5. Vào Cài đặt → lưu OpenRouter API key; model mặc định `openrouter/auto`, có thể chọn ID từ danh mục. Model cần hỗ trợ JSON khi chạy Intelligent Setup. Tạo doanh nghiệp → trả lời câu hỏi → AI phân tích → sửa/chọn dự án và đội ngũ → xác nhận. Chọn dự án rồi chat.
+
+## 3. Google Drive
+- Tạo Google Cloud Project, bật Google Drive API, tạo OAuth client Web application. Cấu hình consent screen và test user nếu đang ở Testing; testing refresh token có thể hết hạn. Không dùng OAuth client desktop.
+- Redirect URI: lấy đúng dòng hiển thị tại Cài đặt → Google Drive. Dạng `https://tenmien/wp-admin/admin-post.php?action=pla_google_callback`.
+- Nhập Client ID và Secret, lưu, bấm Xác thực Google Drive. Phạm vi `drive.file`: file do ứng dụng tạo hoặc được cấp quyền. Không cấp quyền toàn bộ Drive mặc định.
+- Lần đồng bộ/tải file đầu sẽ tạo thư mục ProjifyLab → ENT-id → PRJ-id. Tệp hội thoại JSON cập nhật theo ID, file người dùng tải lên lưu trực tiếp trên Drive qua PHP temp. Không cho public link tự động.
+- WP vẫn lưu tin nhắn và metadata trong MySQL ở bản 0.1.0; Drive là bản đồng bộ nội dung, chưa phải kho bộ nhớ duy nhất. Mỗi hội thoại đồng bộ tối đa 2.000 tin/8 MB. Chưa có RAG/embeddings, tự đọc file đính kèm vào chat, lưu trữ lạnh, đồng bộ profile/tri thức toàn bộ hoặc Docs/Sheets/Slides API. Không đổi tài khoản Google trong khi đang dùng thư mục cũ; chức năng migration tài khoản chưa có.
+- Lỗi đồng bộ không xóa dữ liệu cục bộ. Có nút đồng bộ thủ công trong Kho kiến thức khi chọn hội thoại.
+
+## 4. GitHub
+- Tạo GitHub App riêng, cài vào repo được phép. App ID, Installation ID, private key PEM nhập vào Cài đặt. Cấp Metadata read, Actions write nếu cần dispatch; chỉ cấp repo cần thiết. Không cấp toàn quyền hoặc quyền quản trị nếu không cần.
+- Kiểm tra danh sách repository. Tác vụ → GitHub workflow: nhập `owner/repo`, tên workflow (ví dụ `build.yml`) hoặc ID, branch/tag, xác nhận. Workflow phải tồn tại và hỗ trợ `workflow_dispatch` không yêu cầu input bắt buộc ngoài ref.
+- Bản này chỉ xác nhận GitHub chấp nhận yêu cầu dispatch, chưa theo dõi kết quả build, chưa ghi mã nguồn tự động, chưa thực hiện cập nhật production. Không dùng GitHub Actions cho xử lý ngoài phạm vi dự án phần mềm.
+
+## 5. Cron, tài nguyên và bảo mật
+- Queue ghi trạng thái `queued/running/done/failed/interrupted`. Browser yêu cầu chạy sau khi gửi chat, hoặc Cron chạy tác vụ chờ. Một request chat gọi một model; chưa điều phối đa model/đa agent thực tế. Nếu tác vụ bị ngắt sau 10 phút, Cron đánh dấu interrupted; không tự gọi lại gây phí kép.
+- WP-Cron mặc định phụ thuộc lượt truy cập. Trên cPanel/DirectAdmin cấu hình cron mỗi phút hoặc theo mức host cho phép: `curl -fsS 'https://tenmien/wp-cron.php?doing_wp_cron' >/dev/null 2>&1`. Chỉ đặt `DISABLE_WP_CRON` trong wp-config.php khi cron thật đã chạy ổn. Nếu host khóa HTTP dài hoặc Cron, tác vụ có thể bị gián đoạn.
+- API REST kiểm tra nonce WP + owner. Secret mã hóa AES-256-GCM với khóa dẫn xuất từ WP salts. Không gửi secret tới JS. Sao lưu wp-config.php an toàn cùng DB; đổi salts sẽ khiến secret cũ không đọc được. Đây chưa phải audit bảo mật độc lập. Không dùng dữ liệu thật nhạy cảm (đặc biệt hồ sơ y tế) trước khi kiểm thử quyền, chính sách dữ liệu AI và backup/restore.
+- WP tables: `{prefix}pla_nodes`, `{prefix}pla_messages`. Không xóa dữ liệu khi deactivate. Xóa dự án/enterprise trong UI là soft delete, có thể khôi phục, không xóa Drive. Không tự động phát hành hoặc sửa Production.
+
+## 6. Trạng thái chức năng
+**Đã lập trình:** 8 khu vực UI; phân cấp Account/Enterprise/Project/Conversation; wizard 5 bước, AI hỏi/gợi ý và phân tích tổ chức (giới hạn 45 chức danh mỗi lượt), thêm/bỏ/sửa dự án đề xuất, lựa chọn và AI gợi ý đội ngũ dự án; profile 8 tab, mã nhân sự, liên kết người thật tùy chọn; chat OpenRouter, danh sách model, lịch sử model khi chỉ định nhân sự; queue cơ bản; đồng bộ hội thoại/file Google Drive; xác thực GitHub App/list repos/dispatch workflow; dark/light; quản lý trạng thái, lưu trữ và khôi phục dự án.
+
+**Chưa hoàn thiện:** điều phối tự động đa agent và đa model theo bước, kiểm định RACI-VS/Quality Gate độc lập, truy xuất ngữ cảnh dài hạn liên dự án, Decision Center/Requirement Lock, Skill Library và Evolution Engine đầy đủ, công cụ nghiên cứu web/Sandbox, Studio chỉnh sửa/tạo file, tác vụ định kỳ tùy chỉnh, preview/staging/release/rollback tự động, Self-Development Engine, PWA install/offline. Intelligence Center hiển thị rõ các mục chưa hoạt động; không bịa kết quả. Không coi 10/10 là điểm thực tế: bản này chỉ có system instruction chung về trung lập, phản biện và giới hạn, chưa benchmark.
+
+## 7. Kiểm tra UI thực hiện
+Chromium với dữ liệu/API giả lập: 320×640, 360×800, 390×844, 768×1024, 1024×768, 1440×900. Kiểm tra Chat, Workforce, 8 tab profile, wizard doanh nghiệp (thêm chức danh/dự án), Settings, chuyển Light/Dark. Không phát hiện JS exception hoặc overflow ngang ở các container chính trong kịch bản. Các tab có scroll ngang chủ động; tiêu đề dài trong sidebar dùng ellipsis. PHP lint và Node syntax check đạt. Không phải kiểm thử API thực, WordPress, Safari/iOS hoặc mọi thiết bị/tình huống. Xem `QA-REPORT.json`.

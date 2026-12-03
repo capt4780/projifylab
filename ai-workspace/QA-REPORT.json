@@ -1,0 +1,26 @@
+[
+  {
+    "viewport": "320x640",
+    "errors": []
+  },
+  {
+    "viewport": "360x800",
+    "errors": []
+  },
+  {
+    "viewport": "390x844",
+    "errors": []
+  },
+  {
+    "viewport": "768x1024",
+    "errors": []
+  },
+  {
+    "viewport": "1024x768",
+    "errors": []
+  },
+  {
+    "viewport": "1440x900",
+    "errors": []
+  }
+]
