@@ -145,7 +145,7 @@ let adv={mode:'adaptive',models:'',critic:'',embedding_model:'',daily_calls:80,k
 const localRecords=k=>k==='memory-enterprise'?(db.memory||[]).filter(x=>x.parent===eid):(db[k]||[]).filter(x=>x.parent===pid),recNames={decision:'Quyết định',requirement:'Yêu cầu đã khóa',skill:'Kỹ năng & SOP',memory:'Bộ nhớ dự án','memory-enterprise':'Bộ nhớ doanh nghiệp',automation:'Tự động hóa'};
 function recordsUI(k){return `<section class="card"><div class="row between wraprow"><h2>${recNames[k]}</h2>${btn('Thêm','record-new','plus','small',k)}</div>${localRecords(k).map(x=>`<div class="listline advanced-record"><div class="grow"><strong>${esc(x.title)}</strong><small>v${esc(x.data.version)} · ${x.state==='active'?'Đang hiệu lực':'Lưu trữ'}${x.data.locked?' · Đã khóa':''}</small><p class="record-snippet">${esc(x.data.content)}</p></div>${ib('edit','record-edit','Sửa',x.id)}${x.state==='active'&&['memory','skill'].includes(x.kind)?ib('spark','evo-open','Cải tiến',x.id):''}</div>`).join('')||`<p class="muted">Chưa có dữ liệu trong ${k==='memory-enterprise'?'doanh nghiệp':'dự án'} này.</p>`}</section>`;}
 function recordForm(k,x=null){if(k==='memory-enterprise'?!eid:!pid){toast(k==='memory-enterprise'?'Chọn doanh nghiệp trước.':'Chọn dự án trước.');return;}show(recNames[k],`<form id="advanced-record" class="stack" data-kind="${attr(k)}" data-id="${x?.id||''}" data-scope="${k==='memory-enterprise'?eid:pid}"><input type="hidden" name="version" value="${x?.data.version||0}">${k==='memory-enterprise'?'<p class="muted">Dùng chung trong các dự án thuộc doanh nghiệp này. Chỉ gửi đến AI khi cả doanh nghiệp và bản ghi đều cho phép.</p>':''}${field('Tiêu đề','title',x?.title||'')}${area(k==='automation'?'Nội dung thực hiện định kỳ':'Nội dung','content',x?.data.content||'')}${k==='requirement'?`<label class="checkline"><input type="checkbox" name="locked" ${x?.data.locked?'checked':''}> Khóa yêu cầu để đưa vào tiêu chí kiểm định</label>`:''}${field('Nguồn','source',x?.data.source||'')}${k!=='automation'?`<label class="checkline"><input type="checkbox" name="share_ai" ${x?.data.share_ai?'checked':''}> Cho phép đưa bản ghi này vào ngữ cảnh OpenRouter</label>`:''}${k==='requirement'&&x?.data.locked?`<label class="checkline"><input type="checkbox" name="approve_replacement"> Tôi phê duyệt thay đổi yêu cầu đã khóa</label>${field('Lý do thay đổi','reason')}`:''}${k==='automation'?`<label class="field">Hội thoại<select name="conversation">${convs().map(c=>`<option value="${c.id}" ${x?.data.conversation===c.id?'selected':''}>${esc(c.title)}</option>`).join('')}</select></label><label class="field">Chu kỳ<select name="interval">${[[3600,'Mỗi giờ'],[86400,'Mỗi ngày'],[604800,'Mỗi tuần']].map(([v,l])=>`<option value="${v}" ${(x?.data.interval||86400)===v?'selected':''}>${l}</option>`).join('')}</select></label><small>Chỉ chạy khi Cron và API hoạt động; có giới hạn lượt gọi. Không tự tạo hành động bên ngoài.</small>`:''}<label class="field">Trạng thái<select name="state"><option value="active">Đang hiệu lực</option><option value="archived" ${x?.state==='archived'?'selected':''}>Lưu trữ / dừng</option></select></label><button class="btn primary" type="submit">Lưu phiên bản</button></form>`);}
-function artifactUI(){return `<section class="card"><div class="row between wraprow"><h2>Artifact Workspace</h2>${btn('Tạo sản phẩm','artifact-new','plus','primary')}</div><p class="muted">Tạo, chỉnh sửa và lưu phiên bản trên Google Drive. Hỗ trợ Markdown, HTML, SVG, CSV, JSON và văn bản.</p>${localRecords('artifact').map(a=>`<div class="listline"><div class="grow"><strong>${esc(a.title)}</strong><small>v${a.data.version} · ${esc(a.data.format)}</small></div>${btn('Mở','artifact-edit','','small',a.id)}</div>`).join('')||'<small>Chưa có sản phẩm.</small>'}</section>`;}
+function artifactUI(){return `<section class="card"><div class="row between wraprow"><h2>Artifact Workspace</h2><div class="row wraprow">${btn('Developer Studio','code-bundles','code','outline')}${btn('Tạo sản phẩm','artifact-new','plus','primary')}</div></div><p class="muted">Tạo, chỉnh sửa và lưu phiên bản trên Google Drive. Hỗ trợ Markdown, HTML, SVG, CSV, JSON và văn bản.</p>${localRecords('artifact').map(a=>`<div class="listline"><div class="grow"><strong>${esc(a.title)}</strong><small>v${a.data.version} · ${esc(a.data.format)}</small></div>${btn('Mở','artifact-edit','','small',a.id)}</div>`).join('')||'<small>Chưa có sản phẩm.</small>'}</section>`;}
 function artifactForm(a=null,content=''){if(!pid){toast('Chọn dự án trước.');return;}show(a?'Chỉnh sửa sản phẩm':'Tạo sản phẩm',`<form id="advanced-artifact" class="stack" data-id="${a?.id||''}"><input type="hidden" name="base_version" value="${a?.data.version||0}">${field('Tên sản phẩm','title',a?.title||'')}${a?`<label class="field">Phiên bản để xem<select id="artifact-version" data-artifact="${a.id}"><option value="${a.data.version}">v${a.data.version} (mới nhất)</option>${(a.data.versions||[]).slice().reverse().map(v=>`<option value="${v.version}">v${v.version}</option>`).join('')}</select></label>`:''}<label class="field">Định dạng<select name="format">${['md','txt','html','svg','csv','json'].map(f=>`<option ${f===(a?.data.format||'md')?'selected':''}>${f}</option>`).join('')}</select></label><label class="field">Nội dung<textarea class="artifact-editor" name="content" spellcheck="false">${esc(content)}</textarea></label><div class="row wraprow">${btn('Xem trước','artifact-preview','file','outline')}<span id="svg-layer-control" ${a?.data.format==='svg'?'':'hidden'}>${btn('Chỉnh lớp SVG','svg-layers','image','outline')}</span>${a?btn('Tải phiên bản','artifact-download','file','outline',a.id)+btn('So sánh phiên bản','artifact-compare','history','outline',a.id)+btn('Khôi phục phiên bản cũ','artifact-restore','history','outline',a.id):''}${a?`<a class="btn outline" href="https://drive.google.com/open?id=${encodeURIComponent(a.data.drive_id)}" target="_blank" rel="noopener noreferrer">Google Drive</a>`:''}</div>${brandImageControls(a?.data.format==='svg')}<section id="svg-layer-panel" class="stack" aria-label="Lớp SVG" hidden></section><label class="field">Chiều rộng xem trước<select id="artifact-preview-size"><option value="auto">Vừa khung</option><option value="390">Mobile · 390px</option><option value="768">Tablet · 768px</option><option value="1440">Desktop · 1440px</option></select></label><div id="artifact-preview" class="artifact-preview-host"></div><button class="btn primary" type="submit" value="save">Lưu phiên bản mới lên Drive</button>${a?'<button class="btn outline" type="submit" value="branch">Lưu thành nhánh mới</button>':''}</form>`);}
 function evolutionUI(){return `<section class="card"><div class="row between wraprow"><h2>System Evolution</h2>${btn('Phân tích hệ thống','research','spark','primary')}${btn('Ứng viên nâng cấp','release-candidates','shield-check','outline')}${btn('Rà soát tự động','evo-monitor','scan-search','outline')}${btn('R&D giao diện','rd-drafts','code','outline')}</div><p class="muted">Phân tích thông số và lỗi đã ghi nhận; tự đề xuất cải tiến. Phê duyệt đề xuất không cấp quyền triển khai mã nguồn.</p>${(db.proposal||[]).map(p=>`<div class="card proposal"><div class="row between wraprow"><h3>${esc(p.title)}</h3><span class="tag">${esc(p.state)}</span></div><p>${esc(p.data.problem)}</p><p><strong>Giải pháp:</strong> ${esc(p.data.solution)}</p><div class="compare"><div><small>Trước</small><p>${esc(p.data.before)}</p></div><div><small>Sau</small><p>${esc(p.data.after)}</p></div></div><small>Rủi ro: ${esc(p.data.risk)}</small><p>Kiểm thử dự kiến: ${esc((p.data.tests||[]).join(' · '))}</p>${p.state==='pending'?`<div class="row wraprow">${btn('Duyệt đề xuất','approve-proposal','check','primary',p.id)}${btn('Từ chối','reject-proposal','close','outline',p.id)}</div>`:''}</div>`).join('')||'<small>Chưa có đề xuất. Có thể bật phân tích định kỳ tại Cài đặt.</small>'}</section>`;}
 function advancedSettingsUI(){return `<section class="card"><h2>Điều phối AI & kiểm soát tài nguyên</h2><form id="advanced-settings-form" class="stack"><label class="field">Phương thức điều phối<select name="mode">${[['adaptive','Tự động theo độ phức tạp'],['quick','Trả lời nhanh'],['team','Nhóm chuyên gia + kiểm định']].map(([v,l])=>`<option value="${v}" ${adv.mode===v?'selected':''}>${l}</option>`).join('')}</select></label>${area('Model ID thực thi (mỗi dòng một ID, tối đa 6)','models',adv.models)}${field('Model phản biện (tùy chọn)','critic',adv.critic)}<label class="checkline"><input type="checkbox" name="cross_review" ${adv.cross_review?'checked':''}> Đối chứng kết quả với model thứ ba</label><label class="checkline"><input type="checkbox" name="parallel_review" ${adv.parallel_review?'checked':''}> Chạy hai model kiểm định song song (cần bật đối chứng)</label><small>Tối đa hai kết nối đồng thời, chỉ dùng khi hosting hỗ trợ cURL; nếu không, kiểm định tuần tự. Đối chứng thêm một lượt gọi có tính phí, yêu cầu 3 model cụ thể khác nhau. Benchmark JSON chỉ hỗ trợ chọn model cho bước lập kế hoạch và kiểm định.</small>
@@ -405,8 +405,81 @@ async function openPreflight(report=null){
     <h3>Dịch vụ Cloud</h3>${[['openrouter','OpenRouter'],['google','Google Drive'],['github','GitHub App']].map(([k,name])=>{const v=result.services[k]||{};return `<article class="card"><strong>${name}</strong>${detail('Trạng thái',preflightLabels[v.status]||v.status)}${v.checked_at?detail('Kiểm tra lúc',new Date(v.checked_at*1000).toLocaleString('vi-VN')):''}${Object.entries(v.facts||{}).map(([key,value])=>detail(key,String(value??'Không giới hạn hoặc không có dữ liệu'))).join('')}${btn('Kiểm tra '+name,'preflight-probe','refresh','outline',k)}</article>`}).join('')}
     <p class="muted">Phát hành: chưa đủ điều kiện. Còn cần kiểm thử AI, ghi/đọc file, CI bằng GitHub App, staging và khôi phục thật.</p></div>`);
 }
+
+let codeDraft=null;
+async function codeBundles(){
+    if(!pid){toast('Chọn dự án trước.');return;}
+    const list=await api('code-bundles?project='+pid);
+    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small>${btn('Tạo gói mã','code-new','plus','primary')}${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
+}
+function codeCapture(){
+    const f=document.getElementById('code-form');if(!f||!codeDraft)return;
+    codeDraft.title=f.elements.title.value;
+    codeDraft.files[codeDraft.selected].content=f.elements.content.value;
+}
+function codeEditor(){
+    const d=codeDraft;if(!d||d.project!==pid)return;
+    show('Developer Studio · Mã nguồn',`<form id="code-form" class="stack">${field('Tên gói mã','title',d.title)}
+    <small>Phiên bản gốc v${d.base}. Các thay đổi chỉ nằm trong bản nháp đến khi lưu thành công. Không nhập mật khẩu hoặc API key.</small>
+    <div class="row wraprow">${d.files.map((f,i)=>btn(f.path,'code-select','file',i===d.selected?'primary':'outline',i)).join('')}</div>
+    <label class="field">Mã nguồn · ${esc(d.files[d.selected].path)}<textarea class="artifact-editor" spellcheck="false" name="content">${esc(d.files[d.selected].content)}</textarea></label>
+    <label class="field">Đường dẫn file mới<input name="new_path" placeholder="assets/style.css"></label><div class="row wraprow">${btn('Thêm file','code-add','plus','outline')}${btn('Xóa file đang chọn','code-remove','trash','outline')}${btn('Xem HTML tĩnh','code-preview','file','outline')}</div>
+    <div id="code-preview" class="artifact-preview-host"></div>
+    <button type="submit" class="btn primary">Lưu phiên bản mã nguồn</button>
+    ${d.id?`<label class="field">Phiên bản đã lưu<select id="code-version">${d.versions.slice().reverse().map(v=>`<option value="${v.version}">v${v.version}</option>`).join('')}</select></label><div class="row wraprow">${btn('Mở phiên bản cũ','code-version-open','history','outline')}${btn('Khôi phục phiên bản','code-restore','history','outline')}${btn('Xuất ZIP phiên bản đã lưu','code-zip','file','outline')}</div>`:''}
+    </form>`);
+}
+async function codeOpen(id,version=0){
+    const r=await api('code-bundles/'+id+'?project='+pid+'&version='+version);
+    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,versions:r.bundle.data.versions,files:r.files,selected:0,key:crypto.randomUUID()};
+    codeEditor();
+}
+function codePreview(){
+    codeCapture();const d=codeDraft;
+    const source=d.files.find(f=>f.path==='index.html')?.content;
+    if(source===undefined)throw Error('Cần index.html ở thư mục gốc.');
+    // Detached template is inert; never resolve URLs from untrusted HTML.
+    const template=document.createElement('template');template.innerHTML=source;
+    const styles=[];
+    for(const link of template.content.querySelectorAll('link[rel="stylesheet"]')){
+        const name=(link.getAttribute('href')||'').replace(/^\.\//,'');
+        const css=d.files.find(f=>f.path===name&&f.path.endsWith('.css'));
+        if(css)styles.push(css.content);
+    }
+    const safe=artifactPreview(source);
+    const frame=document.createElement('iframe');frame.className='artifact-frame';frame.title='Xem trước HTML/CSS tĩnh';frame.setAttribute('sandbox','');
+    frame.srcdoc=safe+styles.map(css=>'<style>'+css.replace(/<\/style/gi,'<\\/style')+'</style>').join('');
+    document.getElementById('code-preview').replaceChildren(frame);
+}
 let memoryArchiveView=null;
 async function advancedAction(a,id){switch(a){
+case 'code-bundles':await codeBundles();return true;
+case 'code-new':codeDraft={id:0,project:pid,title:'',base:0,versions:[],selected:0,key:crypto.randomUUID(),files:[{path:'index.html',content:'<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>ProjifyLab</h1></body></html>'},{path:'style.css',content:'body { font-family: system-ui; }'}]};codeEditor();return true;
+case 'code-open':await codeOpen(Number(id));return true;
+case 'code-select':codeCapture();codeDraft.selected=Number(id);codeEditor();return true;
+case 'code-add':{
+    const path=document.getElementById('code-form').elements.new_path.value.trim();codeCapture();
+    if(!/^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,7}$/.test(path)||codeDraft.files.length>=20||codeDraft.files.some(f=>f.path.toLowerCase()===path.toLowerCase()))throw Error('Tên file không hợp lệ, bị trùng hoặc vượt 20 file.');
+    codeDraft.files.push({path,content:''});codeDraft.selected=codeDraft.files.length-1;codeEditor();return true;
+}
+case 'code-remove':codeCapture();if(codeDraft.files.length===1)throw Error('Cần ít nhất một file.');if(confirm('Xóa file khỏi bản nháp?')){codeDraft.files.splice(codeDraft.selected,1);codeDraft.selected=0;codeEditor();}return true;
+case 'code-preview':codePreview();return true;
+case 'code-version-open':{
+    if(!confirm('Mở nội dung phiên bản đã lưu và bỏ bản nháp hiện tại?'))return true;
+    await codeOpen(codeDraft.id,Number(document.getElementById('code-version').value));return true;
+}
+case 'code-restore':{
+    const d=codeDraft,v=Number(document.getElementById('code-version').value);
+    if(v>=d.base||!confirm('Khôi phục phiên bản cũ thành phiên bản mới, bỏ bản nháp hiện tại?'))return true;
+    await api('code-bundles/'+d.id,'POST',{project:d.project,title:d.title,base_version:d.base,restore_version:v,confirm:true,request_key:crypto.randomUUID()});
+    await codeOpen(d.id);return true;
+}
+case 'code-zip':{
+    const d=codeDraft,v=Number(document.getElementById('code-version').value);
+    const r=await api('code-bundles/'+d.id+'/zip?project='+d.project+'&version='+v);
+    const bytes=Uint8Array.from(atob(r.base64),ch=>ch.charCodeAt(0));
+    const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),link=document.createElement('a');link.href=url;link.download=r.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return true;
+}
 case 'preflight':await openPreflight();return true;
 case 'preflight-probe':{
     if(!confirm('Kiểm tra kết nối chỉ đọc với dịch vụ đã chọn? Không gửi dữ liệu doanh nghiệp.'))return true;
@@ -587,6 +660,11 @@ case 'svg-toggle':case 'svg-front':case 'svg-back':
     updateSvgLayer(document.getElementById('advanced-artifact'),Number(id),a);return true;
 case 'research':if(!confirm('Chạy một yêu cầu AI phân tích lỗi và đề xuất cải tiến?'))return true;await api('research','POST',{});await refresh();render();toast('Đã lưu đề xuất từ AI.');return true;case 'approve-proposal':case 'reject-proposal':await api('proposal-review/'+id,'POST',{decision:a==='approve-proposal'?'approved':'rejected',digest:find('proposal',id)?.approval_digest});await refresh();render();return true;case 'task-detail':taskDetail(id);return true;case 'cancel-task':await api('task/'+id,'PATCH',{action:'cancel'});await refresh();taskDetail(id);return true;case 'retry-task':if(!confirm('Bạn đã kiểm tra lịch sử OpenRouter và chấp nhận khả năng phát sinh thêm chi phí khi thử lại?'))return true;await api('retry/'+id,'POST',{acknowledge_uncertain:true});await refresh();close();return true;case 'workflow-status':await api('workflow-status/'+id,'POST',{});await refresh();taskDetail(id);return true;case 'simulation':simulationForm();return true;}return false;}
 async function advancedSubmit(f,d,submitter){switch(f.id){
+case 'code-form':{
+    codeCapture();const v=codeDraft;if(v.project!==pid)throw Error('Sai phạm vi dự án.');
+    const node=await api(v.id?'code-bundles/'+v.id:'code-bundles','POST',{project:v.project,title:v.title,base_version:v.base,files:v.files,request_key:v.key});
+    await codeOpen(node.id);toast('Đã xác minh phiên bản mã nguồn trên Drive.');return true;
+}
 case 'evo-monitor-form':await api('evolution-monitor','POST',{enabled:!!d.enabled,scan_now:!!d.scan_now,confirm:true});await openEvolutionMonitor(0,monitorView?.scope);return true;
 case 'rd-draft-form':await api('rd-drafts','POST',{brief:d.brief,request_key:f.dataset.key,confirm:!!d.confirm});await openRDDrafts();return true;
 case 'release-candidate-form':await api('release-candidates','POST',{run_id:Number(d.run_id),sha:d.sha.trim(),confirm:!!d.confirm,rd_draft:Number(f.dataset.rd||0)});await openReleaseCandidates();return true;

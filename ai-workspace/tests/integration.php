@@ -522,6 +522,42 @@ try {
     $archive_next=ok(request('GET','/memory-archive/'.$archive_conv,[],['before'=>$archive_page['next_before']]));
     verify(count($archive_next['segments'])===5&&$archive_next['next_before']===null&&
         !array_intersect(array_column($archive_page['segments'],'id'),array_column($archive_next['segments'],'id')),'PLA-006 cursor pagination does not duplicate or omit older segments');
+    // Developer Studio: isolated source bundle, durable verified revision, ZIP contents.
+    $source_files=[['path'=>'index.html','content'=>'<h1>Fixture</h1>'],['path'=>'assets/style.css','content'=>'body{color:#123}']];
+    foreach(['../x.php','/absolute','a/../x','CON.txt','a\\b','.hidden'] as $bad)
+        verify(is_wp_error(PLA_Developer_Studio::normalize([['path'=>$bad,'content'=>'x']])),'PLA-009 rejects unsafe source path '.$bad);
+    verify(is_wp_error(PLA_Developer_Studio::normalize([['path'=>'Foo.txt','content'=>'a'],['path'=>'foo.txt','content'=>'b']])),'PLA-009 case-insensitive duplicate paths rejected');
+    verify(is_wp_error(PLA_Developer_Studio::normalize([['path'=>'a','content'=>'a'],['path'=>'a/b','content'=>'b']])),'PLA-009 file/directory collision rejected');
+    // Unique Drive IDs for each immutable source version; simulate timeout after upload.
+    $source_id_seq=0;
+    $source_id_fixture=function($pre,$args,$url)use(&$source_id_seq){
+        if($url!=='https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['ids'=>['source-fixture-'.(++$source_id_seq)]])];
+    };
+    add_filter('pre_http_request',$source_id_fixture,21,3);
+    $source_input=['project'=>$project,'title'=>'Source fixture','base_version'=>0,'files'=>$source_files,'request_key'=>wp_generate_uuid4()];
+    $bundle=ok(request('POST','/code-bundles',$source_input));
+    verify($bundle['data']['version']===1&&$bundle['data']['file_count']===2,'PLA-009 verifies multifile bundle after ambiguous upload');
+    verify(ok(request('POST','/code-bundles',$source_input))['id']===$bundle['id']&&$source_id_seq===1,'PLA-009 source creation idempotent');
+    $bundle_path='/code-bundles/'.$bundle['id'];
+    $source_read=ok(request('GET',$bundle_path,[],['project'=>$project]));
+    verify($source_read['files']===PLA_Developer_Studio::normalize($source_files),'PLA-009 exact source read-back');
+    verify(request('GET',$bundle_path,[],['project'=>$foreign_project])->get_status()===404,'PLA-014 source bundle cannot cross project');
+    $changed_source=$source_files;$changed_source[0]['content']='<h1>Version two</h1>';
+    $change=['project'=>$project,'title'=>'Source fixture','base_version'=>1,'files'=>$changed_source,'request_key'=>wp_generate_uuid4()];
+    $v2=ok(request('POST',$bundle_path,$change));
+    verify($v2['data']['version']===2&&ok(request('POST',$bundle_path,$change))['data']['version']===2,'PLA-009 immutable new revision and idempotent retry');
+    verify(request('POST',$bundle_path,array_replace($change,['request_key'=>wp_generate_uuid4()]))->get_status()===409,'PLA-009 stale code save blocked');
+    $v1=ok(request('GET',$bundle_path,[],['project'=>$project,'version'=>1]));
+    verify($v1['files']===$source_read['files'],'PLA-009 old revision unchanged');
+    $v3=ok(request('POST',$bundle_path,['project'=>$project,'title'=>'Source fixture','base_version'=>2,'restore_version'=>1,'confirm'=>true,'request_key'=>wp_generate_uuid4()]));
+    verify($v3['data']['version']===3&&$v3['data']['versions'][2]['restored_from']===1,'PLA-009 restore produces new revision');
+    $export=ok(request('GET',$bundle_path.'/zip',[],['project'=>$project,'version'=>3]));
+    $zip_bytes=base64_decode($export['base64'],true);$zip_tmp=wp_tempnam('test-src.zip');file_put_contents($zip_tmp,$zip_bytes);
+    $zip=new ZipArchive();verify($zip->open($zip_tmp)===true&&$zip->numFiles===2&&$zip->getFromName('index.html')===$source_files[0]['content']&&hash('sha256',$zip_bytes)===$export['sha256'],'PLA-009 ZIP exports exact saved files');$zip->close();unlink($zip_tmp);
+    $file_id=$v3['data']['versions'][2]['drive_id'];$drive_files[$file_id].='tampered';
+    verify(request('GET',$bundle_path.'/zip',[],['project'=>$project,'version'=>3])->get_status()===409,'PLA-009 corrupt Drive source cannot be exported');
+    remove_filter('pre_http_request',$source_id_fixture,21);
     remove_filter('pre_http_request',$drive,20);
     delete_transient('pla_google_access');
 

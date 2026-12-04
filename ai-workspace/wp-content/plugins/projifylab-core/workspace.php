@@ -6,7 +6,7 @@ final class PLA_Workspace {
         'enterprise' => [], 'project' => ['enterprise'], 'conversation' => ['project'],
         'agent' => ['enterprise'], 'task' => ['conversation'], 'file' => ['project'],
         'decision' => ['project'], 'requirement' => ['project'], 'skill' => ['project'],
-        'memory' => ['project','enterprise'], 'memory_segment' => ['conversation'], 'automation' => ['project'], 'artifact' => ['project'],
+        'memory' => ['project','enterprise'], 'memory_segment' => ['conversation'], 'automation' => ['project'], 'artifact' => ['project'], 'code_bundle' => ['project'], 'code_revision' => ['code_bundle'],
         'proposal' => [], 'release_candidate' => [], 'rd_draft' => [], 'evolution' => ['agent','skill','memory'], 'evolution_signal' => ['agent','skill','memory'], 'setup_draft' => [], 'record_version' => ['decision', 'requirement', 'skill', 'memory', 'automation'],
     ];
 

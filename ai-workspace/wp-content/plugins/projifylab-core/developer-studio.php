@@ -1,0 +1,175 @@
+<?php
+if (!defined('ABSPATH')) exit;
+
+/** Source bundles are data, never executable files on the WordPress host. */
+final class PLA_Developer_Studio {
+    const MAX_FILES=20;
+    const MAX_FILE=131072;
+    const MAX_TOTAL=524288;
+    const MAX_JSON=1100000;
+    const MAX_REVISIONS=30;
+    static function register():void {
+        PLA_Core::route('/code-bundles','GET,POST',[self::class,'endpoint']);
+        PLA_Core::route('/code-bundles/(?P<id>\d+)','GET,POST',[self::class,'bundle']);
+        PLA_Core::route('/code-bundles/(?P<id>\d+)/zip','GET',[self::class,'zip']);
+    }
+    static function normalize($files) {
+        if(!is_array($files)||!array_is_list($files)||!count($files)||count($files)>self::MAX_FILES)
+            return PLA_Core::err('Cần 1–20 tệp mã nguồn.',422);
+        $seen=[];$total=0;$out=[];
+        foreach($files as $file){
+            $path=$file['path']??null;$content=$file['content']??null;
+            if(!is_string($path)||strlen($path)>180||!preg_match('~^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,7}$~D',$path)||
+                !is_string($content)||strlen($content)>self::MAX_FILE||!mb_check_encoding($content,'UTF-8')||str_contains($content,"\0"))
+                return PLA_Core::err('Đường dẫn hoặc nội dung tệp không hợp lệ (UTF-8, tối đa 128 KiB/tệp).',422);
+            foreach(explode('/',$path) as $part){
+                if(str_ends_with($part,'.')||preg_match('/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i',$part))
+                    return PLA_Core::err('Tên tệp không an toàn khi giải nén.',422);
+            }
+            $key=strtolower($path);
+            foreach($seen as $other=>$_)if($key===$other||str_starts_with($key,$other.'/')||str_starts_with($other,$key.'/'))
+                return PLA_Core::err('Tên tệp bị trùng hoặc xung đột thư mục.',422);
+            $seen[$key]=true;$total+=strlen($content);
+            if($total>self::MAX_TOTAL)return PLA_Core::err('Tổng mã nguồn vượt 512 KiB.',422);
+            $out[]=['path'=>$path,'content'=>$content];
+        }
+        usort($out,fn($a,$b)=>strcmp($a['path'],$b['path']));
+        return $out;
+    }
+    static function payload(array $files):string {
+        return wp_json_encode(['format'=>'projifylab.source.v1','files'=>$files],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    }
+    static function target(int $id,int $project) {
+        $n=PLA_Core::get($id);
+        return $n&&$n['kind']==='code_bundle'&&$n['parent']===$project&&$n['state']==='active'&&PLA_Advanced::project($project)?$n:null;
+    }
+    static function endpoint($r) {
+        $project=(int)$r->get_param('project');
+        if($r->get_method()==='POST')$project=(int)($r->get_json_params()['project']??0);
+        if(!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
+        if($r->get_method()==='GET')return array_values(array_filter(PLA_Core::rows('code_bundle',$project,50),fn($n)=>$n['state']==='active'));
+        return self::save($project,0,$r->get_json_params()??[]);
+    }
+    static function bundle($r) {
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];
+        $project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
+        $n=self::target($id,$project);if(!$n)return PLA_Core::err('Không tìm thấy gói mã trong dự án.',404);
+        if($r->get_method()==='POST')return self::save($project,$id,$x);
+        return self::load($n,(int)$r->get_param('version'));
+    }
+    static function load(array $n,int $version=0) {
+        $v=null;$version=$version?:$n['data']['version'];
+        foreach($n['data']['versions']??[] as $entry)if($entry['version']===$version){$v=$entry;break;}
+        if(!$v||!preg_match('/^[a-f0-9]{64}$/D',$v['sha256']??''))return PLA_Core::err('Phiên bản chưa được xác minh.',404);
+        $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+        $raw=self::read($token,$v['drive_id']);if(is_wp_error($raw))return $raw;
+        if(!is_string($raw)||strlen($raw)>self::MAX_JSON||!hash_equals($v['sha256'],hash('sha256',$raw)))return PLA_Core::err('Mã nguồn Drive không khớp checksum.',409);
+        $doc=json_decode($raw,true);
+        if(($doc['format']??null)!=='projifylab.source.v1')return PLA_Core::err('Định dạng gói không hợp lệ.',422);
+        $files=self::normalize($doc['files']??null);
+        if(is_wp_error($files)||self::payload($files)!==$raw)return PLA_Core::err('Nội dung gói không hợp lệ.',422);
+        if(!self::target($n['id'],$n['parent']))return PLA_Core::err('Phạm vi đã thay đổi.',409);
+        return ['bundle'=>$n,'version'=>$version,'sha256'=>$v['sha256'],'files'=>$files];
+    }
+    private static function read(string $token,string $file) {
+        return PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($file).'?alt=media','GET',['Authorization'=>'Bearer '.$token],null,15,false,self::MAX_JSON+1);
+    }
+    static function save(int $project,int $id,array $x) {
+        $title=PLA_Core::text($x['title']??'',180);$key=$x['request_key']??null;$base=$x['base_version']??null;
+        if(!$title||!is_string($key)||!wp_is_uuid($key,4)||!is_int($base)||$base<0||(!$id&&$base!==0))
+            return PLA_Core::err('Cần tên, mã yêu cầu và phiên bản gốc hợp lệ.',422);
+        $restore=$x['restore_version']??0;
+        if(!is_int($restore)||$restore<0||($restore&&(!$id||$restore>=$base||($x['confirm']??null)!==true)))
+            return PLA_Core::err('Chọn phiên bản cũ và xác nhận khôi phục.',422);
+        return PLA_Workspace::locked('code-bundle:'.$project,function()use($project,$id,$title,$key,$base,$restore,$x){
+            global $wpdb;$table=PLA_Core::table();
+            $scope=PLA_Advanced::project($project);if(!$scope)return PLA_Core::err('Dự án không khả dụng.',404);
+            $node=$id?self::target($id,$project):null;
+            if($id&&!$node)return PLA_Core::err('Sai phạm vi gói mã.',404);
+            if(!$id){
+                $old=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$project,$key),ARRAY_A));
+                if($old){
+                    if($old['kind']!=='code_bundle'||$old['state']!=='active')return PLA_Core::err('Mã yêu cầu đã được sử dụng.',409);
+                    $node=$old;$id=$old['id'];
+                }
+            }
+            if($restore){$loaded=self::load($node,$restore);if(is_wp_error($loaded))return $loaded;$files=$loaded['files'];}
+            else $files=self::normalize($x['files']??null);
+            if(is_wp_error($files))return $files;
+            $raw=self::payload($files);if(strlen($raw)>self::MAX_JSON)return PLA_Core::err('JSON gói vượt giới hạn.',422);
+            $sha=hash('sha256',$raw);
+            if($node){
+                foreach($node['data']['versions']??[] as $v)if(($v['request_key']??'')===$key){
+                    if($v['sha256']!==$sha||$v['version']!==$base+1||($v['title']??'')!==$title||($v['restored_from']??0)!==$restore)
+                        return PLA_Core::err('Mã yêu cầu đã dùng cho dữ liệu khác.',409);
+                    return $node;
+                }
+                if($node['data']['version']!==$base)return PLA_Core::err('Có phiên bản mới. Mở lại gói mã.',409);
+            }
+            if($base>=self::MAX_REVISIONS)return PLA_Core::err('Gói đạt 30 phiên bản; tạo gói mới để tiếp tục.',409);
+            // Reserve a durable local index before any remote write, so a timed-out upload
+            // can be reconciled by its exact Drive ID on an explicit retry.
+            if(!$node){
+                $id=PLA_Core::create('code_bundle',$project,$title,['version'=>0,'versions'=>[]],'active',$key);
+                if(!$id)return PLA_Workspace::write_error();
+                $node=PLA_Core::get($id);
+            }
+            $rev=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$id,$key),ARRAY_A));
+            if($wpdb->last_error)return PLA_Workspace::write_error();
+            $intent=['base'=>$base,'title'=>$title,'sha256'=>$sha,'restored_from'=>$restore,'request_key'=>$key];
+            if($rev){
+                if($rev['kind']!=='code_revision'||$rev['state']!=='pending'||($rev['data']['intent']??null)!==$intent)
+                    return PLA_Core::err('Lần lưu trước không khớp yêu cầu.',409);
+            }else{
+                $rid=PLA_Core::create('code_revision',$id,'v'.($base+1),['intent'=>$intent],'pending',$key);
+                if(!$rid)return PLA_Workspace::write_error();
+                $rev=PLA_Core::get($rid);
+            }
+            $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+            $meta=$rev['data'];
+            if(empty($meta['drive_id'])){
+                $folder=PLA_Core::drive_folder($token,$scope[1],$scope[0]);if(is_wp_error($folder))return $folder;
+                $ids=PLA_Core::drive($token,'drive/v3/files/generateIds?count=1&space=drive');
+                if(is_wp_error($ids))return $ids;
+                $file=$ids['ids'][0]??null;
+                if(!is_string($file)||!preg_match('/^[A-Za-z0-9_-]{1,200}$/D',$file))return PLA_Core::err('Drive không cấp ID hợp lệ.',502);
+                $meta['drive_id']=$file;$meta['folder']=$folder;
+                if(!PLA_Core::update($rev['id'],$meta))return PLA_Workspace::write_error();
+            }
+            $file=$meta['drive_id'];$remote=self::read($token,$file);
+            if(is_wp_error($remote)&&($remote->get_error_data()['remote_status']??null)===404){
+                $uploaded=PLA_Core::drive_file($token,'SRC-'.$id.'-v'.($base+1).'.json','application/json',$raw,$meta['folder'],'',$file);
+                if(is_wp_error($uploaded)&&empty($uploaded->get_error_data()['uncertain'])&&($uploaded->get_error_data()['remote_status']??null)!==409)return $uploaded;
+                $remote=self::read($token,$file);
+            }
+            if(is_wp_error($remote))return $remote;
+            if(!is_string($remote)||!hash_equals($sha,hash('sha256',$remote)))return PLA_Core::err('Drive không xác nhận đúng nội dung; chưa tạo phiên bản.',409);
+            return PLA_Workspace::transaction(function()use($id,$project,$base,$title,$rev,$meta,$file,$sha,$key,$restore,$files){
+                $fresh=PLA_Core::get_for_update($id);
+                if(!$fresh||$fresh['kind']!=='code_bundle'||$fresh['state']!=='active'||$fresh['parent']!==$project||!PLA_Advanced::project($project)||$fresh['data']['version']!==$base)
+                    return PLA_Core::err('Phạm vi hoặc phiên bản đã đổi.',409);
+                $data=$fresh['data'];$data['version']=$base+1;$data['file_count']=count($files);
+                $data['versions'][]=['version'=>$base+1,'drive_id'=>$file,'sha256'=>$sha,'title'=>$title,'request_key'=>$key,'restored_from'=>$restore,'verified_at'=>gmdate('c')];
+                if(!PLA_Core::update($id,$data,'active',$title)||!PLA_Core::update($rev['id'],$meta,'active')||
+                    !PLA_Workspace::audit('code_bundle.verified',$id,['version'=>$base+1,'sha256'=>$sha,'restored_from'=>$restore]))return PLA_Workspace::write_error();
+                return PLA_Core::get($id);
+            });
+        });
+    }
+    static function zip($r) {
+        $n=self::target((int)$r['id'],(int)$r->get_param('project'));if(!$n)return PLA_Core::err('Không tìm thấy gói mã.',404);
+        if(!class_exists('ZipArchive'))return PLA_Core::err('Hosting thiếu ZipArchive.',503);
+        $loaded=self::load($n,(int)$r->get_param('version'));if(is_wp_error($loaded))return $loaded;
+        $tmp=wp_tempnam('pla-source.zip');if(!$tmp)return PLA_Core::err('Không tạo được tệp tạm.',503);
+        try{
+            $zip=new ZipArchive();
+            if($zip->open($tmp,ZipArchive::CREATE|ZipArchive::OVERWRITE)!==true)return PLA_Core::err('Không tạo được ZIP.',503);
+            foreach($loaded['files'] as $f)if(!$zip->addFromString($f['path'],$f['content'])){$zip->close();return PLA_Core::err('Không thêm được tệp ZIP.',503);}
+            if(!$zip->close())return PLA_Core::err('Không đóng được ZIP.',503);
+            $raw=file_get_contents($tmp);
+            if(!is_string($raw)||strlen($raw)>self::MAX_JSON)return PLA_Core::err('ZIP vượt giới hạn.',503);
+            return ['filename'=>'source-'.$n['id'].'-v'.$loaded['version'].'.zip','base64'=>base64_encode($raw),'sha256'=>hash('sha256',$raw),'version'=>$loaded['version']];
+        }finally{@unlink($tmp);}
+    }
+}
+add_action('rest_api_init',[PLA_Developer_Studio::class,'register']);
