@@ -1,0 +1,29 @@
+# ProjifyLab — System Audit
+
+**Phát hành v1.0.0: BLOCKED.** Báo cáo rà soát hiện tại không phải chứng nhận toàn bộ chức năng. Baseline CI đã xác minh: `dc78451f57de4b49e6d0eddb721ae08b5860d86f`, [run 47277018132](https://github.com/capt4780/projifylab/actions/runs/47277018132). Các thay đổi sau baseline cần CI riêng. Kết quả provider giả lập không phải nghiệm thu live.
+
+| Mã | Phần đã có | Còn thiếu |
+|---|---|---|
+| PLA-001 | Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con | Vòng đời tác vụ và mọi kiểu đối tượng |
+| PLA-002 | Wizard, nháp, nguồn được phép, duyệt trước kích hoạt | Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng |
+| PLA-003 | UUID, mã bất biến, profile tám tab, Evolution hồ sơ | Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn |
+| PLA-004 | Chat, @agent, tiến trình checkpoint | Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat |
+| PLA-005 | Benchmark JSON, chọn model dựa bằng chứng, đối chứng model thứ ba | Song song thực sự, benchmark chuyên ngành và API thật |
+| PLA-006 | Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive và restore | Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ và migration/restore thật |
+| PLA-007 | Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc | Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ |
+| PLA-008 | Queue, RACI-VS tác vụ objective, owner signoff, Cloud queue, backoff | DAG tích hợp mọi tool, concurrency và tải thực tế, tự động hóa toàn diện |
+| PLA-009 | Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers | Media, editor thiết kế nâng cao, developer sandbox/build, API thật |
+| PLA-010 | Mô hình quỹ, nguồn và giả định | Customer simulation và independent customer advocate |
+| PLA-011 | Rà soát metadata, đề xuất AI/thủ công, apply/rollback theo digest | E1–E5, tự phát hiện và cải tiến liên tục đầy đủ |
+| PLA-012 | CI candidate SHA/digest, duyệt staging, phục hồi code/DB fixture | Agent tự lập trình, staging preview thật, deploy và rollback production |
+| PLA-013 | Queue giới hạn, trang dữ liệu, CI PHP 128MB | Đo tải hosting yếu, routing capability/quota đầy đủ |
+| PLA-014 | Owner, nonce, tenant, consent, vault, budget, audit, backup rehearsal | Audit bảo mật độc lập, khôi phục site thật, kiểm định dữ liệu nhạy cảm |
+| PLA-UI | Chromium responsive 6 viewport sáng/tối, luồng Evolution và objective | Safari/iOS, bàn phím thật, zoom/safe area trên thiết bị thật |
+
+## Kiểm soát phát hành
+
+Manifest CI ghi mã nguồn, checksum, trạng thái chỉ dành cho CI và trạng thái nghiệm thu còn mở. Không có lệnh phát hành production. Quy trình kiểm tra ranh giới repository so sánh toàn bộ cây Git với baseline main đã duyệt; chỉ cho phép thay đổi trong ai-workspace và workflow AI Workspace. Không đưa API key, dữ liệu thật hoặc backup lên repo public. 
+
+Lượt audit này bổ sung kiểm soát yêu cầu khóa: nếu yêu cầu không có đủ trong ngữ cảnh AI hoặc thay đổi giữa các checkpoint, không được báo ai_review_pass. Không mở rộng quyền chia sẻ hay gửi yêu cầu riêng tư. 
+
+Các blocker live: OpenRouter, Google OAuth/Workspace, GitHub App staging, staging deployment/rollback, kiểm định bảo mật và hiệu năng. Xem [release-audit.json](release-audit.json). Tiếp tục phát triển các mục còn thiếu, không gắn tag v1.0.0 chỉ vì CI đạt.

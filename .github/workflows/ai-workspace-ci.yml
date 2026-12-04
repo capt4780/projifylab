@@ -49,7 +49,8 @@ jobs:
         run: |
           find ai-workspace -name '*.php' -print0 | xargs -0 -n1 php -l
           find ai-workspace \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
-          python -m py_compile ai-workspace/import_baseline.py
+          python -m py_compile ai-workspace/import_baseline.py ai-workspace/package_ci.py ai-workspace/release_audit.py
+          python ai-workspace/release_audit.py
       - name: Install disposable WordPress
         run: |
           curl -fsSL https://wordpress.org/wordpress-7.1.5.tar.gz | tar -xzf - -C "$RUNNER_TEMP"

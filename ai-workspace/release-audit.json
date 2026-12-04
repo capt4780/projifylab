@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "scope": "AI Workspace only",
+  "release": "BLOCKED",
+  "reviewed_baseline": "dc78451f57de4b49e6d0eddb721ae08b5860d86f",
+  "last_verified_ci": {
+    "run_id": 47277018132,
+    "commit": "dc78451f57de4b49e6d0eddb721ae08b5860d86f",
+    "conclusion": "success",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47277018132",
+    "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. Not production acceptance."
+  },
+  "requirements": [
+    {
+      "id": "PLA-001",
+      "name": "Account / Enterprise / Project",
+      "status": "PARTIAL",
+      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con",
+      "remaining": "Vòng đời tác vụ và mọi kiểu đối tượng"
+    },
+    {
+      "id": "PLA-002",
+      "name": "Intelligent Setup",
+      "status": "PARTIAL",
+      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt",
+      "remaining": "Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng"
+    },
+    {
+      "id": "PLA-003",
+      "name": "AI Workforce",
+      "status": "PARTIAL",
+      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ",
+      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn"
+    },
+    {
+      "id": "PLA-004",
+      "name": "Chat-first",
+      "status": "PARTIAL",
+      "implemented": "Chat, @agent, tiến trình checkpoint",
+      "remaining": "Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat"
+    },
+    {
+      "id": "PLA-005",
+      "name": "Adaptive AI",
+      "status": "PARTIAL",
+      "implemented": "Benchmark JSON, chọn model dựa bằng chứng, đối chứng model thứ ba",
+      "remaining": "Song song thực sự, benchmark chuyên ngành và API thật"
+    },
+    {
+      "id": "PLA-006",
+      "name": "Unified Context",
+      "status": "PARTIAL",
+      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive và restore",
+      "remaining": "Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ và migration/restore thật"
+    },
+    {
+      "id": "PLA-007",
+      "name": "Knowledge / Skills / Brand",
+      "status": "PARTIAL",
+      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc",
+      "remaining": "Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ"
+    },
+    {
+      "id": "PLA-008",
+      "name": "Execution",
+      "status": "PARTIAL",
+      "implemented": "Queue, RACI-VS tác vụ objective, owner signoff, Cloud queue, backoff",
+      "remaining": "DAG tích hợp mọi tool, concurrency và tải thực tế, tự động hóa toàn diện"
+    },
+    {
+      "id": "PLA-009",
+      "name": "Artifacts",
+      "status": "PARTIAL",
+      "implemented": "Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers",
+      "remaining": "Media, editor thiết kế nâng cao, developer sandbox/build, API thật"
+    },
+    {
+      "id": "PLA-010",
+      "name": "Simulation",
+      "status": "PARTIAL",
+      "implemented": "Mô hình quỹ, nguồn và giả định",
+      "remaining": "Customer simulation và independent customer advocate"
+    },
+    {
+      "id": "PLA-011",
+      "name": "Evolution",
+      "status": "PARTIAL",
+      "implemented": "Rà soát metadata, đề xuất AI/thủ công, apply/rollback theo digest",
+      "remaining": "E1–E5, tự phát hiện và cải tiến liên tục đầy đủ"
+    },
+    {
+      "id": "PLA-012",
+      "name": "Self-Development",
+      "status": "PARTIAL",
+      "implemented": "CI candidate SHA/digest, duyệt staging, phục hồi code/DB fixture",
+      "remaining": "Agent tự lập trình, staging preview thật, deploy và rollback production"
+    },
+    {
+      "id": "PLA-013",
+      "name": "Infrastructure",
+      "status": "PARTIAL",
+      "implemented": "Queue giới hạn, trang dữ liệu, CI PHP 128MB",
+      "remaining": "Đo tải hosting yếu, routing capability/quota đầy đủ"
+    },
+    {
+      "id": "PLA-014",
+      "name": "Security",
+      "status": "PARTIAL",
+      "implemented": "Owner, nonce, tenant, consent, vault, budget, audit, backup rehearsal",
+      "remaining": "Audit bảo mật độc lập, khôi phục site thật, kiểm định dữ liệu nhạy cảm"
+    },
+    {
+      "id": "PLA-UI",
+      "name": "UI/UX",
+      "status": "PARTIAL",
+      "implemented": "Chromium responsive 6 viewport sáng/tối, luồng Evolution và objective",
+      "remaining": "Safari/iOS, bàn phím thật, zoom/safe area trên thiết bị thật"
+    }
+  ],
+  "external_gates": [
+    {
+      "id": "LIVE-OPENROUTER",
+      "status": "BLOCKED",
+      "reason": "Chưa có API thật và ngân sách staging."
+    },
+    {
+      "id": "LIVE-GOOGLE",
+      "status": "BLOCKED",
+      "reason": "Chưa có OAuth/Drive/Workspace staging."
+    },
+    {
+      "id": "LIVE-GITHUB",
+      "status": "BLOCKED",
+      "reason": "Chưa kiểm thử GitHub App trên WordPress staging."
+    },
+    {
+      "id": "STAGING-DEPLOY",
+      "status": "BLOCKED",
+      "reason": "Chưa có staging, deploy/rollback thực tế và xác nhận owner."
+    },
+    {
+      "id": "SECURITY-PERFORMANCE",
+      "status": "BLOCKED",
+      "reason": "Chưa nghiệm thu bảo mật và tải hosting thực tế."
+    }
+  ]
+}

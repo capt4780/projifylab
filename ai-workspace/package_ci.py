@@ -8,6 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from release_audit import load_audit, boundary
 
 PREFIX = "ai-workspace/wp-content/"
 THEME = "themes/projifylab/"
@@ -76,8 +77,12 @@ def main():
         f"projifylab-theme-{suffix}.zip": {k[len("themes/"):]:b for k,b in entries.items() if k.startswith(THEME)},
         f"projifylab-core-{suffix}.zip": {k[len("plugins/"):]:b for k,b in entries.items() if k.startswith(PLUGIN)},
     }
+    audit = load_audit()
+    boundary()
     args.out.mkdir(parents=True,exist_ok=False)
     report = {"commit":commit,"source_version":v,"status":"CI_BUILD_ONLY_NOT_RELEASED",
+              "release_eligibility":audit["release"], "open_acceptance_ids":[r["id"] for r in audit["requirements"]],
+              "blocked_live_gates":[g["id"] for g in audit["external_gates"]],
               "live_acceptance":"NOT_VERIFIED", "files":{k:digest(b) for k,b in sorted(entries.items())}, "packages":{}}
     for name, content in products.items():
         blob = build_zip(content)
