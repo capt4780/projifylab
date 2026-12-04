@@ -955,6 +955,41 @@ try {
         'PLA-012 interrupted branch write reconciles by exact ref read without replay');
     remove_filter('pre_http_request',$rd_reconcile_fixture,12);
     remove_filter('pre_http_request',$rd_fixture,11);
+    // Preflight: no generation, no remote file/repository writes, no secret leakage.
+    $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);
+    $pf_calls=[];
+    PLA_Core::put_secret('google_refresh','preflight-refresh-fixture');
+    set_transient('pla_google_access','preflight-drive-fixture',60);
+    $pf_fixture=function($pre,$args,$url)use(&$pf_calls,$rd_base){
+        $pf_calls[]=[$args['method'],$url];
+        $data=match($url){
+            'https://openrouter.ai/api/v1/key'=>['data'=>['limit'=>5,'limit_remaining'=>4,'label'=>'provider-secret-label']],
+            'https://www.googleapis.com/drive/v3/about?fields=storageQuota'=>['storageQuota'=>['usage'=>'1234','limit'=>'10000']],
+            'https://api.github.com/app/installations/456/access_tokens'=>['token'=>'preflight-secret-token'],
+            'https://api.github.com/repos/capt4780/projifylab/branches/projifylab-ai-workspace'=>['name'=>'projifylab-ai-workspace','commit'=>['sha'=>$rd_base]],
+            default=>null};
+        if($data===null)return new WP_Error('unexpected_request','unexpected preflight request');
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($data)];
+    };
+    add_filter('pre_http_request',$pf_fixture,11,3);
+    $initial_pf=ok(request('GET','/preflight'));
+    verify($initial_pf['services']['openrouter']['status']==='not_checked'&&$initial_pf['release']==='blocked'&&count($pf_calls)===0,'PLA-013 readiness GET does not contact providers');
+    verify(request('POST','/preflight',['service'=>'openrouter','confirm'=>false])->get_status()===422&&count($pf_calls)===0,'PLA-014 explicit preflight consent');
+    foreach(['openrouter','google','github'] as $svc)$pf=ok(request('POST','/preflight',['service'=>$svc,'confirm'=>true]));
+    verify(!array_filter($pf['services'],fn($v)=>$v['status']!=='ok')&&$pf['release']==='blocked','PLA-013 read-only metadata evidence cannot authorize release');
+    verify(count($pf_calls)===4&&!array_filter($pf_calls,fn($v)=>$v[0]!=='GET'&&!str_contains($v[1],'/access_tokens')),'PLA-014 preflight makes only metadata reads and token exchange');
+    verify(!str_contains(wp_json_encode($pf),'provider-secret-label')&&!str_contains(wp_json_encode($pf),'preflight-secret-token')&&!str_contains(wp_json_encode($pf),'fingerprint'),'PLA-014 provider labels tokens and fingerprint not disclosed');
+    $pf_record=get_option(PLA_Preflight::OPTION);$pf_record['google']['checked_at']=time()-3601;update_option(PLA_Preflight::OPTION,$pf_record,false);
+    verify(ok(request('GET','/preflight'))['services']['google']['status']==='stale','PLA-013 old connection evidence expires');
+    $pf_cfg=PLA_Core::config();$pf_changed=$pf_cfg;$pf_changed['model']='test/changed';update_option('pla_config',$pf_changed,false);
+    verify(ok(request('GET','/preflight'))['services']['openrouter']['status']==='stale','PLA-013 changed configuration invalidates preflight evidence');
+    update_option('pla_config',$pf_cfg,false);
+    wp_set_current_user($other);
+    verify(request('GET','/preflight')->get_status()===403,'PLA-014 preflight restricted to owner');
+    wp_set_current_user($owner);
+    remove_filter('pre_http_request',$pf_fixture,11);
+    update_option(PLA_Preflight::OPTION,$pf_old,false);
+    delete_transient('pla_google_access');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

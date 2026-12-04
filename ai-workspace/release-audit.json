@@ -99,8 +99,8 @@
       "id": "PLA-013",
       "name": "Infrastructure",
       "status": "PARTIAL",
-      "implemented": "Queue giới hạn, trang dữ liệu, CI PHP 128MB",
-      "remaining": "Đo tải hosting yếu, routing capability/quota đầy đủ"
+      "implemented": "Queue giới hạn, trang dữ liệu, CI PHP 128MB; preflight hosting và kết nối chỉ đọc có TTL/config fingerprint",
+      "remaining": "Nghiệm thu tải hosting yếu, routing/quota, API thật, staging và hiệu năng thực tế"
     },
     {
       "id": "PLA-014",
