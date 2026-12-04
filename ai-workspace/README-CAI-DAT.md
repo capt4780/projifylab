@@ -112,3 +112,12 @@ Docs: văn bản UTF-8 tối đa 150 KB. Sheets: tối đa 100 dòng, 30 cột, 
 Chọn phiên bản cũ và bấm Khôi phục phiên bản cũ để tạo phiên bản mới từ nội dung đã kiểm tra checksum; giữ nguyên tất cả phiên bản trước đó. Không sử dụng nội dung đang sửa trong trình soạn thảo để khôi phục. Phiên bản không có checksum hoặc file Drive bị đổi sẽ bị từ chối.
 
 Tài liệu tham khảo API: https://developers.google.com/workspace/slides/api/samples/presentation ; https://developers.google.com/workspace/docs/api/concepts/structure ; https://developers.google.com/workspace/sheets/api/guides/values . Kiểm thử nhà cung cấp giả lập không thay thế nghiệm thu Google Workspace thật.
+
+
+## Evolution Engine: kiến thức, SOP và chuyên môn nhân sự
+
+Trong Kho kiến thức (bộ nhớ hoặc kỹ năng/SOP) và hồ sơ nhân sự, mở Cải tiến. Chọn trường, nguồn, bằng chứng, nội dung và lý do. Có thể nhập thủ công hoặc yêu cầu AI phân tích trường đã chọn và bằng chứng do chủ sở hữu cung cấp. Chỉ gửi AI khi người dùng xác nhận, doanh nghiệp cấp quyền và bản ghi kiến thức cho phép chia sẻ. Không gửi hồ sơ nhân sự thật, khóa API hoặc toàn bộ doanh nghiệp vào yêu cầu cải tiến này. Nguồn tự khai không được coi là bằng chứng đã kiểm chứng.
+
+Đề xuất ở trạng thái pending, không sửa dữ liệu. Chủ sở hữu duyệt hoặc từ chối đúng digest. Phiên bản gốc, phạm vi và quyền được kiểm tra trước áp dụng. Chỉ cho phép content của skill/memory, hoặc summary/jd/sop/skills/duties của agent; không sửa mã nhân sự, UUID, quyền, ngân sách, model, yêu cầu khóa hoặc cấu hình hệ thống. Khôi phục tạo phiên bản mới, không ghi đè chỉnh sửa mới hơn. Nhật ký lưu nguồn, lý do, model, phiên bản và người duyệt. Các bản ghi kiến thức giữ lịch sử record_version và vô hiệu chỉ mục embedding cũ.
+
+Đây là cơ chế cải tiến E4 có chủ sở hữu phê duyệt, chưa phải tự huấn luyện model, phát hiện lỗi toàn diện hay tự động triển khai hệ thống. Lượt đề xuất AI là request có giới hạn thời gian; kiểm thử provider giả lập, chưa nghiệm thu API thật.

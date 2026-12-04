@@ -643,6 +643,24 @@ try {
     verify(request('POST','/evolution-review/'.$stale_proposal['id'],array_replace($agent_approve,['digest'=>$stale_proposal['digest']]))->get_status()===409,'PLA-011 outdated proposal cannot overwrite changed profile');
     $fresh_agent=ok(request('GET',$agent_path,[],$agent_scope));
     verify(request('POST',$agent_path,array_replace($agent_proposal,['base_digest'=>$fresh_agent['base_digest'],'mode'=>'ai','share_evidence'=>false]))->get_status()===403,'PLA-014 AI evolution requires explicit evidence consent');
+    $evo_ai_calls=0;
+    $evo_ai_mock=function($pre,$args,$url)use(&$evo_ai_calls){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $evo_ai_calls++;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'evolution-fixture','model'=>'test/evolution','usage'=>['total_tokens'=>15],
+            'choices'=>[['message'=>['content'=>'{"value":"AI proposed SOP","reason":"Based on owner fixture; not independently verified"}']]]])];
+    };
+    add_filter('pre_http_request',$evo_ai_mock,11,3);
+    $evo_fresh=ok(request('GET',$evo_path,[],$scope));
+    $ai_proposal=ok(request('POST',$evo_path,array_replace($proposal_input,['base_digest'=>$evo_fresh['base_digest'],'mode'=>'ai','share_evidence'=>true])));
+    verify($evo_ai_calls===1&&$ai_proposal['state']==='pending'&&$ai_proposal['data']['model']==='test/evolution'&&PLA_Core::get($evo_id)['data']['content']==='Original SOP','PLA-011 AI generation creates only a pending sourced proposal');
+    $denied_memory=ok(request('POST','/records',['project'=>$project,'kind'=>'memory','title'=>'Private evolution','content'=>'Private','share_ai'=>false]));
+    $denied_path='/evolution/'.$denied_memory['id'];
+    $denied_snapshot=ok(request('GET',$denied_path,[],$scope));
+    verify(request('POST',$denied_path,array_replace($proposal_input,['base_digest'=>$denied_snapshot['base_digest'],'mode'=>'ai','share_evidence'=>true]))->get_status()===403&&$evo_ai_calls===1,'PLA-014 private record never reaches AI evolution provider');
+    remove_filter('pre_http_request',$evo_ai_mock,11);
+    $rejected=ok(request('POST','/evolution-review/'.$ai_proposal['id'],array_replace($approve,['action'=>'reject','digest'=>$ai_proposal['digest']])));
+    verify($rejected['state']==='rejected'&&PLA_Core::get($evo_id)['data']['content']==='Original SOP','PLA-011 rejected AI proposal leaves content unchanged');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

@@ -90,7 +90,7 @@ final class PLA_Evolution {
             $fresh=self::target($id,$enterprise,$project);
             if(is_wp_error($fresh))return $fresh;
             if(!hash_equals($base,self::hash(self::snapshot($fresh))))return PLA_Core::err('Đối tượng đã thay đổi trong lúc tạo đề xuất.',409);
-            if($mode==='ai'&&(!PLA_Workspace::allows_ai(PLA_Core::get($enterprise))||($fresh['kind']!=='agent'&&empty($fresh['data']['share_ai']))))
+            if($mode==='ai'&&(!(($company=PLA_Core::get($enterprise))&&PLA_Workspace::allows_ai($company))||($fresh['kind']!=='agent'&&empty($fresh['data']['share_ai']))))
                 return PLA_Core::err('Quyền chia sẻ đã thay đổi.',403);
             $dedup=self::hash([$base,$field,$after]);
             foreach(PLA_Core::rows('evolution',$id,100) as $old)
