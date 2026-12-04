@@ -535,6 +535,18 @@ try {
     ok(request('POST','/retry/'.$cloud_timeout,['acknowledge_uncertain'=>true]));
     ok(request('PATCH','/task/'.$cloud_timeout,['action'=>'cancel']));
     remove_filter('pre_http_request',$cloud_mock,11);
+    // A valid signoff digest is invalidated by a new evidence revision, and blocked by live dependencies.
+    $sign_task=ok(request('POST','/task-plan',array_replace($plan,['require_signoff'=>true])))['id'];
+    $sign_v1=ok(request('POST','/task-plan/'.$sign_task.'/verify',['source'=>'Fixture revision one','evidence'=>['failures'=>0]]));
+    $sign_v2=ok(request('POST','/task-plan/'.$sign_task.'/verify',['source'=>'Fixture revision two','evidence'=>['failures'=>0]]));
+    $attestation=['digest'=>$sign_v1['data']['signoff_digest'],'reason'=>'Fixture evidence verified','verified_evidence'=>true];
+    verify(request('POST','/task-plan/'.$sign_task.'/signoff',$attestation)->get_status()===409,'PLA-008 old signoff digest rejected after new evidence');
+    $attestation['digest']=$sign_v2['data']['signoff_digest'];
+    $dep=PLA_Core::get($task);
+    PLA_Core::update($task,$dep['data'],'failed');
+    verify(request('POST','/task-plan/'.$sign_task.'/signoff',$attestation)->get_status()===409,'PLA-008 dependency checked again at signoff');
+    PLA_Core::update($task,$dep['data'],'done');
+    verify(ok(request('POST','/task-plan/'.$sign_task.'/signoff',$attestation))['state']==='done','PLA-008 valid owner signoff resumes when dependency is restored');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
