@@ -9,6 +9,7 @@ require $plugin . '/advanced.php';
 require $plugin . '/context-search.php';
 require $plugin . '/objective-tasks.php';
 require $plugin . '/benchmark.php';
+require $plugin . '/self-development.php';
 
 function same($expected, $actual, string $label): void {
     if ($expected !== $actual) throw new RuntimeException($label . ' ' . json_encode($actual,JSON_UNESCAPED_UNICODE));

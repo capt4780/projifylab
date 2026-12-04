@@ -675,6 +675,47 @@ try {
     verify($page_one['checked']===40&&is_int($page_one['next_after']),'PLA-011 discovery uses bounded pages');
     $page_two=ok(request('GET','/evolution-scan',[],['enterprise'=>$enterprise,'project'=>$project,'after'=>$page_one['next_after']]));
     verify($page_two['checked']===5&&$page_two['next_after']===null,'PLA-011 discovery scans remaining older or newer records without dropping pages');
+    // Fixed-repository, exact SHA and immutable archive authorization for staging review only.
+    $release_sha=str_repeat('a',40);$release_id=123456;$release_archive=str_repeat('b',64);
+    $release_run=['id'=>$release_id,'repository'=>['id'=>42,'full_name'=>'capt4780/projifylab'],'head_repository'=>['full_name'=>'capt4780/projifylab'],
+        'path'=>'.github/workflows/ai-workspace-ci.yml','head_branch'=>'projifylab-ai-workspace','head_sha'=>$release_sha,
+        'status'=>'completed','conclusion'=>'success','event'=>'push','run_attempt'=>1];
+    $release_artifact=['id'=>234567,'name'=>'projifylab-ci-'.$release_sha,'expired'=>false,'digest'=>'sha256:'.$release_archive,
+        'expires_at'=>gmdate('c',time()+86400),'size_in_bytes'=>12345,'workflow_run'=>['id'=>$release_id,'repository_id'=>42,'head_repository_id'=>42,
+        'head_sha'=>$release_sha,'head_branch'=>'projifylab-ai-workspace']];
+    verify(!is_wp_error(PLA_Self_Development::verify_run($release_run,[$release_artifact],$release_id,$release_sha,time())),'PLA-012 exact CI archive metadata accepted');
+    foreach(['head_sha'=>str_repeat('f',40),'head_branch'=>'main','conclusion'=>'failure','path'=>'.github/workflows/build.yml'] as $field=>$bad)
+        verify(is_wp_error(PLA_Self_Development::verify_run(array_replace($release_run,[$field=>$bad]),[$release_artifact],$release_id,$release_sha,time())),'PLA-012 rejects incorrect CI '.$field);
+    verify(is_wp_error(PLA_Self_Development::verify_run($release_run,[$release_artifact,$release_artifact],$release_id,$release_sha,time())),'PLA-012 rejects ambiguous duplicate artifact');
+    verify(is_wp_error(PLA_Self_Development::verify_run($release_run,[array_replace($release_artifact,['expired'=>true])],$release_id,$release_sha,time())),'PLA-012 rejects expired artifact');
+    $rsa=openssl_pkey_new(['private_key_bits'=>2048,'private_key_type'=>OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($rsa,$release_key);
+    $cfg=PLA_Core::config();$cfg['github_app']='123';$cfg['github_installation']='456';update_option('pla_config',$cfg,false);
+    PLA_Core::put_secret('github_key',$release_key);
+    $gh_calls=[];
+    $gh_fixture=function($pre,$args,$url)use(&$release_run,&$release_artifact,&$gh_calls,$release_id){
+        if(!str_starts_with($url,'https://api.github.com/'))return $pre;
+        $gh_calls[]=[$args['method'],$url];
+        $data=match($url){
+            'https://api.github.com/app/installations/456/access_tokens'=>['token'=>'fixture-token'],
+            'https://api.github.com/repos/capt4780/projifylab/actions/runs/'.$release_id=>$release_run,
+            'https://api.github.com/repos/capt4780/projifylab/actions/runs/'.$release_id.'/artifacts?per_page=100'=>['total_count'=>1,'artifacts'=>[$release_artifact]],
+            default=>null};
+        if($data===null)return new WP_Error('unexpected_request','Unexpected GitHub request');
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($data)];
+    };
+    add_filter('pre_http_request',$gh_fixture,11,3);
+    $rc=ok(request('POST','/release-candidates',['run_id'=>$release_id,'sha'=>$release_sha,'confirm'=>true]));
+    verify($rc['state']==='pending'&&$rc['data']['production']==='blocked','PLA-012 CI candidate not a production release');
+    $approval=['decision'=>'approve_staging','digest'=>$rc['digest'],'reason'=>'Review fixture staging','confirm'=>true];
+    verify(request('POST','/release-candidates/'.$rc['id'].'/review',array_replace($approval,['decision'=>'deploy']))->get_status()===422,'PLA-012 production deployment endpoint unavailable');
+    $release_artifact['digest']='sha256:'.str_repeat('c',64);
+    verify(request('POST','/release-candidates/'.$rc['id'].'/review',$approval)->get_status()===409,'PLA-012 changed archive checksum invalidates approval');
+    $release_artifact['digest']='sha256:'.$release_archive;
+    $signed_release=ok(request('POST','/release-candidates/'.$rc['id'].'/review',$approval));
+    verify($signed_release['state']==='staging_approved'&&$signed_release['data']['approval']['scope']==='staging_review_only','PLA-012 owner approves exact candidate for staging review only');
+    verify(!array_filter($gh_calls,fn($call)=>$call[0]!=='GET'&&!str_contains($call[1],'/access_tokens')),'PLA-012 candidate never writes to GitHub source or dispatches deployment');
+    remove_filter('pre_http_request',$gh_fixture,11);
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
