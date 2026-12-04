@@ -25,3 +25,10 @@
 .pagehead h1, .pagehead h2, .listline {
     overflow-wrap: anywhere;
 }
+
+#svg-layer-panel[hidden], #svg-layer-control[hidden], #svg-brand-control[hidden] {
+    display: none;
+}
+.svg-layer .field {
+    font-size: 14px;
+}

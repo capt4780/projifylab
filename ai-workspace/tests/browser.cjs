@@ -134,6 +134,77 @@ async function checkLayout(page, label) {
             return false;
         });
         assert.equal(privateCached, false);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.locator('[data-act="nav"][data-id="settings"]').click();
+        const embedding = page.getByRole('textbox', { name: 'Model embedding OpenRouter' });
+        await embedding.fill('test/ui-embedding');
+        await page.getByRole('button', { name: 'Lưu điều phối' }).click();
+        await page.getByRole('status').filter({ hasText: 'Đã lưu.' }).waitFor();
+        assert.equal((await rest(page, 'advanced-settings')).embedding_model, 'test/ui-embedding');
+        await page.reload();
+        await page.locator('[data-act="nav"][data-id="settings"]').click();
+        assert.equal(await embedding.inputValue(), 'test/ui-embedding');
+        await embedding.fill('');
+        await page.getByRole('button', { name: 'Lưu điều phối' }).click();
+        await page.getByRole('status').filter({ hasText: 'Đã lưu.' }).waitFor();
+        assert.equal((await rest(page, 'advanced-settings')).embedding_model, '');
+        console.log('PASS PLA-UI embedding settings saved, loaded and disabled');
+        const brandId = 420000;
+        const encodedPhoto = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9B0AsAAAAASUVORK5CYII=';
+        const selectedProject = started.projects[0];
+        await page.route(url => url.pathname.endsWith('/pla/v1/state'), async route => {
+            const response = await route.fetch();
+            const state = await response.json();
+            state.file.push({ id:brandId, parent:selectedProject, state:'active', title:'Ảnh thương hiệu thử nghiệm',
+                data:{ category:'brand', mime:'image/png', size:68, drive_id:'fixture' } });
+            await route.fulfill({ response, json:state });
+        });
+        await page.route(url => url.pathname.endsWith('/pla/v1/brand-image/'+brandId), async route => {
+            const scope = new URL(route.request().url()).searchParams.get('project');
+            if (scope !== String(selectedProject)) return route.fulfill({ status:404, json:{} });
+            return route.fulfill({ json: { title:'Ảnh thương hiệu thử nghiệm', mime:'image/png', width:1, height:1, base64:encodedPhoto } });
+        });
+        await page.reload();
+        await page.locator('[data-act="nav"][data-id="artifacts"]').click();
+        await page.getByRole('button', { name: 'Tạo sản phẩm' }).click();
+        const artifact = page.getByRole('dialog');
+        await artifact.getByLabel('Định dạng').selectOption('svg');
+        const file = 'data:image/png;base64,' + encodedPhoto;
+        const svgSource = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><g id="layer-shape" style="opacity:0.5"><rect width="20" height="20"/></g><defs id="paint"/><image id="layer-photo" width="20" height="20" href="${file}"/></svg>`;
+        const source = artifact.getByRole('textbox', { name: 'Nội dung' });
+        await source.fill(svgSource);
+        await artifact.getByRole('button', { name: 'Chỉnh lớp SVG' }).click();
+        await checkLayout(page, 'SVG layers');
+        const shape = artifact.locator('[data-layer-row="0"]');
+        await shape.getByRole('textbox').fill('Hình nền');
+        await shape.getByRole('button', { name: 'Ẩn lớp' }).click();
+        assert.match(await source.inputValue(), /display: none !important/);
+        await shape.getByRole('button', { name: 'Hiện lớp' }).click();
+        assert.match(await source.inputValue(), /opacity: 0.5/);
+        assert.doesNotMatch(await source.inputValue(), /display: none/);
+        await shape.getByRole('button', { name: 'Đưa lên trên' }).click();
+        const edited = await source.evaluate(element => {
+            const document = new DOMParser().parseFromString(element.value, 'image/svg+xml');
+            return {
+                order: Array.from(document.documentElement.children, node => node.id),
+                photo: document.getElementById('layer-photo').getAttribute('href'),
+                name: document.getElementById('layer-shape').getAttribute('data-pla-layer-name')
+            };
+        });
+        assert.deepEqual(edited, { order: ['layer-photo', 'paint', 'layer-shape'], photo: file, name: 'Hình nền' });
+        await artifact.locator('iframe[sandbox]').waitFor();
+        await artifact.getByRole('button', { name: 'Chèn ảnh thương hiệu' }).click();
+        await artifact.locator('[data-layer-row="2"]').waitFor();
+        const inserted = await source.evaluate(element => {
+            const design = new DOMParser().parseFromString(element.value, 'image/svg+xml');
+            const photo = design.documentElement.lastElementChild;
+            return { original:photo.getAttribute('href'), label:photo.getAttribute('data-pla-layer-name') };
+        });
+        assert.deepEqual(inserted, { original:file, label:'Ảnh thương hiệu thử nghiệm' });
+        await source.fill('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>');
+        await artifact.getByRole('button', { name: 'Chỉnh lớp SVG' }).click();
+        await page.getByRole('status').filter({ hasText: 'DOCTYPE' }).waitFor();
+        console.log('PASS PLA-UI SVG layer edits and brand asset insertion retain original pixels and sandboxed preview');
         assert.deepEqual(errors, []);
         console.log('PASS PLA-UI system color scheme, installable manifest assets, worker and JavaScript errors');
     } finally {

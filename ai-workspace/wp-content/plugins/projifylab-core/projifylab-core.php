@@ -290,6 +290,23 @@ final class PLA_Core {
             return;
         }
         try {
+            $embedding_model = PLA_Advanced::cfg()['embedding_model'];
+            if ($embedding_model !== '' && !isset($data['retrieval']) && !isset($data['stage'])) {
+                $retrieval = PLA_Context_Search::prepare($chain[1]['id'], $data['prompt'] ?? '', $embedding_model);
+                $data['retrieval'] = $retrieval;
+                if (isset($retrieval['model'])) {
+                    $data['logs'][] = ['step'=>'context_embedding', 'model'=>$retrieval['model'], 'agent'=>0,
+                        'usage'=>$retrieval['usage'], 'generation'=>$retrieval['generation'],
+                        'latency_ms'=>$retrieval['latency_ms'], 'at'=>gmdate('c')];
+                    foreach (['prompt_tokens','total_tokens','cost'] as $metric) {
+                        if (is_numeric($retrieval['usage'][$metric] ?? null)) {
+                            $data['usage'][$metric] = ($data['usage'][$metric] ?? 0) + $retrieval['usage'][$metric];
+                        }
+                    }
+                }
+                PLA_Workspace::checkpoint($id, $data, 'queued');
+                return;
+            }
             PLA_Advanced::run($id, $task, $data, $chain);
         } catch (Throwable $error) {
             PLA_Advanced::fail($id, $data, 'Lỗi thực thi: ' . get_class($error));
@@ -301,8 +318,8 @@ final class PLA_Core {
     static function put_secret($key,$value){$c=self::config();$v=self::encrypt($value);if(is_wp_error($v))return $v;$c[$key]=$v;update_option('pla_config',$c,false);return true;}
     static function settings($r){$c=self::config();if($r->get_method()==='POST'){$x=$r->get_json_params();foreach(['openrouter_key','google_secret','github_key','github_webhook_secret'] as $k){if(!empty($x[$k])){$v=self::encrypt(trim((string)$x[$k]));if(is_wp_error($v))return $v;$c[$k]=$v;}}foreach(['model','google_client','github_app','github_installation'] as $k)if(isset($x[$k]))$c[$k]=sanitize_text_field($x[$k]);update_option('pla_config',$c,false);delete_transient('pla_google_access');}
         return ['openrouter'=>!!self::secret('openrouter_key'),'model'=>$c['model']??'openrouter/auto','google_client'=>$c['google_client']??'','google_secret'=>!!self::secret('google_secret'),'google_connected'=>!!self::secret('google_refresh'),'github_app'=>$c['github_app']??'','github_installation'=>$c['github_installation']??'','github_key'=>!!self::secret('github_key'),'github_webhook'=>!!self::secret('github_webhook_secret'),'github_webhook_url'=>rest_url('pla/v1/webhook/github'),'oauth_url'=>wp_nonce_url(admin_url('admin-post.php?action=pla_google_start'),'pla_google_connect'),'oauth_redirect'=>admin_url('admin-post.php?action=pla_google_callback'),'php'=>PHP_VERSION,'memory'=>ini_get('memory_limit'),'max_execution'=>ini_get('max_execution_time'),'cron'=>wp_next_scheduled('pla_tick')?:false,'cron_last_run'=>(int)get_option('pla_last_tick',0),'version'=>PLA_CORE_VERSION];}
-    static function request($url,$method='GET',$headers=[],$body=null,$timeout=40,$decode=true) {
-        $args = ['method'=>$method,'headers'=>$headers,'timeout'=>$timeout,'redirection'=>0,'limit_response_size'=>15*1024*1024];
+    static function request($url,$method='GET',$headers=[],$body=null,$timeout=40,$decode=true,$limit_bytes=15*1024*1024) {
+        $args = ['method'=>$method,'headers'=>$headers,'timeout'=>$timeout,'redirection'=>0,'limit_response_size'=>$limit_bytes];
         if ($body !== null) $args['body'] = $body;
         $response = wp_safe_remote_request($url, $args);
         if (is_wp_error($response)) return new WP_Error('pla_transport', 'Không xác nhận được phản hồi từ dịch vụ.', ['status'=>502,'uncertain'=>$method==='POST']);
@@ -397,7 +414,44 @@ final class PLA_Core {
         return PLA_Memory_Store::sync((int)$id);
     }
     static function sync_endpoint($r){return self::sync((int)$r['id']);}
-    static function upload($r){$p=self::get((int)$r->get_param('project'));$e=$p?self::get($p['parent']):null;if(!$p||$p['kind']!=='project'||$p['state']!=='active'||!$e||$e['kind']!=='enterprise'||$e['parent']!==0||$e['state']!=='active')return self::err('Chọn dự án đang hoạt động.');$f=$r->get_file_params()['file']??null;if(!$f||$f['error']||$f['size']>8*1024*1024||!is_uploaded_file($f['tmp_name']))return self::err('File tối đa 8 MB, cần upload hợp lệ.');$name=sanitize_file_name($f['name']);$allowed=['pdf'=>'application/pdf','txt'=>'text/plain','csv'=>'text/csv','png'=>'image/png','jpe?g'=>'image/jpeg','webp'=>'image/webp','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','pptx'=>'application/vnd.openxmlformats-officedocument.presentationml.presentation'];$validated=wp_check_filetype_and_ext($f['tmp_name'],$name,$allowed);$mime=$validated['type']??'';if(!$mime||!$validated['ext']||!empty($validated['proper_filename']))return self::err('Tệp hoặc kiểu nội dung không được hỗ trợ.',422);$token=self::google_token();if(is_wp_error($token))return $token;$folder=self::drive_folder($token,$e,$p);if(is_wp_error($folder))return $folder;$r=self::drive_file($token,$name,$mime,file_get_contents($f['tmp_name']),$folder);if(is_wp_error($r))return $r;$id=self::create('file',$p['id'],$name,['drive_id'=>$r['id'],'mime'=>$mime,'size'=>$f['size'],'category'=>'knowledge']);return self::get($id);}
+    static function upload($request) {
+        $project = PLA_Advanced::project((int)$request->get_param('project'));
+        if (!$project) return self::err('Chọn dự án đang hoạt động.');
+        [$p, $e] = $project;
+        $category = $request->get_param('category') ?? 'knowledge';
+        if (!in_array($category, ['knowledge','brand'], true)) return self::err('Loại tệp không hợp lệ.');
+        $file = $request->get_file_params()['file'] ?? null;
+        $limit = $category === 'brand' ? PLA_Brand_Images::MAX_BYTES : 8 * 1024 * 1024;
+        if (!$file || $file['error'] || $file['size'] > $limit || !is_uploaded_file($file['tmp_name'])) {
+            return self::err('Cần tệp tải lên hợp lệ. Giới hạn 1 MB cho ảnh thương hiệu, 8 MB cho tài liệu.');
+        }
+        $name = sanitize_file_name($file['name']);
+        $allowed = [
+            'pdf'=>'application/pdf', 'txt'=>'text/plain', 'csv'=>'text/csv', 'png'=>'image/png',
+            'jpe?g'=>'image/jpeg', 'webp'=>'image/webp',
+            'docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'pptx'=>'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        ];
+        $validated = wp_check_filetype_and_ext($file['tmp_name'], $name, $allowed);
+        $mime = $validated['type'] ?? '';
+        if (!$mime || !$validated['ext'] || !empty($validated['proper_filename'])) return self::err('Tệp hoặc kiểu nội dung không được hỗ trợ.', 422);
+        $bytes = file_get_contents($file['tmp_name'],false,null,0,$limit+1);
+        if (!is_string($bytes) || strlen($bytes) > $limit) return self::err('Không đọc được tệp trong giới hạn tải lên.', 422);
+        $image = $category === 'brand' ? PLA_Brand_Images::inspect($bytes, $mime) : [];
+        if (is_wp_error($image)) return $image;
+        $token = self::google_token();
+        if (is_wp_error($token)) return $token;
+        $folder = self::drive_folder($token, $e, $p);
+        if (is_wp_error($folder)) return $folder;
+        $created = self::drive_file($token, $name, $mime, $bytes, $folder);
+        if (is_wp_error($created)) return $created;
+        if (!is_string($created['id'] ?? null) || $created['id'] === '') return self::err('Drive không trả ID tệp.', 502);
+        $id = self::create('file', $p['id'], $name, $image + [
+            'drive_id'=>$created['id'], 'mime'=>$mime, 'size'=>strlen($bytes), 'category'=>$category,
+        ]);
+        return $id ? self::get($id) : PLA_Workspace::write_error();
+    }
     static function b64($v){return rtrim(strtr(base64_encode($v),'+/','-_'),'=');}
     static function github_token(){$c=self::config();$app=$c['github_app']??'';$install=$c['github_installation']??'';$key=self::secret('github_key');if(!ctype_digit($app)||!ctype_digit($install)||!$key)return self::err('Cần cấu hình GitHub App ID, Installation ID và private key.');$jwt=self::b64('{"alg":"RS256","typ":"JWT"}').'.'.self::b64(wp_json_encode(['iat'=>time()-60,'exp'=>time()+480,'iss'=>$app]));if(!openssl_sign($jwt,$sig,$key,OPENSSL_ALGO_SHA256))return self::err('Private key GitHub không hợp lệ.');$r=self::request('https://api.github.com/app/installations/'.$install.'/access_tokens','POST',['Authorization'=>'Bearer '.$jwt.'.'.self::b64($sig),'Accept'=>'application/vnd.github+json','User-Agent'=>'ProjifyLab','Content-Type'=>'application/json'],'{}');return is_wp_error($r)?$r:($r['token']??self::err('Không nhận token GitHub.',502));}
     static function gh($token,$path,$method='GET',$body=null){return self::request('https://api.github.com/'.$path,$method,['Authorization'=>'Bearer '.$token,'Accept'=>'application/vnd.github+json','User-Agent'=>'ProjifyLab','Content-Type'=>'application/json'],$body);}
@@ -438,6 +492,8 @@ final class PLA_Core {
 }
 require_once __DIR__.'/workspace.php';
 require_once __DIR__.'/advanced.php';
+require_once __DIR__.'/context-search.php';
+require_once __DIR__.'/brand-images.php';
 require_once __DIR__.'/connectors.php';
 require_once __DIR__.'/objective-tasks.php';
 require_once __DIR__.'/memory-store.php';

@@ -92,14 +92,31 @@ $context = json_encode(PLA_Advanced::context($chain[1],$chain[2],$chain[0],'Deli
 verify(str_contains($context,'requirement:'.$record['id'].'@2') && !str_contains($context,'FOREIGN_SENTINEL') && !str_contains($context,'PRIVATE_LOCAL_SENTINEL'), 'PLA-006 current citation without foreign text');
 
 $previous = PLA_Core::config();
+$previous_advanced = get_option('pla_advanced', []);
 $http_mode = 'success';
 $calls = 0;
-$network = function ($pre, $args, $url) use (&$http_mode, &$calls, $agent, $other_agent) {
+$embedding_requests = [];
+$completion = [];
+$network = function ($pre, $args, $url) use (&$http_mode, &$calls, &$embedding_requests, &$completion, $agent, $other_agent) {
     if ($url === 'https://openrouter.ai/api/v1/models') return ['response'=>['code'=>200],'headers'=>[],'body'=>'{"data":[{"id":"test/benchmark","supported_parameters":["response_format"]}]}'];
     if ($url === 'https://openrouter.ai/api/v1/key') return ['response'=>['code'=>200],'headers'=>[],'body'=>'{"data":{"limit":10,"limit_remaining":5}}'];
+    if ($url === 'https://openrouter.ai/api/v1/embeddings') {
+        $input = json_decode($args['body'],true)['input'];
+        $embedding_requests[] = $input;
+        if ($http_mode==='embedding_rate') return ['response'=>['code'=>429],'headers'=>['retry-after'=>60],'body'=>'{}'];
+        $vectors = [];
+        foreach ($input as $index=>$text) {
+            $vectors[] = ['index'=>$index,'embedding'=>$index===0 || str_contains($text,'SEMANTIC_AUTHORIZED') ? [1,0,0] : [-1,0,0]];
+        }
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode([
+            'id'=>'embedding-fixture-id','model'=>'test/embedding','data'=>array_reverse($vectors),
+            'usage'=>['total_tokens'=>12,'prompt_tokens'=>12,'cost'=>0.0001],
+        ])];
+    }
     if ($url !== 'https://openrouter.ai/api/v1/chat/completions') return new WP_Error('unexpected_test_network', $url);
     $calls++;
     $request_payload = json_decode($args['body'],true);
+    $completion = json_decode($request_payload['messages'][1]['content'] ?? '{}', true) ?: [];
     if ($http_mode==='fallback' && $request_payload['model']==='test/primary') return ['response'=>['code'=>404],'headers'=>[],'body'=>'{}'];
     if ($http_mode==='team') {
         $system = $request_payload['messages'][0]['content'];
@@ -193,6 +210,68 @@ try {
     verify($team_result['state']==='needs_review' && $team_result['data']['gate']==='ai_review_pass' &&
         $team_result['data']['raci']['R']!==$team_result['data']['raci']['V'], 'PLA-008 AI review keeps team draft pending evidence from independent testing');
     ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000]));
+    $sibling = ok(request('POST','/project',['enterprise'=>$enterprise,'name'=>'Separate project']))['id'];
+    ok(request('POST','/records',['project'=>$sibling,'kind'=>'memory','title'=>'Other project','content'=>'SIBLING_SENTINEL','share_ai'=>true]));
+    ok(request('POST','/records',['project'=>$foreign_project,'kind'=>'memory','title'=>'Foreign project','content'=>'OTHER_TENANT_SENTINEL','share_ai'=>true]));
+    $knowledge = ['project'=>$project,'kind'=>'memory','title'=>'Pager duty','content'=>'Escalation rota SEMANTIC_AUTHORIZED','share_ai'=>true];
+    $memory = ok(request('POST','/records',$knowledge));
+    verify(request('POST','/advanced-settings',['embedding_model'=>'openrouter/auto'])->get_status()===422,
+        'PLA-006 embedding settings require a concrete model ID');
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000,'embedding_model'=>'test/embedding']));
+    $http_mode = 'success';
+    $query = 'Who can we contact after midnight?';
+    $semantic = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
+    $before_context = $calls;
+    do_action('pla_tick');
+    $checkpoint = PLA_Core::get($semantic);
+    $sent = implode(' ', $embedding_requests[0]);
+    verify($checkpoint['state']==='queued' && $calls===$before_context && $checkpoint['data']['retrieval']['mode']==='hybrid',
+        'PLA-006 embeddings complete in a separate durable cron checkpoint');
+    verify(str_contains($sent,'SEMANTIC_AUTHORIZED') && !str_contains($sent,'PRIVATE_LOCAL_SENTINEL') &&
+        !str_contains($sent,'SIBLING_SENTINEL') && !str_contains($sent,'OTHER_TENANT_SENTINEL'),
+        'PLA-006 embedding inputs include only opted-in records in the selected project');
+    do_action('pla_tick');
+    $semantic_record_refs = array_column($completion['context']['records'], 'ref');
+    $result = PLA_Core::get($semantic);
+    verify(in_array('memory:'.$memory['id'].'@1',$semantic_record_refs,true) &&
+        $semantic_record_refs[0]==='requirement:'.$latest['id'].'@2',
+        'PLA-006 semantic-only match reaches completion while locked requirement keeps precedence');
+    verify($result['state']==='done' && $result['data']['usage']['total_tokens'] === 22 &&
+        $result['data']['logs'][0]['model']==='test/embedding', 'PLA-006 embedding and completion usage reported together');
+
+    $revoked = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
+    do_action('pla_tick');
+    verify(count($embedding_requests[1])===1, 'PLA-006 valid source vectors are reused across queries');
+    ok(request('POST','/records',array_replace($knowledge,['id'=>$memory['id'],'share_ai'=>false])));
+    do_action('pla_tick');
+    verify(!in_array('memory:'.$memory['id'].'@1',array_column($completion['context']['records'],'ref'),true) &&
+        PLA_Core::get($revoked)['state']==='done', 'PLA-006 rechecks record consent when a prepared result is used');
+
+    ok(request('POST','/records',array_replace($knowledge,['id'=>$memory['id'],'content'=>'Updated rota SEMANTIC_AUTHORIZED'])));
+    $updated = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
+    do_action('pla_tick');
+    verify(count($embedding_requests[2])===2 && str_contains($embedding_requests[2][1],'Updated rota'), 'PLA-006 changing a record revision invalidates only its cached vector');
+    do_action('pla_tick');
+    verify(PLA_Core::get($updated)['state']==='done' &&
+        in_array('memory:'.$memory['id'].'@3',array_column($completion['context']['records'],'ref'),true), 'PLA-006 completion cites the updated record revision');
+
+    $http_mode = 'embedding_rate';
+    $backup = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
+    do_action('pla_tick');
+    verify(PLA_Core::get($backup)['data']['retrieval']['remote_status']===429, 'PLA-006 embedding quota response is reported in retrieval metadata');
+    do_action('pla_tick');
+    verify(PLA_Core::get($backup)['state']==='done' && count($embedding_requests)===4 &&
+        !in_array('memory:'.$memory['id'].'@3',array_column($completion['context']['records'],'ref'),true),
+        'PLA-006 worker falls back to keyword retrieval without a second embedding charge');
+
+    $disallowed = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>false]));
+    do_action('pla_tick');
+    verify(PLA_Core::get($disallowed)['state']==='failed' && count($embedding_requests)===4,
+        'PLA-014 enterprise consent is checked again before embedding');
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
+    $http_mode='success';
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000,'embedding_model'=>'']));
     $plan = ['conversation'=>$conversation,'title'=>'Check measurable result',
         'raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']]],'depends_on'=>[$task],
         'criteria'=>[['field'=>'failures','op'=>'equals','value'=>0]]];
@@ -270,6 +349,29 @@ try {
     $branched = ok(request('POST','/artifact',array_replace($edit_artifact,['action'=>'branch','base_version'=>2,'source_version'=>1,'content'=>$content])));
     verify($branched['id'] !== $artifact_id && $branched['data']['branched_from'] === ['artifact'=>$artifact_id,'version'=>1], 'PLA-009 branch keeps original version and provenance');
     verify(request('POST','/artifact',['project'=>$project,'title'=>'Invalid','format'=>'json','content'=>'broken'])->get_status() === 422, 'PLA-009 invalid JSON is not written to Drive');
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg"><g id="layout" data-pla-layer-name="Layout">'
+        . '<image href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9B0AsAAAAASUVORK5CYII="/></g></svg>';
+    $design = ok(request('POST','/artifact',['project'=>$project,'title'=>'SVG design','format'=>'svg','content'=>$svg]));
+    verify(ok(request('GET','/artifact/'.$design['id']))['content']===$svg,
+        'PLA-009 editable SVG round-trips with the original embedded raster bytes');
+    verify(request('POST','/artifact',['project'=>$project,'title'=>'Invalid SVG','format'=>'svg','content'=>'<!DOCTYPE svg>'.$svg])->get_status()===422,
+        'PLA-009 SVG declarations cannot reach the artifact store');
+    $raster = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9B0AsAAAAASUVORK5CYII=', true);
+    $metadata = PLA_Brand_Images::inspect($raster, 'image/png');
+    $drive_files['brand-image-fixture'] = $raster;
+    $brand_image = PLA_Core::create('file',$project,'Brand photo',$metadata + [
+        'drive_id'=>'brand-image-fixture','mime'=>'image/png','category'=>'brand',
+    ]);
+    $brand_data = ok(request('GET','/brand-image/'.$brand_image,[],['project'=>$project]));
+    verify(base64_decode($brand_data['base64'], true)===$raster && $brand_data['width']===1 && $brand_data['height']===1,
+        'PLA-009 scoped brand asset returns checksum-verified original raster bytes and dimensions');
+    verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$sibling])->get_status()===404 &&
+        request('GET','/brand-image/'.$brand_image,[],['project'=>$foreign_project])->get_status()===404,
+        'PLA-007 brand image endpoint rejects sibling and foreign projects');
+    verify(is_wp_error(PLA_Brand_Images::inspect($raster,'image/webp')), 'PLA-014 branded image MIME mismatch rejected');
+    $drive_files['brand-image-fixture'] .= 'changed';
+    verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
+        'PLA-009 changed raster bytes rejected before SVG insertion');
     remove_filter('pre_http_request',$drive,20);
     delete_transient('pla_google_access');
 
@@ -283,4 +385,5 @@ try {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
     update_option('pla_config',$previous,false);
+    update_option('pla_advanced',$previous_advanced,false);
 }

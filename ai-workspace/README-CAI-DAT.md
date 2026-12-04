@@ -8,6 +8,12 @@
 3. Truy cập trang chủ, đăng nhập. Tắt cache trang/REST đã đăng nhập. Vào Cài đặt và kết nối OpenRouter, GitHub App và Google OAuth (các bước chi tiết trong phụ lục). Bật thêm Docs, Sheets, Slides API trong cùng Google Cloud Project nếu dùng công cụ văn phòng. Tạo doanh nghiệp, dự án, hội thoại.
 4. Kiểm tra tác vụ AI đơn giản trước, rồi bật chế độ nhóm chuyên gia. Chỉ bật tự động hóa định kỳ sau khi đã kiểm tra Cron, quota và chi phí. Không dùng thông tin nhạy cảm trước khi kiểm định bảo mật và điều khoản xử lý dữ liệu của model.
 
+## Kiểm thử hai chức năng trên nhánh AI Workspace
+
+- Để thử truy xuất ngữ nghĩa, vào **Cài đặt → Điều phối AI & kiểm soát tài nguyên** và nhập ID model embedding OpenRouter. Cấp quyền AI cho doanh nghiệp và đánh dấu cho phép chia sẻ ở từng bản ghi cần dùng. Cron xử lý truy xuất trước bước trả lời. Chi tiết tác vụ hiển thị chế độ truy xuất và nguyên nhân khi chỉ dùng từ khóa. Cache vector có thời hạn tối đa 6 giờ. Cài đặt model trống cho phép chỉ tìm theo từ khóa.
+- Để thử Design, tải ảnh PNG, JPEG hoặc WebP tối đa 1 MB lên dự án với loại **Ảnh thương hiệu**. Trong **Sản phẩm**, chọn SVG, chèn ảnh và mở **Chỉnh lớp SVG** để đổi tên, sắp xếp hoặc ẩn/hiện lớp ở cấp ngoài cùng. Lưu phiên bản trên Drive. Khi chèn, ứng dụng kiểm tra checksum ảnh và giữ dữ liệu ảnh gốc.
+- Phần mô tả v0.2.0 bên dưới là tài liệu lịch sử của bản nền. Xem trạng thái hiện tại và các bước nghiệm thu trong báo cáo. [Báo cáo tiến trình](QA-V1.md)
+
 ## Chức năng bổ sung trong v0.2.0
 - Điều phối thích ứng theo độ dài/từ khóa hoặc lựa chọn nhanh/nhóm. Mỗi tác vụ nhóm chạy kế hoạch, dự thảo, kiểm định, sửa tối đa một lần và kiểm định lại. Một bước = một request API. Lưu checkpoint, model thực dùng, token nếu API trả về, phân vai R/A/V, C/I tham vấn/thông báo dự kiến, S dành cho chủ sở hữu khi cần. V phải khác R để đánh dấu `ai_review_pass`; nếu thiếu verifier hoặc không đạt thì bàn giao bản dự thảo có cảnh báo. RACI-VS không phải hệ thống kiểm định thực nghiệm: C/I/S chưa có workflow riêng; không đánh giá AI là 10/10 thực tế.
 - Chọn tối đa 3 model theo bước và model phản biện tùy chọn. Mặc định `openrouter/auto`; chưa có benchmark tự động để chọn model tối ưu. Lưu model thực tế từ API. Giới hạn số lượt gọi AI theo ngày, dừng nhận/chạy tác vụ mới. Không ngắt request đã gửi. Không phải giới hạn USD; đặt budget tại tài khoản OpenRouter nữa.
