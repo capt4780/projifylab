@@ -482,6 +482,12 @@ try {
         'sha256'=>$tail_hash,'verified_at'=>gmdate('c')],'active');
     $archive_meta['drive_cursor']=$tail_last;PLA_Core::update($archive_conv,$archive_meta);
     verify(request('POST','/memory-compact/'.$archive_conv,['segment'=>$tail_segment,'sha256'=>$tail_hash,'confirm'=>true])->get_status()===409&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 local retention cannot fall below 100 newer messages');
+    for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
+    $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
+    verify(count($archive_page['segments'])===20&&is_int($archive_page['next_before']),'PLA-006 archive index bounded to 20 segments');
+    $archive_next=ok(request('GET','/memory-archive/'.$archive_conv,[],['before'=>$archive_page['next_before']]));
+    verify(count($archive_next['segments'])===5&&$archive_next['next_before']===null&&
+        !array_intersect(array_column($archive_page['segments'],'id'),array_column($archive_next['segments'],'id')),'PLA-006 cursor pagination does not duplicate or omit older segments');
     remove_filter('pre_http_request',$drive,20);
     delete_transient('pla_google_access');
 

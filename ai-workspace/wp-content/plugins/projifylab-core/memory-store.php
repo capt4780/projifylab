@@ -128,7 +128,7 @@ final class PLA_Memory_Store {
         if (!$chain || ($archive['format'] ?? '') !== 'projifylab.conversation.v1' || ($archive['conversation'] ?? null) !== $conversation ||
             ($archive['project'] ?? null) !== $chain[1]['id'] || ($archive['enterprise'] ?? null) !== $chain[2]['id'] ||
             ($archive['previous'] ?? null) !== $segment['data']['previous'] || ($archive['last'] ?? null) !== $segment['data']['last'] ||
-            !is_array($archive['messages'] ?? null) || !$archive['messages'] || count($archive['messages']) > self::BATCH) {
+            !is_array($archive['messages'] ?? null) || !array_is_list($archive['messages']) || !$archive['messages'] || count($archive['messages']) > self::BATCH) {
             return PLA_Core::err('Đoạn Drive không đúng phạm vi hoặc định dạng.', 422);
         }
         $last=(int)$archive['previous'];
@@ -146,17 +146,23 @@ final class PLA_Memory_Store {
 
     private static function restore(int $conversation, array $segment) {
         return PLA_Workspace::locked('sync:' . $conversation,function()use($conversation,$segment){
+        $segment=self::scoped_segment($conversation,$segment['id']);
+        if(is_wp_error($segment))return $segment;
         $archive=self::verified_archive($conversation,$segment);
         if(is_wp_error($archive))return $archive;
         return PLA_Workspace::locked('conversation:' . $conversation, fn() => PLA_Workspace::transaction(function () use ($conversation, $archive, $segment) {
             global $wpdb;
             $chain=PLA_Core::chain($conversation);
             if (!$chain || $chain[1]['id']!==$archive['project'] || $chain[2]['id']!==$archive['enterprise']) return PLA_Core::err('Phạm vi hội thoại đã thay đổi.', 404);
+            $fresh=PLA_Core::get_for_update($segment['id']);
+            if(!$fresh||$fresh['state']!=='active'||$fresh['parent']!==$conversation||$fresh['data']!==$segment['data'])
+                return PLA_Core::err('Đoạn Drive đã thay đổi trong khi đọc.',409);
             $table = PLA_Core::messages();
             $restored = 0;
             foreach ($archive['messages'] as $message) {
                 $id = (int)$message['id'];
                 $stored = $wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE id=%d FOR UPDATE", $id), ARRAY_A);
+                if ($wpdb->last_error) return PLA_Workspace::write_error();
                 if ($stored) {
                     if ((int)$stored['conversation'] !== $conversation || $stored['content'] !== $message['content'] ||
                         $stored['role'] !== $message['role'] || $stored['model'] !== $message['model'] ||
@@ -172,7 +178,6 @@ final class PLA_Memory_Store {
             }
             if (!PLA_Workspace::audit('memory.restored', $conversation, ['segment'=>$segment['id'],'messages'=>$restored])) return PLA_Workspace::write_error();
             if(!empty($segment['data']['compacted_at'])){
-                $fresh=PLA_Core::get_for_update($segment['id']);
                 $meta=$fresh['data'];unset($meta['compacted_at'],$meta['compacted_count']);
                 if(!PLA_Core::update($segment['id'],$meta))return PLA_Workspace::write_error();
             }

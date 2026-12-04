@@ -267,6 +267,34 @@ async function checkLayout(page, label) {
         await checkLayout(page,'Evolution desktop');
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI scoped evolution proposal, approval and rollback on mobile');
+        // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
+        const archiveId=420001,archiveHash='a'.repeat(64);
+        await page.route(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id),async route=>{
+            const url=new URL(route.request().url());
+            if(url.searchParams.has('segment')){
+                assert.equal(url.searchParams.get('segment'),String(archiveId));
+                return route.fulfill({json:{segment:archiveId,sha256:archiveHash,compacted:true,messages:[{role:'user',content:'Archived '+('dữ-liệu-'.repeat(90)),created:'2026-12-04 10:00:00',model:''}]}});
+            }
+            return route.fulfill({json:{segments:[{id:archiveId,title:'Archive fixture',data:{verified_at:'2026-12-04',sha256:archiveHash,compacted_at:'2026-12-04'}}],next_before:null,retain_local:100}});
+        });
+        await page.setViewportSize({width:320,height:640});
+        await page.reload();
+        await page.locator('.composer').waitFor();
+        await page.locator('.mobile-only').click();
+        await page.locator('[data-act="nav"][data-id="knowledge"]').first().click();
+        await page.getByRole('button',{name:'Lịch sử lưu trên Drive'}).click();
+        const archiveDialog=page.getByRole('dialog');
+        await archiveDialog.getByText('Archive fixture',{exact:true}).waitFor();
+        await checkLayout(page,'Archive index mobile');
+        assert.equal(await archiveDialog.getByRole('button',{name:'Giải phóng bản sao'}).count(),0);
+        await archiveDialog.getByRole('button',{name:'Đọc đoạn'}).click();
+        await archiveDialog.getByText('SHA-256: '+archiveHash,{exact:true}).waitFor();
+        await checkLayout(page,'Archived long content mobile');
+        await page.setViewportSize({width:1440,height:900});
+        await checkLayout(page,'Archive desktop');
+        await page.keyboard.press('Escape');
+        await page.unroute(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id));
+        console.log('PASS PLA-UI scoped archive index and long content on mobile and desktop');
         const brandId = 420000;
         const encodedPhoto = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9B0AsAAAAASUVORK5CYII=';
         const selectedProject = started.projects[0];
