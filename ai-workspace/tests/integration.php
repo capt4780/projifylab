@@ -661,6 +661,20 @@ try {
     remove_filter('pre_http_request',$evo_ai_mock,11);
     $rejected=ok(request('POST','/evolution-review/'.$ai_proposal['id'],array_replace($approve,['action'=>'reject','digest'=>$ai_proposal['digest']])));
     verify($rejected['state']==='rejected'&&PLA_Core::get($evo_id)['data']['content']==='Original SOP','PLA-011 rejected AI proposal leaves content unchanged');
+    $scan_agent=PLA_Core::create('agent',$enterprise,'Missing skills fixture',PLA_Core::agent_profile(['role'=>'Audit'],'PLA-AUD99'));
+    $scan_other=PLA_Core::create('agent',$foreign,'Foreign scan sentinel',PLA_Core::agent_profile(['role'=>'Audit'],'PLA-AUD99'));
+    $scan_record=PLA_Core::create('memory',$project,'Old record fixture',['content'=>'Unverified old note','version'=>1,'share_ai'=>false]);
+    global $wpdb;
+    $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-91*86400)],['id'=>$scan_record]);
+    $scan=ok(request('GET','/evolution-scan',[],['enterprise'=>$enterprise,'project'=>$project,'after'=>$scan_agent-1]));
+    $scan_ids=array_column($scan['signals'],'target');
+    verify(in_array($scan_agent,$scan_ids,true)&&in_array($scan_record,$scan_ids,true)&&!in_array($scan_other,$scan_ids,true),'PLA-011 scoped discovery returns missing profile and stale record signals only in current enterprise');
+    verify(request('GET','/evolution-scan',[],['enterprise'=>$enterprise,'project'=>$foreign_project])->get_status()===404,'PLA-011 discovery rejects foreign project');
+    for($i=0;$i<45;$i++) PLA_Core::create('memory',$project,'Scan pagination fixture '.$i,['content'=>'Note','version'=>1]);
+    $page_one=ok(request('GET','/evolution-scan',[],['enterprise'=>$enterprise,'project'=>$project,'after'=>$scan_record]));
+    verify($page_one['checked']===40&&is_int($page_one['next_after']),'PLA-011 discovery uses bounded pages');
+    $page_two=ok(request('GET','/evolution-scan',[],['enterprise'=>$enterprise,'project'=>$project,'after'=>$page_one['next_after']]));
+    verify($page_two['checked']===5&&$page_two['next_after']===null,'PLA-011 discovery scans remaining older or newer records without dropping pages');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

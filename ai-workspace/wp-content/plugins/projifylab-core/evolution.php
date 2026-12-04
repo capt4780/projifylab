@@ -9,8 +9,48 @@ final class PLA_Evolution {
         'memory'=>['content'=>20000],
     ];
     static function register():void {
+        PLA_Core::route('/evolution-scan','GET',[self::class,'scan']);
         PLA_Core::route('/evolution/(?P<id>\d+)','GET,POST',[self::class,'endpoint']);
         PLA_Core::route('/evolution-review/(?P<id>\d+)','POST',[self::class,'review']);
+    }
+    // Deterministic discovery only. Signals are not a factual diagnosis or proof of low expertise.
+    static function scan($request) {
+        global $wpdb;
+        $enterprise=(int)$request->get_param('enterprise');
+        $project=(int)$request->get_param('project');
+        $after=max(0,(int)$request->get_param('after'));
+        $company=PLA_Core::get($enterprise);
+        if(!$company||$company['kind']!=='enterprise'||$company['parent']!==0||$company['state']!=='active')
+            return PLA_Core::err('Chọn doanh nghiệp đang hoạt động.',404);
+        if($project){
+            $scope=PLA_Advanced::project($project);
+            if(!$scope||$scope[1]['id']!==$enterprise)return PLA_Core::err('Dự án không thuộc doanh nghiệp.',404);
+        }
+        $table=PLA_Core::table();
+        $clause="(parent=%d AND kind IN ('agent','memory'))";
+        $params=[$enterprise];
+        if($project){$clause.=" OR (parent=%d AND kind IN ('skill','memory'))";$params[]=$project;}
+        $params[]=$after;
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE ($clause) AND state='active' AND id>%d ORDER BY id ASC LIMIT 41",...$params),ARRAY_A);
+        if($wpdb->last_error||!is_array($rows))return PLA_Core::err('Không đọc được đối tượng cải tiến.',503);
+        $more=count($rows)>40;$rows=array_slice($rows,0,40);$signals=[];$last=$after;
+        foreach($rows as $raw){
+            $node=PLA_Core::row($raw);$last=$node['id'];$d=$node['data'];$flags=[];
+            if($node['kind']==='agent'){
+                if(empty($d['skills']))$flags[]=['field'=>'skills','code'=>'missing_skills'];
+                if(empty($d['duties']))$flags[]=['field'=>'duties','code'=>'missing_duties'];
+                if(empty($d['sop']))$flags[]=['field'=>'sop','code'=>'missing_sop'];
+            }else{
+                if(empty($d['source'])&&empty($d['last_evolution']))$flags[]=['field'=>'content','code'=>'missing_source'];
+                if(trim((string)($d['content']??''))==='')$flags[]=['field'=>'content','code'=>'empty_content'];
+                $updated=strtotime($node['updated'].' UTC');
+                if($updated&&$updated<time()-90*86400)$flags[]=['field'=>'content','code'=>'review_age'];
+            }
+            if($flags)$signals[]=['target'=>$node['id'],'title'=>$node['title'],'kind'=>$node['kind'],
+                'project'=>$node['parent']===$enterprise?0:$project,'flags'=>$flags];
+        }
+        return ['enterprise'=>$enterprise,'project'=>$project,'checked'=>count($rows),'signals'=>$signals,
+            'next_after'=>$more?$last:null,'assessment'=>'metadata_only_not_verified'];
     }
     static function hash($data):string {
         return hash('sha256',wp_json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));

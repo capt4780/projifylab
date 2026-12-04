@@ -121,3 +121,6 @@ Trong Kho kiến thức (bộ nhớ hoặc kỹ năng/SOP) và hồ sơ nhân s�
 Đề xuất ở trạng thái pending, không sửa dữ liệu. Chủ sở hữu duyệt hoặc từ chối đúng digest. Phiên bản gốc, phạm vi và quyền được kiểm tra trước áp dụng. Chỉ cho phép content của skill/memory, hoặc summary/jd/sop/skills/duties của agent; không sửa mã nhân sự, UUID, quyền, ngân sách, model, yêu cầu khóa hoặc cấu hình hệ thống. Khôi phục tạo phiên bản mới, không ghi đè chỉnh sửa mới hơn. Nhật ký lưu nguồn, lý do, model, phiên bản và người duyệt. Các bản ghi kiến thức giữ lịch sử record_version và vô hiệu chỉ mục embedding cũ.
 
 Đây là cơ chế cải tiến E4 có chủ sở hữu phê duyệt, chưa phải tự huấn luyện model, phát hiện lỗi toàn diện hay tự động triển khai hệ thống. Lượt đề xuất AI là request có giới hạn thời gian; kiểm thử provider giả lập, chưa nghiệm thu API thật.
+
+
+Intelligence Center → Rà soát nhu cầu cải tiến: quét metadata theo trang tối đa 40 đối tượng, chỉ trong doanh nghiệp và dự án đã chọn. Tín hiệu gồm kỹ năng/nhiệm vụ/SOP chưa ghi, nội dung trống, thiếu nguồn và bản ghi chưa cập nhật hơn 90 ngày. Tín hiệu không chứng minh nội dung lỗi thời hay năng lực yếu; chủ sở hữu mở đối tượng để xem xét và tạo đề xuất. Không tự sửa hoặc gọi AI trong bước quét.
