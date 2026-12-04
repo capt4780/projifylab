@@ -745,6 +745,44 @@ try {
     $changed_task=PLA_Core::create('task',$changed_conv,'Changed gate fixture',['type'=>'chat'],'running');
     PLA_Advanced::finish($changed_task,['locked_coverage'=>$before_lock],$changed_chain[0],'Draft fixture','ai_review_pass');
     verify(PLA_Core::get($changed_task)['data']['locked_gate']['changed']===true&&PLA_Core::get($changed_task)['data']['gate']==='needs_review','PLA-007 changed locked revision invalidates final gate');
+    // Parallel review uses two reserved calls and cannot auto-pass on partial results or alias collisions.
+    ok(request('POST','/advanced-settings',['mode'=>'team','models'=>"test/primary\ntest/strong\ntest/third",'daily_calls'=>1000,'cross_review'=>true,'parallel_review'=>true]));
+    verify(PLA_Parallel_Review::available(),'PLA-005 CI has the cURL parallel transport capability');
+    $parallel_project=ok(request('POST','/project',['enterprise'=>$enterprise,'name'=>'Parallel fixture','team'=>[$agent['id'],$other_agent['id']]]))['id'];
+    $parallel_conv=ok(request('POST','/conversation',['project'=>$parallel_project]))['id'];
+    $parallel_batch=0;$parallel_mode='success';$parallel_payloads=[];
+    $parallel_fixture=function($pre,$payloads)use(&$parallel_batch,&$parallel_mode,&$parallel_payloads){
+        $parallel_batch++;$parallel_payloads=$payloads;$out=[];$i=0;
+        foreach($payloads as $model=>$body){
+            $i++;
+            if($parallel_mode==='partial'&&$i===2){$out[$model]=['error'=>'Fixture timeout','uncertain'=>true];continue;}
+            $out[$model]=['body'=>wp_json_encode(['model'=>$parallel_mode==='alias'?'test/same-review':$model,'id'=>'parallel-gen-'.$i,
+                'usage'=>['total_tokens'=>10,'cost'=>0.001],'choices'=>[['finish_reason'=>'stop','message'=>['content'=>'{"pass":true,"findings":[],"summary":"Fixture review"}']]]]),'latency_ms'=>100];
+        }
+        return $out;
+    };
+    add_filter('pla_parallel_review_fixture',$parallel_fixture,10,2);
+    add_filter('pre_http_request',$custom_models,11,3);
+    foreach(['success','partial','alias'] as $mode){
+        $parallel_mode=$mode;
+        $parallel_task=ok(request('POST','/chat',['conversation'=>$parallel_conv,'text'=>'Parallel '.$mode]))['task'];
+        PLA_Core::run($parallel_task);PLA_Core::run($parallel_task);
+        $call_option='pla_calls_'.gmdate('Ymd');$before=(int)get_option($call_option,0);
+        PLA_Core::run($parallel_task);
+        $result=PLA_Core::get($parallel_task);
+        verify($result['state']==='needs_review'&&count($result['data']['parallel_reviews'])===2&&$result['data']['parallel_status']==='returned','PLA-005 parallel batch records two outcomes '.$mode);
+        verify((int)get_option($call_option)===$before+2,'PLA-005 atomically reserves two calls '.$mode);
+        verify($result['data']['gate']===($mode==='success'?'ai_review_pass':'needs_review'),'PLA-005 parallel gate '.$mode);
+        if($mode==='partial')verify($result['data']['uncertain']===true,'PLA-008 partial timeout retained without replay');
+        PLA_Core::run($parallel_task);
+    }
+    verify($parallel_batch===3&&count($parallel_payloads)===2,'PLA-005 one two-request batch per task, no automatic replay');
+    remove_filter('pla_parallel_review_fixture',$parallel_fixture,10);
+    remove_filter('pre_http_request',$custom_models,11);
+    $call_option='pla_calls_'.gmdate('Ymd');$before=(int)get_option($call_option);
+    ok(request('POST','/advanced-settings',['mode'=>'team','daily_calls'=>min(1000,$before+1)]));
+    verify(is_wp_error(PLA_Advanced::reserve(2))&&(int)get_option($call_option)===$before,'PLA-005 insufficient two-call budget reserves neither call');
+    ok(request('POST','/advanced-settings',['mode'=>'team','daily_calls'=>1000]));
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

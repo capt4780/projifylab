@@ -520,6 +520,7 @@ require_once __DIR__.'/setup-sources.php';
 require_once __DIR__.'/office.php';
 require_once __DIR__.'/evolution.php';
 require_once __DIR__.'/self-development.php';
+require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {
         PLA_Workspace::locked('schema', [PLA_Core::class, 'upgrade']);
