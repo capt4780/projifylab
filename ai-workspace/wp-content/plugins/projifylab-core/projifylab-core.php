@@ -401,6 +401,7 @@ final class PLA_Core {
         if (PLA_Advanced::cfg()['paused']) return;
         PLA_Workspace::locked('worker', function () {
             global $wpdb;
+            PLA_Evolution_Monitor::tick();
             $table = self::table();
             $wpdb->query($wpdb->prepare("UPDATE $table SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'interrupted' END WHERE kind='task' AND state IN ('running','cancelling') AND updated<%s", gmdate('Y-m-d H:i:s', time()-600)));
             $id = $wpdb->get_var("SELECT id FROM $table WHERE kind='task' AND state='queued' AND (ready_at IS NULL OR ready_at<=UTC_TIMESTAMP()) ORDER BY updated, id LIMIT 1");
@@ -519,6 +520,7 @@ require_once __DIR__.'/benchmark.php';
 require_once __DIR__.'/setup-sources.php';
 require_once __DIR__.'/office.php';
 require_once __DIR__.'/evolution.php';
+require_once __DIR__.'/evolution-monitor.php';
 require_once __DIR__.'/self-development.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {

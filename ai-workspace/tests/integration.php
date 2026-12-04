@@ -833,6 +833,38 @@ try {
     ok(request('POST','/advanced-settings',['mode'=>'team','daily_calls'=>1000]));
     $abandoned=PLA_Core::create('task',$parallel_conv,'Abandoned parallel fixture',['type'=>'chat','stage'=>'review','parallel_attempted'=>true,'parallel_status'=>'dispatching'],'interrupted');
     verify(request('POST','/retry/'.$abandoned,['acknowledge_uncertain'=>true])->get_status()===409,'PLA-008 uncertain parallel dispatch cannot silently replay as sequential review');
+    // Local autonomous monitoring: one durable signal per target, no edits or provider calls.
+    $mon_prior=get_option(PLA_Evolution_Monitor::OPTION,[]);
+    $mon_agent=PLA_Core::create('agent',$enterprise,'Monitor fixture',['skills'=>[],'duties'=>[],'sop'=>'']);
+    $mon_foreign=PLA_Core::create('agent',$foreign,'Foreign monitor fixture',['skills'=>[],'duties'=>[],'sop'=>'']);
+    $mon_data=PLA_Core::get($mon_agent)['data'];
+    verify(ok(request('GET','/evolution-monitor'))['enabled']===false,'PLA-011 automatic monitoring defaults off');
+    ok(request('POST','/evolution-monitor',['enabled'=>true,'scan_now'=>true,'confirm'=>true]));
+    $mon_cfg=PLA_Evolution_Monitor::config();$mon_cfg['cursor']=$mon_agent-1;update_option(PLA_Evolution_Monitor::OPTION,$mon_cfg,false);
+    $mon_calls=$calls;PLA_Evolution_Monitor::tick();
+    $mon_rows=PLA_Core::rows('evolution_signal',$mon_agent);
+    verify(count($mon_rows)===1&&$mon_rows[0]['state']==='open'&&$mon_rows[0]['data']['level']==='E1'&&$calls===$mon_calls,'PLA-011 scheduled local scan creates durable metadata signal without AI call');
+    verify(PLA_Core::get($mon_agent)['data']===$mon_data,'PLA-011 automatic scan does not change employee profile');
+    $mon_sig=$mon_rows[0];$mon_id=$mon_sig['id'];
+    $mon_scope=['enterprise'=>$enterprise,'project'=>0,'after'=>$mon_id-1];
+    $listed=ok(request('GET','/evolution-signals',[],$mon_scope));
+    verify(in_array($mon_id,array_column($listed['signals'],'id'),true)&&!in_array($mon_foreign,array_column($listed['signals'],'target'),true),'PLA-011 monitor listing excludes foreign company');
+    $dismiss=['enterprise'=>$enterprise,'project'=>0,'digest'=>$mon_sig['data']['digest'],'confirm'=>true];
+    verify(request('POST','/evolution-signals/'.$mon_id.'/dismiss',array_replace($dismiss,['enterprise'=>$foreign]))->get_status()===404,'PLA-011 signal dismissal scoped');
+    ok(request('POST','/evolution-signals/'.$mon_id.'/dismiss',$dismiss));
+    PLA_Evolution_Monitor::observe($mon_agent);
+    verify(count(PLA_Core::rows('evolution_signal',$mon_agent))===1&&PLA_Core::get($mon_id)['state']==='dismissed','PLA-011 unchanged dismissed signal does not reappear');
+    PLA_Core::update($mon_agent,array_replace($mon_data,['skills'=>['QA']]));
+    PLA_Evolution_Monitor::observe($mon_agent);
+    verify(PLA_Core::get($mon_id)['state']==='open','PLA-011 changed condition reopens existing signal');
+    verify(request('POST','/evolution-signals/'.$mon_id.'/dismiss',$dismiss)->get_status()===409,'PLA-011 stale signal dismissal rejected');
+    PLA_Core::update($mon_agent,array_replace($mon_data,['skills'=>['QA'],'duties'=>['Review'],'sop'=>'Review process']));
+    PLA_Evolution_Monitor::observe($mon_agent);
+    verify(PLA_Core::get($mon_id)['state']==='resolved'&&PLA_Core::get($mon_id)['data']['level']==='E2','PLA-011 verified metadata condition resolved without modifying content');
+    $protected=ok(request('GET','/evolution-monitor'))['policy'];
+    verify($protected['E4']==='owner_content_approval'&&$protected['E5']==='protected_system_blocked','PLA-011 owner and system authority remain protected');
+    ok(request('POST','/evolution-monitor',['enabled'=>false,'confirm'=>true]));
+    update_option(PLA_Evolution_Monitor::OPTION,$mon_prior,false);
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

@@ -10,6 +10,9 @@ final class PLA_Evolution {
     ];
     static function register():void {
         PLA_Core::route('/evolution-scan','GET',[self::class,'scan']);
+        PLA_Core::route('/evolution-monitor','GET,POST',[PLA_Evolution_Monitor::class,'settings']);
+        PLA_Core::route('/evolution-signals','GET',[PLA_Evolution_Monitor::class,'listing']);
+        PLA_Core::route('/evolution-signals/(?P<id>\d+)/dismiss','POST',[PLA_Evolution_Monitor::class,'dismiss']);
         PLA_Core::route('/evolution/(?P<id>\d+)','GET,POST',[self::class,'endpoint']);
         PLA_Core::route('/evolution-review/(?P<id>\d+)','POST',[self::class,'review']);
     }
@@ -36,21 +39,27 @@ final class PLA_Evolution {
         $more=count($rows)>40;$rows=array_slice($rows,0,40);$signals=[];$last=$after;
         foreach($rows as $raw){
             $node=PLA_Core::row($raw);$last=$node['id'];$d=$node['data'];$flags=[];
-            if($node['kind']==='agent'){
-                if(empty($d['skills']))$flags[]=['field'=>'skills','code'=>'missing_skills'];
-                if(empty($d['duties']))$flags[]=['field'=>'duties','code'=>'missing_duties'];
-                if(empty($d['sop']))$flags[]=['field'=>'sop','code'=>'missing_sop'];
-            }else{
-                if(empty($d['source'])&&empty($d['last_evolution']))$flags[]=['field'=>'content','code'=>'missing_source'];
-                if(trim((string)($d['content']??''))==='')$flags[]=['field'=>'content','code'=>'empty_content'];
-                $updated=strtotime($node['updated'].' UTC');
-                if($updated&&$updated<time()-90*86400)$flags[]=['field'=>'content','code'=>'review_age'];
-            }
+            $flags=self::flags($node);
             if($flags)$signals[]=['target'=>$node['id'],'title'=>$node['title'],'kind'=>$node['kind'],
                 'project'=>$node['parent']===$enterprise?0:$project,'flags'=>$flags];
         }
         return ['enterprise'=>$enterprise,'project'=>$project,'checked'=>count($rows),'signals'=>$signals,
             'next_after'=>$more?$last:null,'assessment'=>'metadata_only_not_verified'];
+    }
+    static function flags(array $node):array {
+        $d=$node['data'];$flags=[];
+        if($node['kind']==='agent'){
+            if(empty($d['skills']))$flags[]=['field'=>'skills','code'=>'missing_skills'];
+            if(empty($d['duties']))$flags[]=['field'=>'duties','code'=>'missing_duties'];
+            if(empty($d['sop']))$flags[]=['field'=>'sop','code'=>'missing_sop'];
+        }else{
+            if(empty($d['source'])&&empty($d['last_evolution']))$flags[]=['field'=>'content','code'=>'missing_source'];
+            if(trim((string)($d['content']??''))==='')$flags[]=['field'=>'content','code'=>'empty_content'];
+            $updated=strtotime($node['updated'].' UTC');
+            if($updated&&$updated<time()-90*86400)$flags[]=['field'=>'content','code'=>'review_age'];
+        }
+
+        return $flags;
     }
     static function hash($data):string {
         return hash('sha256',wp_json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
@@ -139,7 +148,7 @@ final class PLA_Evolution {
                 'before'=>$snapshot['values'][$field],'after'=>$after,'base_revision'=>$snapshot['revision'],
                 'source'=>$source,'evidence'=>$evidence,'evidence_status'=>'owner_provided_unverified',
                 'reason'=>$reason,'mode'=>$mode,'model'=>$model,'generation'=>$generation,'usage'=>$usage,
-                'authority'=>'owner_approval_required','dedup'=>$dedup,'created_by'=>get_current_user_id()];
+                'authority'=>'owner_approval_required','level'=>'E4','dedup'=>$dedup,'created_by'=>get_current_user_id()];
             $pid=PLA_Core::create('evolution',$id,'Cải tiến '.$field,$d,'pending');
             if(!$pid||!PLA_Workspace::audit('evolution.proposed',$pid,['target'=>$id,'field'=>$field,'base_digest'=>$base]))return PLA_Workspace::write_error();
             return self::describe(PLA_Core::get($pid));
