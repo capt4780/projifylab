@@ -78,3 +78,12 @@ WordPress 6.5+; PHP 8.1+ (khuyến nghị 8.3), mbstring, OpenSSL, cURL, MySQL/M
 
 ## 7. Kiểm tra UI thực hiện
 Chromium với dữ liệu/API giả lập: 320×640, 360×800, 390×844, 768×1024, 1024×768, 1440×900. Kiểm tra Chat, Workforce, 8 tab profile, wizard doanh nghiệp (thêm chức danh/dự án), Settings, chuyển Light/Dark. Không phát hiện JS exception hoặc overflow ngang ở các container chính trong kịch bản. Các tab có scroll ngang chủ động; tiêu đề dài trong sidebar dùng ellipsis. PHP lint và Node syntax check đạt. Không phải kiểm thử API thực, WordPress, Safari/iOS hoặc mọi thiết bị/tình huống. Xem `QA-REPORT.json`.
+
+
+## Bộ nhớ cấp doanh nghiệp và lịch đồng bộ
+
+Trong Kho kiến thức, **Bộ nhớ doanh nghiệp** tách riêng khỏi **Bộ nhớ dự án**. Chỉ các dự án trực thuộc cùng doanh nghiệp được dùng chung. Bản ghi mới mặc định không chia sẻ cho AI; muốn sử dụng trong OpenRouter cần cả quyền AI của doanh nghiệp và quyền chia sẻ của từng bản ghi. Chỉnh sửa bộ nhớ phải gửi số phiên bản hiện tại (409 nếu đã có bản mới); bản cũ được giữ trong lịch sử.
+
+API: POST /pla/v1/records với kind=memory và đúng một trong enterprise hoặc project. GET /pla/v1/state trả bản ghi của doanh nghiệp đã chọn và dự án đã chọn. Không hỗ trợ chuyển bản ghi sang phạm vi khác.
+
+Cron quét hội thoại theo trang tối đa 50 ID, lưu con trỏ và dành tối đa mỗi lượt thứ tư khi hàng đợi AI bận cho đồng bộ bộ nhớ. Tác vụ lỗi không ngăn hội thoại tiếp theo. Khi khôi phục Drive, đối chiếu checksum, ID doanh nghiệp/dự án/hội thoại và checkpoint cùng cấu trúc bản ghi. Không tự xóa bản sao MySQL: lưu trữ dài hạn chỉ còn Drive vẫn là hạng mục mở.

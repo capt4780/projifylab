@@ -335,6 +335,14 @@ try {
     $restore = ok(request('POST','/memory-segments/'.$conversation,['segment'=>$segment]));
     verify($restore['restored'] === 1 && PLA_Core::hist($conversation) === $before, 'PLA-006 restore verifies checksum and rehydrates exact MariaDB rows');
     verify(ok(request('POST','/memory-segments/'.$conversation,['segment'=>$segment]))['restored'] === 0, 'PLA-006 repeated restore is idempotent');
+    $forged=json_decode($drive_files['segment-fixture'],true);
+    $forged['enterprise']=$foreign;
+    $drive_files['wrong-scope-fixture']=wp_json_encode($forged,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $wrong_meta=PLA_Core::get($segment)['data'];
+    $wrong_meta['drive_id']='wrong-scope-fixture';
+    $wrong_meta['sha256']=hash('sha256',$drive_files['wrong-scope-fixture']);
+    $wrong_segment=PLA_Core::create('memory_segment',$conversation,'Wrong enterprise fixture',$wrong_meta);
+    verify(request('POST','/memory-segments/'.$conversation,['segment'=>$wrong_segment])->get_status()===422,'PLA-006 matching checksum cannot override archive enterprise scope');
     $drive_files['segment-fixture'] .= 'changed';
     verify(request('POST','/memory-segments/'.$conversation,['segment'=>$segment])->get_status() === 422, 'PLA-006 altered Drive content cannot be restored');
     $content = "{ \"unit\": \"verified\" }\n";
