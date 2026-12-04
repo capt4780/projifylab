@@ -1025,6 +1025,66 @@ try {
         'PLA-012 interrupted branch write reconciles by exact ref read without replay');
     remove_filter('pre_http_request',$rd_reconcile_fixture,12);
     remove_filter('pre_http_request',$rd_fixture,11);
+    // Exact commit import uses repository-restricted reads, validates every blob, never writes GitHub.
+    $git_repo='fixture-org/fixture-web';$git_repo_id=701;$git_commit=str_repeat('a',40);$git_tree=str_repeat('b',40);
+    $git_bytes='<h1>Verified source</h1>';$git_blob=PLA_GitHub_Studio::blob($git_bytes);
+    $git_mode='valid';$git_requests=[];$git_permissions=[];
+    $git_fixture=function($pre,$args,$url)use($git_repo,$git_repo_id,$git_commit,$git_tree,$git_bytes,$git_blob,&$git_mode,&$git_requests,&$git_permissions){
+        $reply=fn($x)=>['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($x)];
+        if($url==='https://api.github.com/app/installations/456/access_tokens'){
+            $git_permissions[]=json_decode($args['body'],true);return $reply(['token'=>'git-studio-fixture']);
+        }
+        $prefix='https://api.github.com/repos/'.$git_repo;
+        if(!str_starts_with($url,$prefix))return $pre;
+        $path=substr($url,strlen($prefix));$git_requests[]=[$args['method'],$path];
+        $entry=['path'=>'index.html','type'=>'blob','mode'=>$git_mode==='symlink'?'120000':'100644','sha'=>$git_blob,'size'=>strlen($git_bytes)];
+        $run=['id'=>902,'repository'=>['id'=>$git_repo_id,'full_name'=>$git_repo],'head_repository'=>['id'=>$git_repo_id],
+            'head_sha'=>$git_mode==='wrong_commit'?str_repeat('f',40):$git_commit,'path'=>'.github/workflows/build.yml',
+            'run_attempt'=>$git_mode==='rerun'?2:1,'status'=>$git_mode==='rerun'?'in_progress':'completed','conclusion'=>$git_mode==='rerun'?null:'success'];
+        $artifact=['id'=>903,'name'=>'build-fixture','size_in_bytes'=>1234,'expired'=>false,'digest'=>'sha256:'.str_repeat('d',64),
+            'workflow_run'=>['id'=>902,'repository_id'=>$git_repo_id,'head_repository_id'=>$git_repo_id,'head_sha'=>$git_mode==='wrong_artifact'?str_repeat('f',40):$git_commit]];
+        return match($path){
+            ''=>$reply(['id'=>$git_repo_id,'full_name'=>$git_repo]),
+            '/git/commits/'.$git_commit=>$reply(['sha'=>$git_commit,'tree'=>['sha'=>$git_tree]]),
+            '/git/trees/'.$git_tree.'?recursive=1'=>$reply(['sha'=>$git_tree,'truncated'=>$git_mode==='truncated','tree'=>[$entry]]),
+            '/git/blobs/'.$git_blob=>$reply(['sha'=>$git_blob,'encoding'=>'base64','content'=>base64_encode($git_mode==='tampered'?'Wrong':$git_bytes)]),
+            '/actions/runs/902'=>$reply($run),
+            '/actions/runs/902/artifacts?per_page=30'=>$reply(['total_count'=>1,'artifacts'=>[$artifact]]),
+            default=>new WP_Error('unexpected_request','Unexpected GitHub Studio request')
+        };
+    };
+    add_filter('pre_http_request',$git_fixture,11,3);
+    $git_input=['project'=>$project,'repo'=>$git_repo,'commit'=>$git_commit,'paths'=>['index.html'],'confirm'=>true,'request_key'=>wp_generate_uuid4()];
+    verify(request('POST','/github-snapshots',array_replace($git_input,['confirm'=>false]))->get_status()===422&&count($git_requests)===0,'PLA-009 GitHub import needs explicit authorization');
+    foreach(['symlink','truncated'] as $mode){
+        $git_mode=$mode;
+        verify(request('POST','/github-snapshots',array_replace($git_input,['request_key'=>wp_generate_uuid4()]))->get_status()===422,'PLA-009 import rejects '.$mode);
+    }
+    $git_mode='valid';$snap=ok(request('POST','/github-snapshots',$git_input));$snap_path='/github-snapshots/'.$snap['id'];
+    $git_before=count($git_requests);
+    verify(ok(request('POST','/github-snapshots',$git_input))['id']===$snap['id']&&count($git_requests)===$git_before,'PLA-009 immutable source selection replay is idempotent');
+    verify(request('GET',$snap_path.'/file',[],['project'=>$foreign_project,'path'=>'index.html'])->get_status()===404&&count($git_requests)===$git_before,'PLA-014 foreign project cannot read Git blob');
+    verify(request('GET',$snap_path.'/file',[],['project'=>$project,'path'=>'secret.txt'])->get_status()===404,'PLA-014 unselected file cannot be read');
+    $git_mode='tampered';
+    verify(request('GET',$snap_path.'/file',[],['project'=>$project,'path'=>'index.html'])->get_status()===409,'PLA-009 exact Git blob mismatch rejected');
+    $git_mode='valid';$git_file=ok(request('GET',$snap_path.'/file',[],['project'=>$project,'path'=>'index.html']));
+    verify($git_file['content']===$git_bytes&&$git_file['blob']===$git_blob&&$git_file['commit']===$git_commit,'PLA-009 imported bytes match selected commit blob');
+    $origin_files=[['path'=>'index.html','content'=>$git_bytes]];
+    verify(PLA_GitHub_Studio::origin($snap['id'],$project,$origin_files)['exact_selected_files']===true&&PLA_GitHub_Studio::origin($snap['id'],$project,[['path'=>'index.html','content'=>'edited']])['exact_selected_files']===false,'PLA-009 source origin distinguishes modified draft from exact selected files');
+    verify(is_wp_error(PLA_GitHub_Studio::origin($snap['id'],$foreign_project,$origin_files)),'PLA-014 source origin cannot cross project');
+    $build_input=['project'=>$project,'run_id'=>902,'workflow'=>'.github/workflows/build.yml','confirm'=>true];
+    foreach(['wrong_commit','wrong_artifact'] as $mode){
+        $git_mode=$mode;
+        verify(request('POST',$snap_path.'/builds',$build_input)->get_status()===409,'PLA-009 rejects build evidence '.$mode);
+    }
+    $git_mode='valid';$observed=ok(request('POST',$snap_path.'/builds',$build_input));
+    verify($observed['data']['conclusion']==='success'&&$observed['data']['local_build']==='not_executed'&&$observed['data']['production']==='blocked'&&$observed['data']['artifacts'][0]['bytes_verified']===false,'PLA-009 GitHub success metadata is not a local build or release');
+    $git_mode='rerun';$rerun=ok(request('POST',$snap_path.'/builds',$build_input));
+    verify($rerun['id']===$observed['id']&&$rerun['data']['run_attempt']===2&&$rerun['data']['conclusion']===null&&$rerun['data']['artifacts']===[],'PLA-009 rerun supersedes old success without duplicate build record');
+    $git_mode='valid';
+    verify(request('POST',$snap_path.'/builds',$build_input)->get_status()===409,'PLA-009 older run attempt cannot replace newer evidence');
+    verify(!array_filter($git_requests,fn($r)=>$r[0]!=='GET')&&!array_filter($git_permissions,fn($v)=>!isset($v['repository_ids'])&&!isset($v['repositories'])||array_values($v['permissions']??[])!==['read']),'PLA-014 GitHub Studio uses only repository-scoped read permissions');
+    remove_filter('pre_http_request',$git_fixture,11);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);
     $pf_calls=[];

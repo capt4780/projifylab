@@ -407,10 +407,45 @@ async function openPreflight(report=null){
 }
 
 let codeDraft=null;
+
+let githubStudioView=null;
+async function openGitHubSnapshots(project=pid){
+    if(!project||project!==pid){toast('Chọn dự án trước.');return;}
+    const snapshots=await api('github-snapshots?project='+project);
+    if(pid!==project)return;
+    githubStudioView={project,snapshots};
+    show('Nguồn GitHub & Build',`<div class="stack"><small>Chỉ đọc GitHub App. Chọn chính xác commit SHA và 1–20 đường dẫn file. Không tự push, không chạy workflow, không gửi mã nguồn tới AI. Nguồn nhập không đồng nghĩa toàn repository.</small>
+    <form id="github-snapshot-form" class="stack" data-project="${project}" data-key="${crypto.randomUUID()}">${field('Repository (owner/repo)','repo')}${field('Commit SHA đầy đủ','commit')}${area('Đường dẫn file, mỗi dòng một file','paths','index.html\nassets/style.css')}<label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận đọc file từ repository và commit này.</label><button class="btn primary" type="submit">Xác minh nguồn GitHub</button></form>
+    <h3>Nguồn đã xác minh</h3>${snapshots.map(n=>`<article class="card"><strong>${esc(n.data.repo)}</strong><small>${esc(n.data.commit)} · ${n.data.files.length} file</small><div class="row wraprow">${btn('Nhập vào bản nháp','github-import','file','primary',n.id)}${btn('Kiểm tra build','github-builds','shield-check','outline',n.id)}</div><a href="https://github.com/${attr(n.data.repo)}/commit/${attr(n.data.commit)}" target="_blank" rel="noopener noreferrer">Xem commit</a></article>`).join('')||'<p>Chưa có nguồn GitHub.</p>'}</div>`);
+}
+async function openGitHubBuilds(snapshot,project=pid){
+    if(project!==pid)return;
+    const list=await api('github-snapshots/'+snapshot+'/builds?project='+project);
+    if(pid!==project)return;
+    githubStudioView={...githubStudioView,project};
+    show('Bằng chứng GitHub Actions',`<div class="stack"><small>Chỉ kiểm tra metadata của run đúng commit nguồn. Không phải build bản nháp, không kiểm tra bytes artifact, không tự triển khai. Kết quả là lần quan sát gần nhất, có thể thay đổi khi rerun.</small>
+    <form id="github-build-form" class="stack" data-project="${project}" data-snapshot="${snapshot}">${field('Actions run ID','run_id','','number')}${field('Đường dẫn workflow','workflow','.github/workflows/build.yml')}<label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận kiểm tra run đã có.</label><button type="submit" class="btn primary">Kiểm tra / cập nhật build</button></form>
+    ${list.map(n=>{const v=n.data;return `<article class="card"><strong>Run #${v.run_id} · attempt ${v.run_attempt}</strong>${detail('Trạng thái',v.status)}${detail('Kết luận GitHub',v.conclusion||'Chưa có')}${detail('Commit',v.commit)}${detail('Workflow',v.workflow)}${detail('Kiểm tra lúc',v.checked_at)}<a href="https://github.com/${attr(v.repo)}/actions/runs/${v.run_id}" target="_blank" rel="noopener noreferrer">Mở GitHub Actions</a><h3>Artifact metadata (${esc(v.artifact_listing)})</h3>${(v.artifacts||[]).map(a=>`<div class="card"><strong>${esc(a.name)}</strong><small>${a.bytes} bytes · ${a.expired?'Đã hết hạn':'Chưa báo hết hạn'}</small><small>${esc(a.digest||'Chưa có checksum')} · Chưa kiểm chứng bytes</small></div>`).join('')||'<small>Không có artifact xác nhận.</small>'}</article>`;}).join('')||'<p>Chưa kiểm tra run nào.</p>'}${btn('Quay lại nguồn GitHub','github-snapshots','history','outline')}</div>`);
+}
+async function importGitHubSnapshot(id){
+    const view=githubStudioView,n=view?.snapshots?.find(x=>x.id===Number(id));
+    if(!n||view.project!==pid)return;
+    const project=view.project,files=[];
+    // One request per file. The draft is replaced only after every selected blob verifies.
+    for(const entry of n.data.files){
+        const r=await api('github-snapshots/'+n.id+'/file?'+new URLSearchParams({project,path:entry.path}));
+        if(pid!==project)throw Error('Dự án đã thay đổi.');
+        if(r.snapshot!==n.id||r.commit!==n.data.commit||r.path!==entry.path||r.blob!==entry.blob)throw Error('Nguồn file không khớp.');
+        files.push({path:r.path,content:r.content});
+    }
+    codeDraft={id:0,project,title:n.data.repo.split('/')[1]+' '+n.data.commit.slice(0,12),base:0,versions:[],files,selected:0,key:crypto.randomUUID(),origin:{snapshot:n.id,repo:n.data.repo,commit:n.data.commit}};
+    codeEditor();
+}
+
 async function codeBundles(){
     if(!pid){toast('Chọn dự án trước.');return;}
     const list=await api('code-bundles?project='+pid);
-    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small>${btn('Tạo gói mã','code-new','plus','primary')}${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
+    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small><div class="row wraprow">${btn('Tạo gói mã','code-new','plus','primary')}${btn('Nguồn GitHub & Build','github-snapshots','github','outline')}</div>${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
 }
 function codeCapture(){
     const f=document.getElementById('code-form');if(!f||!codeDraft)return;
@@ -420,7 +455,7 @@ function codeCapture(){
 function codeEditor(){
     const d=codeDraft;if(!d||d.project!==pid)return;
     show('Developer Studio · Mã nguồn',`<form id="code-form" class="stack">${field('Tên gói mã','title',d.title)}
-    <small>Phiên bản gốc v${d.base}${d.viewed&&d.viewed!==d.base?' · đang mở nội dung v'+d.viewed:''}. Lưu sẽ tạo phiên bản mới trên phiên bản gốc hiện tại. Không nhập mật khẩu hoặc API key.</small>
+    ${d.origin?`<small>Nguồn tham chiếu: ${esc(d.origin.repo)} @ ${esc(d.origin.commit.slice(0,12))}. Nội dung chỉnh sửa có thể khác nguồn; khi lưu sẽ xác minh lại.</small>`:''}<small>Phiên bản gốc v${d.base}${d.viewed&&d.viewed!==d.base?' · đang mở nội dung v'+d.viewed:''}. Lưu sẽ tạo phiên bản mới trên phiên bản gốc hiện tại. Không nhập mật khẩu hoặc API key.</small>
     <div class="row wraprow code-file-list">${d.files.map((f,i)=>btn(f.path,'code-select','file',i===d.selected?'primary':'outline',i)).join('')}</div>
     <label class="field">Mã nguồn · ${esc(d.files[d.selected].path)}<textarea class="artifact-editor" spellcheck="false" name="content">${esc(d.files[d.selected].content)}</textarea></label>
     <label class="field">Đường dẫn file mới<input name="new_path" placeholder="assets/style.css"></label><div class="row wraprow">${btn('Thêm file','code-add','plus','outline')}${btn('Xóa file đang chọn','code-remove','trash','outline')}${btn('Xem HTML tĩnh','code-preview','file','outline')}</div>
@@ -431,7 +466,7 @@ function codeEditor(){
 }
 async function codeOpen(id,version=0){
     const r=await api('code-bundles/'+id+'?project='+pid+'&version='+version);
-    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,viewed:r.version,versions:r.bundle.data.versions,files:r.files,selected:0,key:crypto.randomUUID()};
+    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,viewed:r.version,versions:r.bundle.data.versions,origin:r.bundle.data.versions.find(v=>v.version===r.version)?.github_origin||null,files:r.files,selected:0,key:crypto.randomUUID()};
     codeEditor();
 }
 function codePreview(){
@@ -467,6 +502,9 @@ function codePreview(){
 }
 let memoryArchiveView=null;
 async function advancedAction(a,id){switch(a){
+case 'github-snapshots':await openGitHubSnapshots();return true;
+case 'github-import':await importGitHubSnapshot(id);return true;
+case 'github-builds':await openGitHubBuilds(Number(id));return true;
 case 'code-bundles':await codeBundles();return true;
 case 'code-new':codeDraft={id:0,project:pid,title:'',base:0,versions:[],selected:0,key:crypto.randomUUID(),files:[{path:'index.html',content:'<!doctype html><html><head><link rel="stylesheet" href="style.css"></head><body><h1>ProjifyLab</h1></body></html>'},{path:'style.css',content:'body { font-family: system-ui; }'}]};codeEditor();return true;
 case 'code-open':await codeOpen(Number(id));return true;
@@ -674,9 +712,21 @@ case 'svg-toggle':case 'svg-front':case 'svg-back':
     updateSvgLayer(document.getElementById('advanced-artifact'),Number(id),a);return true;
 case 'research':if(!confirm('Chạy một yêu cầu AI phân tích lỗi và đề xuất cải tiến?'))return true;await api('research','POST',{});await refresh();render();toast('Đã lưu đề xuất từ AI.');return true;case 'approve-proposal':case 'reject-proposal':await api('proposal-review/'+id,'POST',{decision:a==='approve-proposal'?'approved':'rejected',digest:find('proposal',id)?.approval_digest});await refresh();render();return true;case 'task-detail':taskDetail(id);return true;case 'cancel-task':await api('task/'+id,'PATCH',{action:'cancel'});await refresh();taskDetail(id);return true;case 'retry-task':if(!confirm('Bạn đã kiểm tra lịch sử OpenRouter và chấp nhận khả năng phát sinh thêm chi phí khi thử lại?'))return true;await api('retry/'+id,'POST',{acknowledge_uncertain:true});await refresh();close();return true;case 'workflow-status':await api('workflow-status/'+id,'POST',{});await refresh();taskDetail(id);return true;case 'simulation':simulationForm();return true;}return false;}
 async function advancedSubmit(f,d,submitter){switch(f.id){
+case 'github-snapshot-form':{
+    const project=Number(f.dataset.project);
+    if(project!==pid)throw Error('Dự án đã đổi.');
+    await api('github-snapshots','POST',{project,repo:d.repo.trim(),commit:d.commit.trim().toLowerCase(),paths:d.paths.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),request_key:f.dataset.key,confirm:!!d.confirm});
+    await openGitHubSnapshots(project);return true;
+}
+case 'github-build-form':{
+    const project=Number(f.dataset.project),snapshot=Number(f.dataset.snapshot);
+    if(project!==pid)throw Error('Dự án đã đổi.');
+    await api('github-snapshots/'+snapshot+'/builds','POST',{project,run_id:Number(d.run_id),workflow:d.workflow.trim(),confirm:!!d.confirm});
+    await openGitHubBuilds(snapshot,project);return true;
+}
 case 'code-form':{
     codeCapture();const v=codeDraft;if(v.project!==pid)throw Error('Sai phạm vi dự án.');
-    const node=await api(v.id?'code-bundles/'+v.id:'code-bundles','POST',{project:v.project,title:v.title,base_version:v.base,files:v.files,request_key:v.key});
+    const node=await api(v.id?'code-bundles/'+v.id:'code-bundles','POST',{project:v.project,title:v.title,base_version:v.base,files:v.files,request_key:v.key,source_snapshot:v.origin?.snapshot||0});
     await codeOpen(node.id);toast('Đã xác minh phiên bản mã nguồn trên Drive.');return true;
 }
 case 'evo-monitor-form':await api('evolution-monitor','POST',{enabled:!!d.enabled,scan_now:!!d.scan_now,confirm:true});await openEvolutionMonitor(0,monitorView?.scope);return true;
