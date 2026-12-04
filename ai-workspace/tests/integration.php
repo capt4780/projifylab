@@ -891,6 +891,47 @@ try {
     $advice_approve=$advice_scope+['action'=>'apply','reason'=>'Owner checked advice','confirmed'=>true,'digest'=>$advice_proposal['digest']];
     verify(request('POST',$advice_review,$advice_approve)->get_status()===409,'PLA-011 advisory changes proposal digest and invalidates stale approval');
     verify(ok(request('POST',$advice_review,array_replace($advice_approve,['digest'=>$advised['digest']])))['state']==='applied','PLA-011 only exact owner approval applies advised proposal');
+    // R&D: never execute AI code; only deterministic bounded CSS numeric changes.
+    $rd_source='.row{display:flex;gap:10px}.card{padding:18px}.btn{min-height:42px}';
+    verify(PLA_RD_Drafts::transform($rd_source,['card_padding'=>20])==='.row{display:flex;gap:10px}.card{padding:20px}.btn{min-height:42px}','PLA-012 bounded CSS transform preserves unrelated bytes');
+    verify(is_wp_error(PLA_RD_Drafts::transform($rd_source,['card_padding'=>'20;url(x)']))&&is_wp_error(PLA_RD_Drafts::transform($rd_source,['arbitrary_code'=>1]))&&is_wp_error(PLA_RD_Drafts::transform($rd_source,['row_gap'=>999])),'PLA-012 rejects arbitrary CSS, code and out-of-range values');
+    $rd_base=str_repeat('1',40);$rd_tree=str_repeat('2',40);$rd_new_tree=str_repeat('3',40);$rd_commit=str_repeat('4',40);
+    $rd_writes=[];$rd_calls=0;$rd_scope_tokens=[];
+    $rd_fixture=function($pre,$args,$url)use($rd_source,$rd_base,$rd_tree,$rd_new_tree,$rd_commit,&$rd_writes,&$rd_calls,&$rd_scope_tokens){
+        $reply=fn($data)=>['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($data)];
+        if($url==='https://openrouter.ai/api/v1/chat/completions'){
+            $rd_calls++;
+            return $reply(['id'=>'rd-generation','model'=>'test/rd','usage'=>['total_tokens'=>8],'choices'=>[['message'=>['content'=>'{"changes":{"card_padding":20},"reason":"Fixture spacing"}']]]]);
+        }
+        if($url==='https://api.github.com/app/installations/456/access_tokens'){
+            $rd_scope_tokens[]=json_decode($args['body'],true);return $reply(['token'=>'rd-fixture-token']);
+        }
+        $prefix='https://api.github.com/repos/capt4780/projifylab/';
+        if(!str_starts_with($url,$prefix))return $pre;
+        $path=substr($url,strlen($prefix));$body=json_decode($args['body']??'',true);
+        if($args['method']==='POST')$rd_writes[]=[$path,$body];
+        return match($path){
+            'branches/projifylab-ai-workspace'=>$reply(['name'=>'projifylab-ai-workspace','commit'=>['sha'=>$rd_base,'commit'=>['tree'=>['sha'=>$rd_tree]]]]),
+            'contents/'.PLA_RD_Drafts::PATH.'?ref='.$rd_base=>$reply(['path'=>PLA_RD_Drafts::PATH,'type'=>'file','encoding'=>'base64','content'=>base64_encode($rd_source),'sha'=>PLA_RD_Drafts::blob($rd_source)]),
+            'git/trees'=>$reply(['sha'=>$rd_new_tree]),
+            'git/commits'=>$reply(['sha'=>$rd_commit,'tree'=>['sha'=>$rd_new_tree],'parents'=>[['sha'=>$rd_base]]]),
+            'git/refs'=>$reply(['ref'=>$body['ref'],'object'=>['sha'=>$rd_commit]]),
+            default=>new WP_Error('unexpected_request','Unexpected R&D request')
+        };
+    };
+    add_filter('pre_http_request',$rd_fixture,11,3);
+    $rd_input=['brief'=>'Fixture spacing','request_key'=>wp_generate_uuid4(),'confirm'=>true];
+    verify(request('POST','/rd-drafts',array_replace($rd_input,['confirm'=>false]))->get_status()===422,'PLA-012 R&D requires scoped owner authorization');
+    $rd_job=ok(request('POST','/rd-drafts',$rd_input));
+    verify($rd_job['state']==='queued'&&ok(request('POST','/rd-drafts',$rd_input))['id']===$rd_job['id']&&$rd_calls===0,'PLA-012 R&D enqueued idempotently before AI or repository calls');
+    for($i=0;$i<6;$i++)PLA_RD_Drafts::step($rd_job['id']);
+    $rd_result=PLA_Core::get($rd_job['id']);
+    verify($rd_result['state']==='published'&&$rd_result['data']['commit']===$rd_commit&&$rd_calls===1,'PLA-012 R&D six bounded checkpoints produce a new candidate branch');
+    verify(array_column($rd_writes,0)===['git/trees','git/commits','git/refs']&&$rd_writes[0][1]['tree'][0]['path']===PLA_RD_Drafts::PATH&&count($rd_writes[0][1]['tree'])===1&&$rd_writes[1][1]['parents']===[$rd_base]&&str_starts_with($rd_writes[2][1]['ref'],'refs/heads/projifylab-rd-'),'PLA-012 only new CSS tree/commit/ref writes, no merge or workflow changes');
+    verify(count($rd_scope_tokens)===5&&!array_filter($rd_scope_tokens,fn($x)=>($x['repositories']??[])!==['projifylab']||array_keys($x['permissions']??[])!==['contents']),'PLA-014 R&D uses repository restricted tokens');
+    PLA_RD_Drafts::step($rd_job['id']);
+    verify(count($rd_writes)===3,'PLA-012 published draft never replays remote writes');
+    remove_filter('pre_http_request',$rd_fixture,11);
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

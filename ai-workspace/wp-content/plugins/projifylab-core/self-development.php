@@ -18,10 +18,10 @@ final class PLA_Self_Development {
     static function describe(array $record):array {
         return ['id'=>$record['id'],'state'=>$record['state'],'data'=>$record['data'],'digest'=>self::hash($record['data'])];
     }
-    static function verify_run(array $run,array $artifacts,int $run_id,string $sha,int $now) {
-        if(!preg_match('/^[a-f0-9]{40}$/D',$sha)||$run_id<1||($run['id']??null)!==$run_id||
+    static function verify_run(array $run,array $artifacts,int $run_id,string $sha,int $now,string $branch=self::BRANCH) {
+        if(($branch!==self::BRANCH&&!preg_match('/^projifylab-rd-[a-f0-9]{24}$/D',$branch))||!preg_match('/^[a-f0-9]{40}$/D',$sha)||$run_id<1||($run['id']??null)!==$run_id||
             ($run['repository']['full_name']??'')!==self::REPO||($run['head_repository']['full_name']??'')!==self::REPO||
-            ($run['path']??'')!==self::WORKFLOW||($run['head_branch']??'')!==self::BRANCH||
+            ($run['path']??'')!==self::WORKFLOW||($run['head_branch']??'')!==$branch||
             ($run['head_sha']??'')!==$sha||($run['status']??'')!=='completed'||($run['conclusion']??'')!=='success'||
             !in_array($run['event']??'',['push','workflow_dispatch'],true)||!is_int($run['run_attempt']??null)||$run['run_attempt']<1)
             return PLA_Core::err('CI không khớp đúng repository, nhánh, SHA hoặc chưa thành công.',409);
@@ -32,17 +32,17 @@ final class PLA_Self_Development {
         $expiry=strtotime($artifact['expires_at']??'');
         if(!is_int($artifact['id']??null)||$artifact['id']<1||($artifact['expired']??null)!==false||
             !$expiry||$expiry<=$now||!is_string($artifact['digest']??null)||!preg_match('/^sha256:[a-f0-9]{64}$/D',$artifact['digest'])||
-            ($link['id']??null)!==$run_id||($link['head_sha']??'')!==$sha||($link['head_branch']??'')!==self::BRANCH||
+            ($link['id']??null)!==$run_id||($link['head_sha']??'')!==$sha||($link['head_branch']??'')!==$branch||
             !is_int($run['repository']['id']??null)||($link['repository_id']??null)!==$run['repository']['id']||
             ($link['head_repository_id']??null)!==$run['repository']['id']||
             !is_int($artifact['size_in_bytes']??null)||$artifact['size_in_bytes']<1||$artifact['size_in_bytes']>64*1024*1024)
             return PLA_Core::err('Gói CI đã hết hạn, thiếu checksum hoặc không khớp lần chạy.',409);
-        return ['repo'=>self::REPO,'branch'=>self::BRANCH,'workflow'=>self::WORKFLOW,'sha'=>$sha,
+        return ['repo'=>self::REPO,'branch'=>$branch,'workflow'=>self::WORKFLOW,'sha'=>$sha,
             'run_id'=>$run_id,'run_attempt'=>$run['run_attempt'],'artifact_id'=>$artifact['id'],'artifact_name'=>$name,
             'archive_digest'=>$artifact['digest'],'size_in_bytes'=>$artifact['size_in_bytes'],'expires_at'=>gmdate('c',$expiry),
             'verification'=>'github_metadata_only','scope'=>'staging_review_only'];
     }
-    static function evidence(int $run_id,string $sha) {
+    static function evidence(int $run_id,string $sha,string $branch=self::BRANCH) {
         if($run_id<1||!preg_match('/^[a-f0-9]{40}$/D',$sha))return PLA_Core::err('Cần run ID và SHA đầy đủ.',422);
         $token=PLA_Core::github_token();if(is_wp_error($token))return $token;
         $base='repos/'.self::REPO.'/actions/runs/'.$run_id;
@@ -50,7 +50,7 @@ final class PLA_Self_Development {
         $artifacts=PLA_Core::gh($token,$base.'/artifacts?per_page=100');if(is_wp_error($artifacts))return $artifacts;
         if(!is_array($run)||!is_array($artifacts['artifacts']??null)||($artifacts['total_count']??101)>100)
             return PLA_Core::err('Không đọc đủ dữ liệu CI.',502);
-        return self::verify_run($run,$artifacts['artifacts'],$run_id,$sha,time());
+        return self::verify_run($run,$artifacts['artifacts'],$run_id,$sha,time(),$branch);
     }
     static function endpoint($request) {
         if($request->get_method()==='GET')return array_map([self::class,'describe'],PLA_Core::rows('release_candidate',0,30));
@@ -62,9 +62,11 @@ final class PLA_Self_Development {
             if(!$p||$p['kind']!=='proposal'||$p['parent']!==0||$p['state']!=='approved')
                 return PLA_Core::err('Đề xuất hệ thống chưa được phê duyệt.',409);
         }
-        $evidence=self::evidence($run,$sha);if(is_wp_error($evidence))return $evidence;
-        return PLA_Workspace::locked('release-candidates',fn()=>PLA_Workspace::transaction(function()use($evidence,$proposal){
-            $data=$evidence+['proposal'=>$proposal,'production'=>'blocked','live_acceptance'=>'not_verified'];
+        $rd=(int)($x['rd_draft']??0);$branch=self::BRANCH;
+        if($rd){$draft=PLA_Core::get($rd);if(!$draft||$draft['kind']!=='rd_draft'||$draft['parent']!==0||$draft['state']!=='published'||($draft['data']['commit']??'')!==$sha)return PLA_Core::err('Nhánh R&D chưa được xác nhận đúng commit.',409);$branch=$draft['data']['branch'];}
+        $evidence=self::evidence($run,$sha,$branch);if(is_wp_error($evidence))return $evidence;
+        return PLA_Workspace::locked('release-candidates',fn()=>PLA_Workspace::transaction(function()use($evidence,$proposal,$rd){
+            $data=$evidence+['proposal'=>$proposal,'rd_draft'=>$rd,'production'=>'blocked','live_acceptance'=>'not_verified'];
             foreach(PLA_Core::rows('release_candidate',0,100) as $old)
                 if($old['state']==='pending'&&self::hash($old['data'])===self::hash($data))return self::describe($old);
             $id=PLA_Core::create('release_candidate',0,'CI candidate '.substr($data['sha'],0,12),$data,'pending');
@@ -84,7 +86,7 @@ final class PLA_Self_Development {
         if(!is_string($x['digest']??null)||!hash_equals(self::hash($d),$x['digest']))return PLA_Core::err('Ứng viên đã thay đổi.',409);
         // Recheck the actual GitHub evidence: approval cannot float to a rerun or replacement archive.
         if($decision==='approve_staging'){
-            $fresh=self::evidence($d['run_id'],$d['sha']);if(is_wp_error($fresh))return $fresh;
+            $fresh=self::evidence($d['run_id'],$d['sha'],$d['branch']??self::BRANCH);if(is_wp_error($fresh))return $fresh;
             if(!hash_equals(self::hash(array_intersect_key($d,$fresh)),self::hash($fresh)))return PLA_Core::err('Bằng chứng CI đã thay đổi. Tạo ứng viên mới.',409);
         }
         return PLA_Workspace::locked('release:'.$id,fn()=>PLA_Workspace::transaction(function()use($id,$x,$decision,$reason){

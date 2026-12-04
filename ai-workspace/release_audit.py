@@ -2,6 +2,8 @@
 """Validate audit inventory and protect unrelated Utilities paths in CI."""
 import argparse
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -27,7 +29,44 @@ def load_audit():
         raise RuntimeError("Live acceptance is not verified")
     return data
 
+CSS = "ai-workspace/wp-content/themes/projifylab/assets/app.css"
+TOKENS = {".card": ("padding", 16, 24), ".btn": ("min-height", 42, 48), ".row": ("gap", 8, 14)}
+
+def rd_boundary():
+    ref = os.environ.get("GITHUB_REF", "")
+    if not ref.startswith("refs/heads/projifylab-rd-"):
+        return
+    if not re.fullmatch(r"refs/heads/projifylab-rd-[a-f0-9]{24}", ref):
+        raise RuntimeError("Invalid R&D branch")
+    parent_line = subprocess.check_output(["git", "rev-list", "--parents", "-n", "1", "HEAD"], text=True).split()
+    if len(parent_line) != 2:
+        raise RuntimeError("R&D commit must have exactly one parent")
+    parent = parent_line[1]
+    subprocess.check_call(["git","merge-base","--is-ancestor",parent,"origin/projifylab-ai-workspace"])
+    changed = subprocess.check_output(["git","diff","--name-only","--no-renames",parent,"HEAD"],text=True).splitlines()
+    if changed != [CSS]:
+        raise RuntimeError("R&D can change only app.css")
+    original = subprocess.check_output(["git","show",parent+":"+CSS]).decode("utf-8")
+    result = subprocess.check_output(["git","show","HEAD:"+CSS]).decode("utf-8")
+    for selector,(prop,lo,hi) in TOKENS.items():
+        pattern = re.compile(r"(?<![\w.-])"+re.escape(selector)+r"\{([^{}]*)\}")
+        old = pattern.search(original)
+        new = pattern.search(result)
+        if not old or not new:
+            raise RuntimeError("Missing CSS token block")
+        decl = re.compile(r"(?<![\w-])"+re.escape(prop)+r":([0-9]+)px(?=;|$)")
+        a = decl.search(old.group(1))
+        b = decl.search(new.group(1))
+        if not a or not b or not lo <= int(b.group(1)) <= hi:
+            raise RuntimeError("Invalid CSS token value")
+        start = old.start(1)+a.start(1)
+        stop = old.start(1)+a.end(1)
+        original = original[:start]+b.group(1)+original[stop:]
+    if original != result:
+        raise RuntimeError("R&D attempted change outside the three allowed numeric tokens")
+
 def boundary():
+    rd_boundary()
     raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", BASELINE, "HEAD"])
     changed = [p.decode("utf-8") for p in raw.split(b"\0") if p]
     bad = [p for p in changed if not (p.startswith("ai-workspace/") or p == ".github/workflows/ai-workspace-ci.yml")]

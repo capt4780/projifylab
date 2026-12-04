@@ -418,8 +418,13 @@ final class PLA_Core {
                     }
                 }
             }
-            if (!$memory_turn && $id) self::run((int)$id);
-            elseif (!$memory_turn) PLA_Advanced::tick();
+            if(!$memory_turn){
+                $rd_turn=((int)get_option('pla_worker_rd_turn',0)+1)%5;
+                update_option('pla_worker_rd_turn',$rd_turn,false);
+                $rd_ran=(!$id||$rd_turn===0)&&PLA_RD_Drafts::tick();
+                if(!$rd_ran&&$id)self::run((int)$id);
+                elseif(!$rd_ran)PLA_Advanced::tick();
+            }
         });
     }
     static function google_start(){if(!self::owner())wp_die('Forbidden',403);check_admin_referer('pla_google_connect');$client=self::config()['google_client']??'';if(!$client||!self::secret('google_secret'))wp_die('Lưu Google Client ID và Client Secret trước.');$state=wp_generate_password(48,false,false);set_transient('pla_oauth_'.get_current_user_id(),$state,600);$url=add_query_arg(['client_id'=>$client,'redirect_uri'=>admin_url('admin-post.php?action=pla_google_callback'),'response_type'=>'code','scope'=>'https://www.googleapis.com/auth/drive.file','access_type'=>'offline','prompt'=>'consent','state'=>$state],'https://accounts.google.com/o/oauth2/v2/auth');wp_redirect($url);exit;}
@@ -472,7 +477,7 @@ final class PLA_Core {
         return $id ? self::get($id) : PLA_Workspace::write_error();
     }
     static function b64($v){return rtrim(strtr(base64_encode($v),'+/','-_'),'=');}
-    static function github_token(){$c=self::config();$app=$c['github_app']??'';$install=$c['github_installation']??'';$key=self::secret('github_key');if(!ctype_digit($app)||!ctype_digit($install)||!$key)return self::err('Cần cấu hình GitHub App ID, Installation ID và private key.');$jwt=self::b64('{"alg":"RS256","typ":"JWT"}').'.'.self::b64(wp_json_encode(['iat'=>time()-60,'exp'=>time()+480,'iss'=>$app]));if(!openssl_sign($jwt,$sig,$key,OPENSSL_ALGO_SHA256))return self::err('Private key GitHub không hợp lệ.');$r=self::request('https://api.github.com/app/installations/'.$install.'/access_tokens','POST',['Authorization'=>'Bearer '.$jwt.'.'.self::b64($sig),'Accept'=>'application/vnd.github+json','User-Agent'=>'ProjifyLab','Content-Type'=>'application/json'],'{}');return is_wp_error($r)?$r:($r['token']??self::err('Không nhận token GitHub.',502));}
+    static function github_token(array $restrictions=[]){$c=self::config();$app=$c['github_app']??'';$install=$c['github_installation']??'';$key=self::secret('github_key');if(!ctype_digit($app)||!ctype_digit($install)||!$key)return self::err('Cần cấu hình GitHub App ID, Installation ID và private key.');$jwt=self::b64('{"alg":"RS256","typ":"JWT"}').'.'.self::b64(wp_json_encode(['iat'=>time()-60,'exp'=>time()+480,'iss'=>$app]));if(!openssl_sign($jwt,$sig,$key,OPENSSL_ALGO_SHA256))return self::err('Private key GitHub không hợp lệ.');$r=self::request('https://api.github.com/app/installations/'.$install.'/access_tokens','POST',['Authorization'=>'Bearer '.$jwt.'.'.self::b64($sig),'Accept'=>'application/vnd.github+json','User-Agent'=>'ProjifyLab','Content-Type'=>'application/json'],$restrictions?wp_json_encode($restrictions):'{}',$restrictions?12:40);return is_wp_error($r)?$r:($r['token']??self::err('Không nhận token GitHub.',502));}
     static function gh($token,$path,$method='GET',$body=null){return self::request('https://api.github.com/'.$path,$method,['Authorization'=>'Bearer '.$token,'Accept'=>'application/vnd.github+json','User-Agent'=>'ProjifyLab','Content-Type'=>'application/json'],$body);}
     static function github(){ $t=self::github_token();if(is_wp_error($t))return $t;$r=self::gh($t,'installation/repositories?per_page=100');if(is_wp_error($r))return $r;return ['repositories'=>array_map(fn($x)=>['name'=>$x['full_name'],'url'=>$x['html_url'],'branch'=>$x['default_branch']],$r['repositories']??[])];}
     static function workflow($r) {
@@ -522,6 +527,7 @@ require_once __DIR__.'/office.php';
 require_once __DIR__.'/evolution.php';
 require_once __DIR__.'/evolution-monitor.php';
 require_once __DIR__.'/self-development.php';
+require_once __DIR__.'/rd-drafts.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

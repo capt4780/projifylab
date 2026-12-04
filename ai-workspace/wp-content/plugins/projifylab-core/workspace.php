@@ -7,7 +7,7 @@ final class PLA_Workspace {
         'agent' => ['enterprise'], 'task' => ['conversation'], 'file' => ['project'],
         'decision' => ['project'], 'requirement' => ['project'], 'skill' => ['project'],
         'memory' => ['project','enterprise'], 'memory_segment' => ['conversation'], 'automation' => ['project'], 'artifact' => ['project'],
-        'proposal' => [], 'release_candidate' => [], 'evolution' => ['agent','skill','memory'], 'evolution_signal' => ['agent','skill','memory'], 'setup_draft' => [], 'record_version' => ['decision', 'requirement', 'skill', 'memory', 'automation'],
+        'proposal' => [], 'release_candidate' => [], 'rd_draft' => [], 'evolution' => ['agent','skill','memory'], 'evolution_signal' => ['agent','skill','memory'], 'setup_draft' => [], 'record_version' => ['decision', 'requirement', 'skill', 'memory', 'automation'],
     ];
 
     static function register() {
