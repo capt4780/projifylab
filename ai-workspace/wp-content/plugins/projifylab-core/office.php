@@ -117,6 +117,26 @@ final class PLA_Office {
         }
         return $result;
     }
+    static function sheet_grid(string $fid,array $headers,bool $expand=false) {
+        $url='https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($fid);
+        $response=PLA_Core::request($url.'?fields=sheets(properties(sheetId,index,sheetType,gridProperties))','GET',$headers,null,15);
+        if(is_wp_error($response))return $response;
+        $sheet=null;
+        foreach($response['sheets']??[] as $item)if(($item['properties']['index']??0)===0){$sheet=$item['properties'];break;}
+        if(!$sheet||!is_int($sheet['sheetId']??null)||($sheet['sheetType']??'')!=='GRID'||
+            !is_int($sheet['gridProperties']['rowCount']??null)||!is_int($sheet['gridProperties']['columnCount']??null))
+            return PLA_Core::err('Không xác nhận được lưới trang tính đầu tiên.',502);
+        $rows=$sheet['gridProperties']['rowCount'];$cols=$sheet['gridProperties']['columnCount'];
+        if($rows<100||$cols<30){
+            if(!$expand)return PLA_Core::err('Kích thước trang tính đã thay đổi.',409);
+            $resize=PLA_Core::request($url.':batchUpdate','POST',$headers,wp_json_encode(['requests'=>[['updateSheetProperties'=>[
+                'properties'=>['sheetId'=>$sheet['sheetId'],'gridProperties'=>['rowCount'=>max(100,$rows),'columnCount'=>max(30,$cols)]],
+                'fields'=>'gridProperties(rowCount,columnCount)'
+            ]]]]),15);
+            if(is_wp_error($resize))return $resize;
+        }
+        return $sheet['sheetId'];
+    }
     static function recheck($request) {
         $id=(int)$request['id'];$project=(int)($request->get_json_params()['project']??0);
         return PLA_Workspace::locked('office:'.$project,function()use($id,$project){
@@ -126,6 +146,11 @@ final class PLA_Office {
             $meta=$node['data'];$kind=$meta['office_kind']??'';$fid=$meta['drive_id']??'';
             if(!isset(self::MIME[$kind])||!$fid||empty($meta['content_sha256']))return PLA_Core::err('Chưa có ID hoặc checksum để đối chiếu.',409);
             $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+            if($kind==='sheets'){
+                $grid=self::sheet_grid($fid,['Authorization'=>'Bearer '.$token]);
+                if(is_wp_error($grid))return $grid;
+                if(!isset($meta['sheet_id'])||$grid!==$meta['sheet_id'])return PLA_Core::err('Trang tính đầu tiên đã thay đổi hoặc chưa có định danh kiểm chứng.',409);
+            }
             $plan=self::plan($kind,$fid,$kind==='docs'?'':[]);
             $remote=PLA_Core::request($plan['read'],'GET',['Authorization'=>'Bearer '.$token],null,20,true,2*1024*1024);
             if(is_wp_error($remote))return $remote;
@@ -174,6 +199,16 @@ final class PLA_Office {
             if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
             $plan=self::plan($kind,$fid,$data);
             $headers=['Authorization'=>'Bearer '.$token,'Content-Type'=>'application/json'];
+            if($kind==='sheets'){
+                $grid=self::sheet_grid($fid,$headers,true);
+                if(is_wp_error($grid)){
+                    $meta['office_status']='needs_review';$meta['error']='Chưa xác nhận được kích thước trang tính. Không tự ghi lại.';
+                    if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
+                    return ['file'=>$idx,'drive_id'=>$fid,'status'=>$meta['office_status']];
+                }
+                $meta['sheet_id']=$grid;
+                if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
+            }
             $write=PLA_Core::request($plan['url'],$plan['method'],$headers,wp_json_encode($plan['body']),20);
             // Reconcile even a timeout: never retry insertText blindly.
             $remote=PLA_Core::request($plan['read'],'GET',$headers,null,20,true,2*1024*1024);

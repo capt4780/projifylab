@@ -382,10 +382,16 @@ try {
         'PLA-009 changed raster bytes rejected before SVG insertion');
     // Native Google office content is verified by reading it back, not by HTTP write success alone.
     $office_kind='docs';$office_expected='Tài liệu tiếng Việt';
-    $office_writes=0;$office_mode='normal';$office_payload=[];
-    $office_mock=function($pre,$args,$url)use(&$office_kind,&$office_expected,&$office_writes,&$office_mode,&$office_payload){
+    $office_writes=0;$office_mode='normal';$office_payload=[];$sheet_resize=null;
+    $office_mock=function($pre,$args,$url)use(&$office_kind,&$office_expected,&$office_writes,&$office_mode,&$office_payload,&$sheet_resize){
         if(!preg_match('~^https://(docs|sheets|slides)\.googleapis\.com/~',$url))return $pre;
         $reply=fn($data)=>['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($data)];
+        if($office_kind==='sheets'&&str_contains($url,'?fields=sheets('))
+            return $reply(['sheets'=>[['properties'=>['sheetId'=>123,'index'=>0,'sheetType'=>'GRID','gridProperties'=>['rowCount'=>1000,'columnCount'=>26]]]]]);
+        if($office_kind==='sheets'&&str_ends_with($url,':batchUpdate')){
+            $sheet_resize=json_decode($args['body'],true);
+            return $reply(['replies'=>[]]);
+        }
         if($args['method']!=='GET'){
             $office_writes++;$office_payload=json_decode($args['body'],true);
             if($office_mode==='timeout')return new WP_Error('http_request_failed','Write committed before timeout');
@@ -414,6 +420,7 @@ try {
     $office_mode='normal';$office_kind='sheets';$office_expected=[['Tên',0,false,'=1+1'],['Dữ liệu',12.5]];
     $sheet=ok(request('POST','/office',['project'=>$project,'kind'=>'sheets','title'=>'Sheet fixture','content'=>wp_json_encode($office_expected),'request_key'=>wp_generate_uuid4()]));
     verify($sheet['status']==='verified'&&$office_payload['values'][0][3]==='=1+1','PLA-009 Sheets verifies RAW text and numeric/boolean cells');
+    verify($sheet_resize['requests'][0]['updateSheetProperties']['properties']['gridProperties']['columnCount']===30&&PLA_Core::get($sheet['file'])['data']['sheet_id']===123,'PLA-009 expands default sheet grid and records verified tab ID');
     $office_kind='slides';$office_expected=[['title'=>'Tiêu đề','body'=>'Nội dung'],['title'=>'Slide 2','body'=>'']];
     $slide=ok(request('POST','/office',['project'=>$project,'kind'=>'slides','title'=>'Slides fixture','content'=>wp_json_encode($office_expected),'request_key'=>wp_generate_uuid4()]));
     verify($slide['status']==='verified'&&count($office_payload['requests'])===5,'PLA-009 Slides verifies slide count and exact placeholder text');
