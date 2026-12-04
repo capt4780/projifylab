@@ -258,7 +258,10 @@ final class PLA_Core {
         if (!is_string($text) || trim($text) === '' || mb_strlen($text) > 30000) return self::err('Nội dung phải từ 1 đến 30.000 ký tự.');
         $key = $input['request_key'] ?? wp_generate_uuid4();
         if (!is_string($key) || !wp_is_uuid($key, 4)) return self::err('Mã yêu cầu không hợp lệ.');
-        $result = PLA_Workspace::enqueue((int)($input['conversation'] ?? 0), trim($text), (int)($input['agent'] ?? 0), $key);
+        $conversation=(int)($input['conversation']??0);
+        $reference=PLA_Memory_Store::reference($conversation,$input['archive_reference']??null);
+        if(is_wp_error($reference))return $reference;
+        $result = PLA_Workspace::enqueue($conversation, trim($text), (int)($input['agent'] ?? 0), $key,$reference?['archive_reference'=>$reference]:[]);
         if (!is_wp_error($result)) PLA_Workspace::wake();
         return $result;
     }
@@ -304,6 +307,17 @@ final class PLA_Core {
             return;
         }
         try {
+            if(!empty($data['archive_reference'])){
+                $cached=PLA_Memory_Store::cached_context($id,$chain[0]['id'],$data['archive_reference']);
+                if(is_wp_error($cached))return PLA_Advanced::fail($id,$data,'Lịch sử Drive đã chọn không còn hợp lệ; không gửi yêu cầu AI.');
+                if($cached===null){
+                    $prepared=PLA_Memory_Store::prepare_context($id,$chain[0]['id'],$data['archive_reference'],$data['prompt']??'');
+                    if(is_wp_error($prepared))return PLA_Advanced::fail($id,$data,'Không xác minh được lịch sử Drive đã chọn. Kiểm tra Drive và thử lại; không gửi yêu cầu AI.');
+                    $data['archive_context']=$prepared;
+                    PLA_Workspace::checkpoint($id,$data,'queued');
+                    return;
+                }
+            }
             $embedding_model = PLA_Advanced::cfg()['embedding_model'];
             if ($embedding_model !== '' && !isset($data['retrieval']) && !isset($data['stage'])) {
                 $retrieval = PLA_Context_Search::prepare($chain[1]['id'], $data['prompt'] ?? '', $embedding_model);

@@ -473,6 +473,29 @@ try {
     verify(ok(request('POST','/memory-compact/'.$archive_conv,$archive_input))['removed']===0,'PLA-006 repeated compaction is idempotent');
     verify(ok(request('GET','/memory-archive/'.$archive_conv,[],['segment'=>$archive_segment]))['messages']===$older,'PLA-006 archived content stays readable without MySQL copy');
     verify(ok(request('POST','/memory-segments/'.$archive_conv,['segment'=>$archive_segment]))['restored']===40&&PLA_Core::hist($archive_conv,200)===$archive_rows,'PLA-006 restore after compaction preserves all exact rows');
+    // Explicit Drive context: no rehydration, no cross-conversation selection, no silent fallback.
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000,'embedding_model'=>'']));
+    $http_mode='success';
+    $ref=['segment'=>$archive_segment,'sha256'=>$archive_hash,'confirm'=>true];
+    $archive_chat=['conversation'=>$archive_conv,'text'=>'Archive fixture 39','request_key'=>wp_generate_uuid4(),'archive_reference'=>$ref];
+    verify(request('POST','/chat',array_replace($archive_chat,['archive_reference'=>array_replace($ref,['confirm'=>false])]))->get_status()===422,'PLA-006 archived AI context requires explicit consent');
+    verify(request('POST','/chat',array_replace($archive_chat,['conversation'=>$conversation]))->get_status()===404,'PLA-014 archived AI context cannot cross conversation');
+    ok(request('POST','/memory-compact/'.$archive_conv,$archive_input));
+    $archive_task=ok(request('POST','/chat',$archive_chat))['task'];$before_calls=$calls;
+    verify(request('POST','/chat',array_replace($archive_chat,['archive_reference'=>null]))->get_status()===409,'PLA-008 archive reference is part of request identity');
+    PLA_Core::run($archive_task);
+    verify(PLA_Core::get($archive_task)['state']==='queued'&&$calls===$before_calls,'PLA-006 archive read is separate checkpoint before AI call');
+    PLA_Core::run($archive_task);
+    $archive_result=PLA_Core::get($archive_task);
+    verify($calls===$before_calls+1&&count($completion['context']['archive_history']??[])===6&&$archive_result['data']['archive_context']['count']===6,'PLA-006 bounded archived context reaches AI with source references');
+    verify(!str_contains(wp_json_encode($archive_result['data']),'Archive fixture 38')&&get_transient(PLA_Memory_Store::cache_key($archive_task))===false,'PLA-006 excerpts not persisted in task payload after completion');
+    verify(ok(request('POST','/memory-segments/'.$archive_conv,['segment'=>$archive_segment]))['restored']===40,'PLA-006 archive retrieval never restores original local rows');
+    $drive_mode='offline';$bad_task=ok(request('POST','/chat',array_replace($archive_chat,['text'=>'Offline archive','request_key'=>wp_generate_uuid4()])))['task'];$before_calls=$calls;
+    PLA_Core::run($bad_task);
+    verify(PLA_Core::get($bad_task)['state']==='failed'&&$calls===$before_calls,'PLA-006 failed archive verification blocks AI call');
+    $drive_mode='online';
+    // Remove just the extra test messages to keep subsequent retention fixture unchanged.
+    $wpdb->query($wpdb->prepare("DELETE FROM ".PLA_Core::messages()." WHERE conversation=%d AND id>%d",$archive_conv,(int)end($archive_rows)['id']));
     // Too-recent segments cannot be evicted, even if their content is valid.
     $tail=array_slice($archive_rows,40,40);$tail_last=(int)end($tail)['id'];
     $tail_payload=wp_json_encode(['format'=>'projifylab.conversation.v1','conversation'=>$archive_conv,'project'=>$project,'enterprise'=>$enterprise,

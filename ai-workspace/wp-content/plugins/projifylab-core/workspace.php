@@ -119,8 +119,13 @@ final class PLA_Workspace {
             }
             $table = PLA_Core::table();
             $previous = PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s", $conversation, $key), ARRAY_A));
+            if(!empty($extra['archive_reference'])){
+                $ref=PLA_Memory_Store::reference($conversation,$extra['archive_reference']);
+                if(is_wp_error($ref))return $ref;
+            }
             if ($previous) {
-                if (($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent) {
+                if (($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent ||
+                    ($previous['data']['archive_reference']??null)!==($extra['archive_reference']??null)) {
                     return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.', 409);
                 }
                 return ['task' => $previous['id']];
@@ -165,6 +170,7 @@ final class PLA_Workspace {
                 }
             }
             if (!PLA_Core::update($id, $data, $state) || !self::audit('task.' . $state, $id, ['stage' => $data['stage'] ?? ''])) return self::write_error();
+            if(!in_array($state,['queued','running','cancelling'],true)&&!empty($data['archive_reference']))delete_transient(PLA_Memory_Store::cache_key($id));
             return true;
         }));
     }
