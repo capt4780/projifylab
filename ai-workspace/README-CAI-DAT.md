@@ -124,3 +124,10 @@ Trong Kho kiến thức (bộ nhớ hoặc kỹ năng/SOP) và hồ sơ nhân s�
 
 
 Intelligence Center → Rà soát nhu cầu cải tiến: quét metadata theo trang tối đa 40 đối tượng, chỉ trong doanh nghiệp và dự án đã chọn. Tín hiệu gồm kỹ năng/nhiệm vụ/SOP chưa ghi, nội dung trống, thiếu nguồn và bản ghi chưa cập nhật hơn 90 ngày. Tín hiệu không chứng minh nội dung lỗi thời hay năng lực yếu; chủ sở hữu mở đối tượng để xem xét và tạo đề xuất. Không tự sửa hoặc gọi AI trong bước quét.
+
+
+## Self-Development Engine: ứng viên nâng cấp và phục hồi
+
+Intelligence Center → System Evolution → Ứng viên nâng cấp. Nhập run ID và commit SHA đầy đủ. Hệ thống dùng GitHub App để đọc metadata của đúng repository capt4780/projifylab, nhánh projifylab-ai-workspace và workflow ai-workspace-ci.yml. Chỉ chấp nhận CI success và đúng một artifact còn hạn, khớp SHA và có SHA-256 từ GitHub. Duyệt đánh giá staging ràng buộc với metadata và digest cụ thể; kiểm tra lại dữ liệu GitHub trước khi duyệt. Nếu rerun hoặc artifact thay đổi, cần tạo ứng viên mới. SHA-256 hiển thị là digest của archive Actions, chưa phải kiểm tra nội dung từng ZIP đã tải về. Không gọi API merge, dispatch triển khai hoặc ghi mã nguồn từ cơ chế này.
+
+CI chạy bài diễn tập phục hồi độc lập trên bản sao WordPress cục bộ với prefix pla_recovery_. Tạo marker, sao lưu code và bảng SQL của riêng fixture, kiểm tra checksum, mô phỏng lỗi cú pháp plugin và thay đổi dữ liệu, xác nhận smoke thất bại, khôi phục code và SQL bằng shell/MariaDB không phụ thuộc plugin rồi kiểm tra lại REST và quyền owner. Backup giả lập không tải lên artifact. Bài diễn tập không phải quy trình phục hồi Production. Chưa có agent tự lập trình, staging hosting thật, tải/xác minh gói cập nhật trên hosting, bộ triển khai tự động, migration rollback Production hoặc bằng chứng API thật; các thao tác Production vẫn bị chặn.

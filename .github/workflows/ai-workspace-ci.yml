@@ -102,6 +102,10 @@ jobs:
           trap 'kill "$!" 2>/dev/null || true' EXIT
           curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:3000/wp-login.php >/dev/null
           node ai-workspace/tests/browser.cjs
+      - name: Rehearse independent code and database recovery
+        env:
+          PLA_CI_MARIADB_CONTAINER: ${{ job.services.mariadb.id }}
+        run: bash ai-workspace/tests/recovery-rehearsal.sh
       - name: Package verified CI build (not a production release)
         run: python ai-workspace/package_ci.py --out "$RUNNER_TEMP/pla-ci-packages"
       - name: Upload AI Workspace CI packages only
