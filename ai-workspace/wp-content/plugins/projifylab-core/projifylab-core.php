@@ -130,6 +130,7 @@ final class PLA_Core {
         return [
             'code'=>$code,
             'uuid'=>wp_generate_uuid4(),
+            'profile_revision'=>1,
             'department'=>self::text($role['department']??'Chuyên môn',180),
             'level'=>self::text($role['level']??'Chuyên gia',80),
             'summary'=>self::text($role['summary']??'',3000),
@@ -228,6 +229,7 @@ final class PLA_Core {
             foreach ($fields as $key) if (isset($input[$key])) $data[$key] = self::text($input[$key]);
             if ($kind === 'enterprise' && isset($input['ai_allowed'])) $data['ai_allowed'] = $input['ai_allowed'] === true;
             if ($kind === 'agent') {
+                $data['profile_revision']=(int)($data['profile_revision']??0)+1;
                 foreach (['skills','duties'] as $key) {
                     if (!isset($input[$key])) continue;
                     $data[$key] = self::profile_lines($input[$key], $key==='skills'?180:400);
@@ -516,6 +518,7 @@ require_once __DIR__.'/memory-store.php';
 require_once __DIR__.'/benchmark.php';
 require_once __DIR__.'/setup-sources.php';
 require_once __DIR__.'/office.php';
+require_once __DIR__.'/evolution.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {
         PLA_Workspace::locked('schema', [PLA_Core::class, 'upgrade']);
