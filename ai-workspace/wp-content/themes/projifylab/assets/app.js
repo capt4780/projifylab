@@ -161,7 +161,7 @@ function retrievalDetails(value){
     };
     return detail('Truy xuất ngữ cảnh','Từ khóa')+`<small>${esc(reasons[value.reason]||'')} ${value.remote_status?'(HTTP '+esc(value.remote_status)+')':''}</small>`;
 }
-function taskDetail(id){let t=find('task',id);if(!t)return;let d=t.data;show('Chi tiết tác vụ',`<div class="stack">${detail('Tác vụ',t.title)}${detail('Trạng thái',stateLabel[t.state]||t.state)}${detail('Bước',d.stage||'Chưa phân bổ')}${detail('Quality Gate',d.gate||'Chưa kiểm định')}${detail('Token',d.usage?.total_tokens||0)}${retrievalDetails(d.retrieval)}${d.plan?`<p>${esc(d.plan)}</p>`:''}<h3>RACI-VS</h3>${Object.entries(d.raci||{}).map(([k,v])=>detail(k,Array.isArray(v)?v.map(i=>find('agent',i)?.data.code||i).join(', '):(find('agent',v)?.data.code||v||'Chưa có'))).join('')||'<small>Không có phân vai chi tiết.</small>'}<h3>Tiêu chí</h3>${(d.criteria||[]).map(c=>`<div>${esc(c)}</div>`).join('')}${(d.checks||[]).map(c=>detail(c.field,c.op+' '+JSON.stringify(c.value??''))).join('')}${(d.attempts||[]).map(a=>detail(a.source,a.results.map(r=>r.check.field+' '+(r.pass?'đạt':'chưa đạt')).join(', '))).join('')}<h3>Nhật ký model</h3>${(d.logs||[]).map(l=>detail(l.step,`${l.model||l.model_requested}${l.routing?.reason?' · '+l.routing.reason:''} · ${l.remote_status?'HTTP '+l.remote_status:find('agent',l.agent)?.data.code||'Hệ thống'}`)).join('')}${d.review?`<h3>Kiểm định AI</h3><p>${esc(d.review.summary)}</p>${(Array.isArray(d.review.findings)?d.review.findings:[]).map(f=>`<p>• ${esc(f)}</p>`).join('')}<small>Không thay thế kiểm thử thực tế.</small>${d.cross_review?detail('Đối chứng model',d.cross_review.model||'Không đủ model')+detail('Kết quả',d.cross_review.pass&&d.cross_review.distinct_model?'Đồng thuận':'Cần kiểm tra')+`<p>${esc(d.cross_review.summary||'')}</p>`:''}`:''}${d.result?`<pre class="artifact-pre">${esc(d.result)}</pre>`:''}${d.error?`<p class="error">${esc(d.error)}</p>`:''}${['failed','interrupted'].includes(t.state)&&d.type==='chat'?btn('Thử lại checkpoint','retry-task','history','outline',id):''}${d.type==='chat'&&['queued','running'].includes(t.state)?btn('Hủy tác vụ','cancel-task','','outline',id):''}${d.type==='objective'&&['planned','needs_review'].includes(t.state)?btn('Nộp bằng chứng','objective-verify','check','outline',id):''}${d.run_id?btn('Kiểm tra GitHub','workflow-status','history','outline',id):''}</div>`);}
+function taskDetail(id){let t=find('task',id);if(!t)return;let d=t.data;show('Chi tiết tác vụ',`<div class="stack">${detail('Tác vụ',t.title)}${detail('Trạng thái',stateLabel[t.state]||t.state)}${detail('Bước',d.stage||'Chưa phân bổ')}${detail('Quality Gate',d.gate||'Chưa kiểm định')}${detail('Token',d.usage?.total_tokens||0)}${retrievalDetails(d.retrieval)}${d.plan?`<p>${esc(d.plan)}</p>`:''}<h3>RACI-VS</h3>${Object.entries(d.raci||{}).map(([k,v])=>detail(k,Array.isArray(v)?v.map(i=>find('agent',i)?.data.code||i).join(', '):(find('agent',v)?.data.code||v||'Chưa có'))).join('')||'<small>Không có phân vai chi tiết.</small>'}<h3>Tiêu chí</h3>${(d.criteria||[]).map(c=>`<div>${esc(c)}</div>`).join('')}${(d.checks||[]).map(c=>detail(c.field,c.op+' '+JSON.stringify(c.value??''))).join('')}${(d.attempts||[]).map(a=>detail(a.source,a.results.map(r=>r.check.field+' '+(r.pass?'đạt':'chưa đạt')).join(', '))).join('')}<h3>Nhật ký model</h3>${(d.logs||[]).map(l=>detail(l.step,`${l.model||l.model_requested}${l.routing?.reason?' · '+l.routing.reason:''} · ${l.remote_status?'HTTP '+l.remote_status:find('agent',l.agent)?.data.code||'Hệ thống'}`)).join('')}${d.review?`<h3>Kiểm định AI</h3><p>${esc(d.review.summary)}</p>${(Array.isArray(d.review.findings)?d.review.findings:[]).map(f=>`<p>• ${esc(f)}</p>`).join('')}<small>Không thay thế kiểm thử thực tế.</small>${d.cross_review?detail('Đối chứng model',d.cross_review.model||'Không đủ model')+detail('Kết quả',d.cross_review.pass&&d.cross_review.distinct_model?'Đồng thuận':'Cần kiểm tra')+`<p>${esc(d.cross_review.summary||'')}</p>`:''}`:''}${d.result?`<pre class="artifact-pre">${esc(d.result)}</pre>`:''}${d.error?`<p class="error">${esc(d.error)}</p>`:''}${['failed','interrupted'].includes(t.state)&&d.type==='chat'?btn('Thử lại checkpoint','retry-task','history','outline',id):''}${d.type==='chat'&&['queued','running'].includes(t.state)?btn('Hủy tác vụ','cancel-task','','outline',id):''}${d.type==='objective'&&['planned','needs_review'].includes(t.state)?btn('Nộp bằng chứng','objective-verify','check','outline',id):''}${d.type==='objective'&&d.critical&&d.gate==='passed_objective_checks'&&d.evidence_digest&&!d.signoff_digest&&['needs_review','failed','interrupted'].includes(t.state)?btn('Gửi kiểm định AI','objective-review','check','outline',id):''}${d.type==='objective'&&t.state==='needs_review'&&d.signoff_digest?btn('Nghiệm thu','objective-signoff','check','primary',id):''}${d.type==='objective'&&['planned','needs_review','queued','running','failed','interrupted'].includes(t.state)?btn('Hủy tác vụ','cancel-task','','outline',id):''}${d.signoff?detail('Nghiệm thu',d.signoff.reason)+detail('Căn cứ','Chủ sở hữu xác nhận bằng chứng'):''}${d.run_id?btn('Kiểm tra GitHub','workflow-status','history','outline',id):''}</div>`);}
 function simulationForm(){show('Mô phỏng quỹ',`<form id="advanced-simulation" class="stack">${field('Doanh thu (đồng)','revenue','500000000','number')}${field('Tỷ lệ trích quỹ (%)','rate','30','number')}${field('Chi phí (đồng)','cost','120000000','number')}<button class="btn primary" type="submit">Tính toán</button><div id="simulation-result"></div><small>Giả định do người dùng nhập, không phải dự báo thực tế.</small></form>`);}
 function objectiveForm(){
     if(!cid){toast('Mở hội thoại trước khi lập tác vụ.');return;}
@@ -172,7 +172,11 @@ function objectiveForm(){
         <label class="field">R · Thực hiện<select name="R" multiple required>${options}</select></label>
         <label class="field">A · Chịu trách nhiệm<select name="A" required>${options}</select></label>
         <label class="field">V · Kiểm định<select name="V"><option value="">Không áp dụng</option>${options}</select></label>
-        <label class="checkline"><input type="checkbox" name="critical"> Tác vụ quan trọng</label>
+        <label class="field">C · Tham vấn<select name="C" multiple>${options}</select></label>
+        <label class="field">I · Nhận thông tin<select name="I" multiple>${options}</select></label>
+        <label class="field">S · Đề nghị ký duyệt<select name="S" multiple>${options}</select></label>
+        <label class="checkline"><input type="checkbox" name="critical"> Tác vụ quan trọng (bắt buộc V và chủ sở hữu nghiệm thu)</label>
+        <label class="checkline"><input type="checkbox" name="require_signoff"> Yêu cầu chủ sở hữu nghiệm thu</label>
         <label class="field">Tác vụ phụ thuộc<select name="depends_on" multiple>${tasks().filter(t=>t.data.project===pid).map(t=>`<option value="${t.id}">${esc(t.title)}</option>`).join('')}</select></label>
         ${area('Tiêu chí JSON','criteria','','[{"field":"failures","op":"equals","value":0}]')}
         <small>Phép kiểm định gồm exists, equals, min và max.</small>
@@ -313,6 +317,15 @@ case 'agent-new':
     return true;
 case 'objective-new':objectiveForm();return true;
 case 'objective-verify':objectiveVerification(id);return true;
+case 'objective-review':{
+    const task=find('task',id);if(!task)return true;
+    if(!confirm('Gửi bằng chứng đã nộp đến OpenRouter để kiểm định AI? Có thể phát sinh chi phí. Nếu lần trước bị gián đoạn, hãy đối soát trước khi gửi lại.'))return true;
+    await api('task-plan/'+id+'/review','POST',{digest:task.data.evidence_digest,share_evidence:true,acknowledge_uncertain:task.state==='interrupted'});await refresh();taskDetail(id);return true;
+}
+case 'objective-signoff':{
+    const task=find('task',id);if(!task)return true;
+    show('Nghiệm thu tác vụ',`<form id="objective-signoff" class="stack" data-id="${attr(id)}" data-digest="${attr(task.data.signoff_digest)}"><small>Kiểm định AI và kiểm tra số liệu không thay thế bằng chứng thực tế. Chỉ xác nhận sau khi bạn đã đối chiếu.</small>${area('Lý do nghiệm thu','reason','')}<label class="checkline"><input type="checkbox" name="verified_evidence" required> Tôi đã kiểm tra bằng chứng và chấp nhận kết quả.</label><button class="btn primary" type="submit">Xác nhận nghiệm thu</button></form>`);return true;
+}
 case 'artifact-download':{
     const version=document.getElementById('artifact-version')?.value;
     const result=await api('artifact/'+id+(version?'?version='+encodeURIComponent(version):''));
@@ -355,10 +368,13 @@ case 'benchmark-form':
     await refresh();await advancedAction('benchmark');return true;
 case 'objective-form':{
     const form=new FormData(f);
-    const payload={conversation:cid,title:d.title,critical:!!d.critical,criteria:readJson(d.criteria,'Tiêu chí'),depends_on:form.getAll('depends_on').map(Number),
-        raci:{R:form.getAll('R').map(Number),A:[Number(d.A)],V:d.V?[Number(d.V)]:[]}};
+    const payload={conversation:cid,title:d.title,critical:!!d.critical,require_signoff:!!d.require_signoff,criteria:readJson(d.criteria,'Tiêu chí'),depends_on:form.getAll('depends_on').map(Number),
+        raci:{R:form.getAll('R').map(Number),A:[Number(d.A)],V:d.V?[Number(d.V)]:[],C:form.getAll('C').map(Number),I:form.getAll('I').map(Number),S:form.getAll('S').map(Number)}};
     const task=await api('task-plan','POST',payload);
     await refresh();taskDetail(task.id);return true;
+}
+case 'objective-signoff':{
+    await api('task-plan/'+f.dataset.id+'/signoff','POST',{digest:f.dataset.digest,reason:d.reason,verified_evidence:!!d.verified_evidence});await refresh();taskDetail(f.dataset.id);return true;
 }
 case 'objective-verify':{
     await api('task-plan/'+f.dataset.id+'/verify','POST',{source:d.source,evidence:readJson(d.evidence,'Bằng chứng')});

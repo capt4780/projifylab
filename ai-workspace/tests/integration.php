@@ -483,6 +483,31 @@ try {
     PLA_Core::update($other_agent['id'],$verify_node['data'],'active');
     $revoked_task=PLA_Core::get($revoked_agent_task);
     verify($revoked_task['state']==='needs_review'&&$revoked_task['data']['independent_agent']===false&&$calls===$before_revoked,'PLA-008 removed verifier cannot run or approve a pending review');
+    // Critical objective evidence requires actual independent AI review plus explicit owner signoff.
+    $critical_plan=array_replace($plan,['critical'=>true,'raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']],'V'=>[$other_agent['id']],'C'=>[],'I'=>[],'S'=>[$agent['id']]]]);
+    $critical=ok(request('POST','/task-plan',$critical_plan))['id'];
+    $critical_checked=ok(request('POST','/task-plan/'.$critical.'/verify',['source'=>'CI fixture evidence','evidence'=>['failures'=>0]]));
+    verify($critical_checked['state']==='needs_review'&&!empty($critical_checked['data']['evidence_digest']),'PLA-008 critical objective gate requires independent review');
+    $submission=['digest'=>$critical_checked['data']['evidence_digest'],'share_evidence'=>true];
+    verify(request('POST','/task-plan/'.$critical.'/review',array_replace($submission,['share_evidence'=>false]))->get_status()===403,'PLA-014 review requires explicit evidence sharing');
+    verify(request('POST','/task-plan/'.$critical.'/review',array_replace($submission,['digest'=>str_repeat('0',64)]))->get_status()===409,'PLA-008 stale evidence review rejected');
+    $sign=['digest'=>str_repeat('0',64),'verified_evidence'=>true,'reason'=>'Checked fixture'];
+    verify(request('POST','/task-plan/'.$critical.'/signoff',$sign)->get_status()===409,'PLA-008 cannot sign off before review');
+    $queued=ok(request('POST','/task-plan/'.$critical.'/review',$submission));
+    verify($queued['state']==='queued','PLA-008 critical review queues durable worker job');
+    $objective_mock=function($pre,$args,$url){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'objective-review-generation','model'=>'test/reviewer','usage'=>[],'choices'=>[['message'=>['content'=>'{"pass":true,"findings":[],"summary":"Fixture evidence coherent"}']]]])];
+    };
+    add_filter('pre_http_request',$objective_mock,11,3);
+    PLA_Core::run($critical);
+    remove_filter('pre_http_request',$objective_mock,11);
+    $reviewed=PLA_Core::get($critical);
+    verify($reviewed['state']==='needs_review'&&$reviewed['data']['review']['agent']===$other_agent['id']&&!empty($reviewed['data']['signoff_digest']),'PLA-008 AI verifier result saved without falsely completing task');
+    $signed=ok(request('POST','/task-plan/'.$critical.'/signoff',array_replace($sign,['digest'=>$reviewed['data']['signoff_digest']])));
+    verify($signed['state']==='done'&&$signed['data']['signoff']['basis']==='owner_attested_external_evidence','PLA-008 owner signoff bound to exact evidence and review');
+    $cancel_objective=ok(request('POST','/task-plan',$plan))['id'];
+    verify(ok(request('PATCH','/task/'.$cancel_objective,['action'=>'cancel']))['state']==='cancelled','PLA-008 planned objective task cancellation');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
