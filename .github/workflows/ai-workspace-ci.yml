@@ -12,7 +12,7 @@ permissions:
 jobs:
   workspace:
     if: github.ref == 'refs/heads/projifylab-ai-workspace'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       mariadb:
