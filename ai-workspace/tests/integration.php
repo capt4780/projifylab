@@ -893,6 +893,10 @@ try {
     verify(ok(request('POST',$advice_review,array_replace($advice_approve,['digest'=>$advised['digest']])))['state']==='applied','PLA-011 only exact owner approval applies advised proposal');
     // R&D: never execute AI code; only deterministic bounded CSS numeric changes.
     $rd_source='.row{display:flex;gap:10px}.card{padding:18px}.btn{min-height:42px}';
+    $actual_css=file_get_contents(dirname(__DIR__).'/wp-content/themes/projifylab/assets/app.css');
+    $actual_tokens=PLA_RD_Drafts::values($actual_css);
+    verify(!is_wp_error($actual_tokens)&&in_array($actual_tokens['card_padding'],[18,20],true),'PLA-012 locate actual card padding beyond grouped selector');
+    verify(!is_wp_error(PLA_RD_Drafts::transform($actual_css,['card_padding'=>$actual_tokens['card_padding']===20?21:20]))&&is_wp_error(PLA_RD_Drafts::transform($actual_css.'.card{padding:22px}',['card_padding'=>20])),'PLA-012 actual CSS transform and reject ambiguous token');
     verify(PLA_RD_Drafts::transform($rd_source,['card_padding'=>20])==='.row{display:flex;gap:10px}.card{padding:20px}.btn{min-height:42px}','PLA-012 bounded CSS transform preserves unrelated bytes');
     verify(is_wp_error(PLA_RD_Drafts::transform($rd_source,['card_padding'=>'20;url(x)']))&&is_wp_error(PLA_RD_Drafts::transform($rd_source,['arbitrary_code'=>1]))&&is_wp_error(PLA_RD_Drafts::transform($rd_source,['row_gap'=>999])),'PLA-012 rejects arbitrary CSS, code and out-of-range values');
     $rd_base=str_repeat('1',40);$rd_tree=str_repeat('2',40);$rd_new_tree=str_repeat('3',40);$rd_commit=str_repeat('4',40);

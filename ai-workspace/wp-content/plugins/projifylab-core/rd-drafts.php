@@ -17,13 +17,24 @@ final class PLA_RD_Drafts {
     static function blob(string $content):string{return sha1('blob '.strlen($content)."\0".$content);}
     static function token_pattern(string $selector):string{return '~(?<![\w.-])'.preg_quote($selector,'~').'\{([^{}]*)\}~';}
     static function decl_pattern(string $property):string{return '~(?<![\w-])'.preg_quote($property,'~').':([0-9]+)px(?=;|$)~';}
+    // Locate exactly one block containing the intended numeric declaration.
+    // A grouped selector can mention .card earlier without defining padding.
+    static function locate(string $source,string $sel,string $prop) {
+        preg_match_all(self::token_pattern($sel),$source,$blocks,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
+        $matches=[];
+        foreach($blocks as $block){
+            preg_match_all(self::decl_pattern($prop),$block[1][0],$values,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
+            foreach($values as $value)$matches[]=['value'=>$value[1][0],'offset'=>$block[1][1]+$value[1][1]];
+        }
+        return count($matches)===1?$matches[0]:null;
+    }
     static function values(string $source) {
         if(strlen($source)>self::MAX_SOURCE||!mb_check_encoding($source,'UTF-8'))return PLA_Core::err('CSS nguồn vượt giới hạn.',422);
         $out=[];
         foreach(self::TOKENS as $key=>[$sel,$prop,$lo,$hi]){
-            if(!preg_match(self::token_pattern($sel),$source,$block)||!preg_match(self::decl_pattern($prop),$block[1],$value))
-                return PLA_Core::err('Không tìm thấy token giao diện nguồn.',422);
-            $out[$key]=(int)$value[1];
+            $value=self::locate($source,$sel,$prop);
+            if(!$value)return PLA_Core::err('Token giao diện nguồn không tồn tại hoặc không duy nhất.',422);
+            $out[$key]=(int)$value['value'];
         }
         return $out;
     }
@@ -33,10 +44,9 @@ final class PLA_RD_Drafts {
         foreach($changes as $key=>$n){
             [$sel,$prop,$lo,$hi]=self::TOKENS[$key];
             if(!is_int($n)||$n<$lo||$n>$hi)return PLA_Core::err('Token phải là số nguyên trong khoảng cho phép.',422);
-            preg_match(self::token_pattern($sel),$source,$block,PREG_OFFSET_CAPTURE);
-            preg_match(self::decl_pattern($prop),$block[1][0],$value,PREG_OFFSET_CAPTURE);
-            $offset=$block[1][1]+$value[1][1];
-            $source=substr_replace($source,(string)$n,$offset,strlen($value[1][0]));
+            $value=self::locate($source,$sel,$prop);
+            if(!$value)return PLA_Core::err('Token không duy nhất.',422);
+            $source=substr_replace($source,(string)$n,$value['offset'],strlen($value['value']));
         }
         if(self::values($source)===$old)return PLA_Core::err('Không có thay đổi token.',422);
         return $source;

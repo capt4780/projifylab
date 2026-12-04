@@ -48,22 +48,29 @@ def rd_boundary():
         raise RuntimeError("R&D can change only app.css")
     original = subprocess.check_output(["git","show",parent+":"+CSS]).decode("utf-8")
     result = subprocess.check_output(["git","show","HEAD:"+CSS]).decode("utf-8")
+    verify_tokens(original, result)
+
+def locate(source, selector, prop):
+    pattern = re.compile(r"(?<![\w.-])"+re.escape(selector)+r"\{([^{}]*)\}")
+    decl = re.compile(r"(?<![\w-])"+re.escape(prop)+r":([0-9]+)px(?=;|$)")
+    matches = [(b.start(1)+m.start(1), b.start(1)+m.end(1), m.group(1))
+               for b in pattern.finditer(source) for m in decl.finditer(b.group(1))]
+    if len(matches) != 1:
+        raise RuntimeError("CSS token is missing or ambiguous: "+selector+" "+prop)
+    return matches[0]
+
+def verify_tokens(original, result):
+    if original == result:
+        raise RuntimeError("R&D candidate has no change")
     for selector,(prop,lo,hi) in TOKENS.items():
-        pattern = re.compile(r"(?<![\w.-])"+re.escape(selector)+r"\{([^{}]*)\}")
-        old = pattern.search(original)
-        new = pattern.search(result)
-        if not old or not new:
-            raise RuntimeError("Missing CSS token block")
-        decl = re.compile(r"(?<![\w-])"+re.escape(prop)+r":([0-9]+)px(?=;|$)")
-        a = decl.search(old.group(1))
-        b = decl.search(new.group(1))
-        if not a or not b or not lo <= int(b.group(1)) <= hi:
+        start, stop, _ = locate(original, selector, prop)
+        _, _, value = locate(result, selector, prop)
+        if not lo <= int(value) <= hi:
             raise RuntimeError("Invalid CSS token value")
-        start = old.start(1)+a.start(1)
-        stop = old.start(1)+a.end(1)
-        original = original[:start]+b.group(1)+original[stop:]
+        original = original[:start]+value+original[stop:]
     if original != result:
         raise RuntimeError("R&D attempted change outside the three allowed numeric tokens")
+
 
 def boundary():
     rd_boundary()
@@ -79,6 +86,18 @@ if __name__ == "__main__":
     args = parser.parse_args()
     audit = load_audit()
     boundary()
+    css = (Path(__file__).resolve().parent / CSS.removeprefix("ai-workspace/")).read_text(encoding="utf-8")
+    start, stop, value = locate(css, ".card", "padding")
+    changed = css[:start] + ("20" if value != "20" else "21") + css[stop:]
+    verify_tokens(css, changed)
+    for invalid in (changed+"/* unauthorized */", changed+".card{padding:22px}"):
+        try:
+            verify_tokens(css, invalid)
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("R&D guard accepted unauthorized change")
+    print("PASS actual stylesheet token validation and negative controls")
     print("PASS acceptance inventory and AI Workspace repository boundary")
     print("RELEASE BLOCKED: incomplete functionality and live acceptance")
     if args.require_release:
