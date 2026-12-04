@@ -508,6 +508,33 @@ try {
     verify($signed['state']==='done'&&$signed['data']['signoff']['basis']==='owner_attested_external_evidence','PLA-008 owner signoff bound to exact evidence and review');
     $cancel_objective=ok(request('POST','/task-plan',$plan))['id'];
     verify(ok(request('PATCH','/task/'.$cancel_objective,['action'=>'cancel']))['state']==='cancelled','PLA-008 planned objective task cancellation');
+    // Cloud requests are idempotent queue entries, not long synchronous REST calls.
+    $cloud_mode='success';$cloud_calls=0;
+    $cloud_mock=function($pre,$args,$url)use(&$cloud_mode,&$cloud_calls){
+        if($url!=='https://openrouter.ai/api/v1/responses')return $pre;
+        $cloud_calls++;
+        if($cloud_mode==='rate')return ['response'=>['code'=>429],'headers'=>['retry-after'=>60],'body'=>'{}'];
+        if($cloud_mode==='timeout')return new WP_Error('http_request_failed','Fixture timeout');
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'fixture-response','status'=>'completed','model'=>'test/cloud','usage'=>['total_tokens'=>12],'output'=>[['type'=>'message','content'=>[['type'=>'output_text','text'=>'Provider text only']]]]])];
+    };
+    add_filter('pre_http_request',$cloud_mock,11,3);
+    $cloud_input=['conversation'=>$conversation,'tool'=>'search','prompt'=>'Cloud queue fixture','confirm'=>true,'request_key'=>wp_generate_uuid4()];
+    $cloud_response=request('POST','/cloud',$cloud_input);$cloud=ok($cloud_response)['task'];
+    verify($cloud_response->get_status()===202&&$cloud_calls===0&&ok(request('POST','/cloud',$cloud_input))['task']===$cloud,'PLA-008 cloud REST enqueues exactly once without provider execution');
+    verify(request('POST','/cloud',array_replace($cloud_input,['prompt'=>'Different']))->get_status()===409,'PLA-008 cloud idempotency key cannot change prompt');
+    PLA_Core::run($cloud);
+    $cloud_result=PLA_Core::get($cloud);
+    verify($cloud_calls===1&&$cloud_result['state']==='needs_review'&&$cloud_result['data']['gate']==='provider_output_unverified','PLA-008 provider text does not constitute verified tool completion');
+    $cloud_rate=ok(request('POST','/cloud',array_replace($cloud_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    $cloud_mode='rate';PLA_Core::run($cloud_rate);PLA_Core::run($cloud_rate);
+    verify($cloud_calls===2&&PLA_Core::get($cloud_rate)['state']==='queued','PLA-008 cloud rate-limit checkpoint waits instead of calling twice');
+    ok(request('PATCH','/task/'.$cloud_rate,['action'=>'cancel']));
+    $cloud_timeout=ok(request('POST','/cloud',array_replace($cloud_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    $cloud_mode='timeout';PLA_Core::run($cloud_timeout);
+    verify(PLA_Core::get($cloud_timeout)['state']==='interrupted'&&request('POST','/retry/'.$cloud_timeout)->get_status()===409,'PLA-008 uncertain cloud request cannot retry without acknowledgment');
+    ok(request('POST','/retry/'.$cloud_timeout,['acknowledge_uncertain'=>true]));
+    ok(request('PATCH','/task/'.$cloud_timeout,['action'=>'cancel']));
+    remove_filter('pre_http_request',$cloud_mock,11);
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

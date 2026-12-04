@@ -187,7 +187,7 @@ final class PLA_Workspace {
         $node = PLA_Core::get($id);
         if (!$node || $node['kind'] !== 'task' || !self::scope($node)) return PLA_Core::err('Không tìm thấy tác vụ.', 404);
         if ($r->get_method() === 'GET') return $node;
-        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || !in_array($node['data']['type'] ?? '', ['chat','objective'],true)) {
+        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || !in_array($node['data']['type'] ?? '', ['chat','objective','cloud'],true)) {
             return PLA_Core::err('Tác vụ không hỗ trợ thao tác này.', 409);
         }
         return self::locked('task:' . $id, fn() => self::transaction(function () use ($id) {

@@ -300,7 +300,7 @@ final class PLA_Advanced {
     static function retry($r) {
         $id = (int)$r['id'];
         $task = PLA_Core::get($id);
-        if (!$task || ($task['data']['type'] ?? '') !== 'chat' || !PLA_Core::chain($task['parent'])) return PLA_Core::err('Không tìm thấy tác vụ.', 404);
+        if (!$task || !in_array($task['data']['type']??'', ['chat','cloud'],true) || !PLA_Core::chain($task['parent'])) return PLA_Core::err('Không tìm thấy tác vụ.', 404);
         $result = PLA_Workspace::locked('conversation:' . $task['parent'], fn() =>
             PLA_Workspace::locked('task:' . $id, fn() => PLA_Workspace::transaction(function () use ($id, $r) {
                 global $wpdb;
@@ -308,13 +308,18 @@ final class PLA_Advanced {
                 $chain = PLA_Core::chain($node['parent']);
                 if (!$chain || !PLA_Workspace::allows_ai($chain[2]) || !in_array($node['state'], ['failed','interrupted'], true)) return PLA_Core::err('Không thể thử lại tác vụ này.', 409);
                 $data = $node['data'];
-                if (($data['stage'] ?? '') === 'complete') return PLA_Core::err('Cần đối soát kết quả trước khi thử lại.', 409);
+                if (in_array($data['stage']??'', ['complete','provider_returned'],true)) return PLA_Core::err('Cần đối soát kết quả trước khi thử lại.',409);
                 if ($node['state'] === 'interrupted' && ($r->get_json_params()['acknowledge_uncertain'] ?? null) !== true) {
                     return PLA_Core::err('Xác nhận đã kiểm tra lịch sử nhà cung cấp và chấp nhận khả năng tính phí lại.', 409);
                 }
                 $table = PLA_Core::table();
                 $latest = (int)$wpdb->get_var($wpdb->prepare("SELECT MAX(id) FROM $table WHERE kind='task' AND parent=%d", $node['parent']));
-                if ($latest !== $id) return PLA_Core::err('Hội thoại đã có tác vụ mới hơn.', 409);
+                if (($data['type']??'')==='chat' && $latest !== $id) return PLA_Core::err('Hội thoại đã có tác vụ mới hơn.', 409);
+                if (($data['type']??'')==='cloud') {
+                    if (empty($data['consent'])||($data['manual_retries']??0)>=2) return PLA_Core::err('Đã hết lượt thử lại Cloud.',409);
+                    $data['manual_retries']=($data['manual_retries']??0)+1;
+                    unset($data['backoffs'],$data['fallback_used'],$data['model_override'],$data['not_before']);
+                }
                 $data['error'] = '';
                 $data['uncertain'] = false;
                 if (!PLA_Core::update($id, $data, 'queued') || !PLA_Workspace::audit('task.retry', $id)) return PLA_Workspace::write_error();
@@ -436,7 +441,79 @@ final class PLA_Advanced {
         return ['income'=>$income,'balance'=>$income-$cost,'break_even'=>$break_even,
             'formula'=>'fund_balance_v1','inputs'=>$values,'provenance'=>$provenance];
     }
-    static function cloud($r){$x=$r->get_json_params();$ch=PLA_Core::chain((int)($x['conversation']??0));$prompt=PLA_Core::text($x['prompt']??'',20000);$tool=$x['tool']??'';if(!$ch||!PLA_Workspace::allows_ai($ch[2])||!$prompt||empty($x['confirm'])||!in_array($tool,['search','shell'],true))return PLA_Core::err('Chọn hội thoại, công cụ và xác nhận thực thi.');$key=PLA_Core::secret('openrouter_key');if(!$key)return PLA_Core::err('Chưa kết nối OpenRouter.');$ok=PLA_Core::ai_budget($key);if(is_wp_error($ok))return $ok;$ok=self::reserve();if(is_wp_error($ok))return $ok;$model=self::model('draft');$tools=$tool==='shell'?[['type'=>'openrouter:shell','parameters'=>['engine'=>'openrouter']]]:[['type'=>'openrouter:web_search']];$id=PLA_Core::create('task',$ch[0]['id'],mb_substr($prompt,0,100),['type'=>'cloud','tool'=>$tool,'enterprise'=>$ch[2]['id'],'project'=>$ch[1]['id']],'running');if(!$id)return PLA_Core::err('Không tạo được tác vụ.');$res=PLA_Core::request('https://openrouter.ai/api/v1/responses','POST',['Authorization'=>'Bearer '.$key,'Content-Type'=>'application/json'],wp_json_encode(['model'=>$model,'input'=>"Phản biện trung lập, chỉ thực thi yêu cầu đã xác nhận; không tuyên bố thành công nếu tool không xác nhận. Không truy cập dữ liệu ngoài phạm vi được phép.\n".$prompt,'tools'=>$tools,'max_output_tokens'=>5000]),55);$d=PLA_Core::get($id)['data'];if(is_wp_error($res)){self::fail($id,$d,$res);return $res;}$text='';$types=[];foreach((array)($res['output']??[]) as $item){$types[]=$item['type']??'';foreach((array)($item['content']??[]) as $c)if(($c['type']??'')==='output_text')$text.=($c['text']??'')."\n";}$d['response_id']=$res['id']??'';$d['model']=$res['model']??$model;$d['usage']=$res['usage']??[];$d['output_types']=$types;$d['result']=mb_substr($text,0,50000);if(!trim($text)){$d['error']='Cloud không trả kết quả văn bản; kiểm tra log OpenRouter.';PLA_Workspace::checkpoint($id,$d,'failed');return PLA_Core::err('Cloud không trả kết quả văn bản.',502);}PLA_Core::update($id,$d,'done');return ['task'=>$id,'content'=>$text,'output_types'=>$types];}
+    static function cloud($r) {
+        $input=$r->get_json_params()??[];
+        $conversation=(int)($input['conversation']??0);
+        $chain=PLA_Core::chain($conversation);
+        $prompt=PLA_Core::text($input['prompt']??'',20000);
+        $tool=$input['tool']??'';
+        $key=$input['request_key']??wp_generate_uuid4();
+        if(!$chain||!$prompt||!in_array($tool,['search','shell'],true)||!is_string($key)||!wp_is_uuid($key,4))
+            return PLA_Core::err('Chọn hội thoại, công cụ, nội dung và mã yêu cầu hợp lệ.',422);
+        if(($input['confirm']??null)!==true||!PLA_Workspace::allows_ai($chain[2])) return PLA_Core::err('Cần xác nhận chia sẻ yêu cầu với dịch vụ Cloud.',403);
+        if(self::cfg()['paused']||!PLA_Core::secret('openrouter_key')) return PLA_Core::err('Cần kết nối OpenRouter và bật thực thi.',409);
+        $result=PLA_Workspace::locked('conversation:'.$conversation,fn()=>PLA_Workspace::transaction(function()use($conversation,$prompt,$tool,$key){
+            global $wpdb;
+            $chain=PLA_Core::chain($conversation);
+            if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Phạm vi hoặc quyền AI thay đổi.',403);
+            $table=PLA_Core::table();
+            $previous=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$conversation,$key),ARRAY_A));
+            if($previous){
+                if(($previous['data']['type']??'')!=='cloud'||($previous['data']['prompt']??'')!==$prompt||($previous['data']['tool']??'')!==$tool)
+                    return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.',409);
+                return ['task'=>$previous['id'],'state'=>$previous['state']];
+            }
+            $id=PLA_Core::create('task',$conversation,mb_substr($prompt,0,100),['type'=>'cloud','tool'=>$tool,'prompt'=>$prompt,
+                'enterprise'=>$chain[2]['id'],'project'=>$chain[1]['id'],'stage'=>'cloud_execute','consent'=>true,
+                'request_key'=>$key],'queued',$key);
+            if(!$id||!PLA_Workspace::audit('cloud.queued',$id,['tool'=>$tool]))return PLA_Workspace::write_error();
+            return ['task'=>$id,'state'=>'queued'];
+        }));
+        if(!is_wp_error($result))PLA_Workspace::wake();
+        return is_wp_error($result)?$result:new WP_REST_Response($result,202);
+    }
+    static function run_cloud(int $id,array $task,array $data): void {
+        $chain=PLA_Core::chain($task['parent']);
+        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||empty($data['consent'])||
+            !in_array($data['tool']??'', ['search','shell'],true)||empty($data['prompt'])) {
+            self::fail($id,$data,'Quyền, phạm vi hoặc yêu cầu Cloud không còn hợp lệ.');return;
+        }
+        $key=PLA_Core::secret('openrouter_key');
+        if(!$key){self::fail($id,$data,'Chưa kết nối OpenRouter.');return;}
+        $budget=PLA_Core::ai_budget($key);if(is_wp_error($budget)){self::fail($id,$data,$budget);return;}
+        $budget=self::reserve();if(is_wp_error($budget)){self::fail($id,$data,$budget);return;}
+        $route=self::route_model('draft',$data);$model=$route['model'];
+        $data['routing']=$route;$data['attempted_model']=$model;
+        $tools=$data['tool']==='shell'?[['type'=>'openrouter:shell','parameters'=>['engine'=>'openrouter']]]:[['type'=>'openrouter:web_search']];
+        $response=PLA_Core::request('https://openrouter.ai/api/v1/responses','POST',['Authorization'=>'Bearer '.$key,'Content-Type'=>'application/json'],
+            wp_json_encode(['model'=>$model,'input'=>"Chỉ thực thi yêu cầu đã xác nhận. Không tuyên bố công cụ thành công nếu không có bằng chứng. Không truy cập dữ liệu ngoài phạm vi được phép.\n".$data['prompt'],'tools'=>$tools,'max_output_tokens'=>5000]),25,true,2*1024*1024);
+        if(is_wp_error($response)){self::fail($id,$data,$response);return;}
+        $fresh=PLA_Core::chain($task['parent']);
+        if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])){self::fail($id,$data,'Quyền chia sẻ thay đổi trong khi thực thi.');return;}
+        if(!is_array($response)){self::fail($id,$data,'Phản hồi Cloud không hợp lệ.');return;}
+        $text='';$types=[];
+        foreach((array)($response['output']??[]) as $item){
+            if(!is_array($item))continue;
+            if(is_string($item['type']??null))$types[]=$item['type'];
+            foreach((array)($item['content']??[]) as $part)if(is_array($part)&&($part['type']??'')==='output_text'&&is_string($part['text']??null))$text.=$part['text']."\n";
+        }
+        $data['response_id']=PLA_Core::text($response['id']??'',200);
+        $data['provider_status']=PLA_Core::text($response['status']??'unknown',80);
+        $data['model']=PLA_Core::text($response['model']??'',200);
+        $data['usage']=is_array($response['usage']??null)?$response['usage']:[];
+        $data['output_types']=array_values(array_unique($types));
+        $data['result']=mb_substr($text,0,50000);
+        unset($data['model_override'],$data['fallback_used'],$data['attempted_model'],$data['backoffs'],$data['uncertain']);
+        $data['stage']='provider_returned';
+        $data['gate']='provider_output_unverified';
+        if(!trim($text)||in_array($data['provider_status'],['failed','cancelled','incomplete'],true)){
+            $data['error']='Cloud chưa trả kết quả hoàn chỉnh; cần đối chiếu phản hồi nhà cung cấp.';
+            PLA_Workspace::checkpoint($id,$data,'failed');return;
+        }
+        $data['error']='';
+        // Text or provider completion alone cannot establish that a tool performed its external action.
+        PLA_Workspace::checkpoint($id,$data,'needs_review');
+    }
     static function office($r){$x=$r->get_json_params();$ch=self::project((int)($x['project']??0));$kind=$x['kind']??'';$title=PLA_Core::text($x['title']??'',180);$content=(string)($x['content']??'');$types=['docs'=>'application/vnd.google-apps.document','sheets'=>'application/vnd.google-apps.spreadsheet','slides'=>'application/vnd.google-apps.presentation'];if(!$ch||!$title||!isset($types[$kind])||!trim($content)||strlen($content)>150000)return PLA_Core::err('Cần tên, định dạng và nội dung hợp lệ.');$data=null;if($kind!=='docs'){$data=json_decode($content,true);if(!is_array($data)||!$data||count($data)>100)return PLA_Core::err('Cần mảng JSON hợp lệ, tối đa 100 dòng/slide.');foreach($data as $row)if($kind==='sheets'&&(!is_array($row)||count($row)>30||array_filter($row,fn($v)=>!is_scalar($v)&&$v!==null)))return PLA_Core::err('Mỗi dòng Sheets phải là mảng giá trị đơn giản, tối đa 30 cột.');if($kind==='slides')foreach($data as $slide)if(!is_array($slide)||!is_string($slide['title']??null)||!is_string($slide['body']??null))return PLA_Core::err('Mỗi slide cần title và body dạng văn bản.');}[$p,$e]=$ch;$token=PLA_Core::google_token();if(is_wp_error($token))return $token;$folder=PLA_Core::drive_folder($token,$e,$p);if(is_wp_error($folder))return $folder;$file=PLA_Core::drive($token,'drive/v3/files?fields=id,webViewLink','POST',wp_json_encode(['name'=>$title,'mimeType'=>$types[$kind],'parents'=>[$folder]]));if(is_wp_error($file))return $file;$fid=$file['id']??'';if(!$fid)return PLA_Core::err('Drive không trả ID file.',502);$idx=PLA_Core::create('file',$p['id'],$title,['drive_id'=>$fid,'mime'=>$types[$kind],'category'=>'artifact','office_status'=>'writing'],'active');$headers=['Authorization'=>'Bearer '.$token,'Content-Type'=>'application/json'];if($kind==='docs'){$url='https://docs.googleapis.com/v1/documents/'.rawurlencode($fid).':batchUpdate';$payload=['requests'=>[['insertText'=>['location'=>['index'=>1],'text'=>$content]]]];}elseif($kind==='sheets'){$url='https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($fid).'/values/A1?valueInputOption=RAW';$payload=['values'=>$data];}else{$url='https://slides.googleapis.com/v1/presentations/'.rawurlencode($fid).':batchUpdate';$requests=[];foreach(array_slice($data,0,30) as $i=>$slide){$sid='pla_slide_'.$i.'_'.wp_generate_password(8,false,false);$tid=$sid.'_title';$bid=$sid.'_body';$requests[]=['createSlide'=>['objectId'=>$sid,'slideLayoutReference'=>['predefinedLayout'=>'TITLE_AND_BODY'],'placeholderIdMappings'=>[['layoutPlaceholder'=>['type'=>'TITLE','index'=>0],'objectId'=>$tid],['layoutPlaceholder'=>['type'=>'BODY','index'=>0],'objectId'=>$bid]]]];$requests[]=['insertText'=>['objectId'=>$tid,'text'=>mb_substr($slide['title'],0,160)]];$requests[]=['insertText'=>['objectId'=>$bid,'text'=>mb_substr($slide['body'],0,1500)]];}$payload=['requests'=>$requests];}$res=PLA_Core::request($url,$kind==='sheets'?'PUT':'POST',$headers,wp_json_encode($payload));$node=PLA_Core::get($idx);if($node){$d=$node['data'];$d['office_status']=is_wp_error($res)?'failed':'done';PLA_Core::update($idx,$d);}return is_wp_error($res)?PLA_Core::err('Đã tạo file nhưng chưa điền nội dung: '.$res->get_error_message(),502):['file'=>$idx,'drive_id'=>$fid];}
     static function tick(){
         if(self::cfg()['paused']) return;
