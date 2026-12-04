@@ -31,6 +31,52 @@ final class PLA_Benchmark {
         return PLA_Core::err('Danh mục OpenRouter chưa xác nhận model hỗ trợ JSON.', 422);
     }
 
+    // Only the current, independently graded structured suite is evidence for JSON routing.
+    // Never treat a small benchmark as proof of domain expertise.
+    static function rank(array $models, array $runs, int $now): array {
+        $stats=[];
+        foreach ($models as $model) {
+            $samples=[];
+            foreach ($runs as $run) {
+                $d=$run['data']??[];
+                $when=strtotime(($run['updated']??'').' UTC');
+                if (($run['state']??'')!=='done' || ($d['type']??'')!=='benchmark' ||
+                    ($d['suite']??'')!==self::SUITE || ($d['model']??'')!==$model ||
+                    ($d['exact_model']??'')!==$model || !$when || $when>$now || $now-$when>30*86400 ||
+                    ($d['total']??null)!==count(self::checks()) || !is_int($d['passed']??null) ||
+                    $d['passed']<0 || $d['passed']>$d['total'] || empty($d['generation'])) continue;
+                if (isset($samples[$d['generation']])) continue;
+                $samples[$d['generation']]=$d;
+                if(count($samples)>=5) break;
+            }
+            if(count($samples)<2) continue;
+            $n=count($samples);$passed=0;$total=0;$costs=[];$latencies=[];
+            foreach($samples as $d) {
+                $passed+=$d['passed'];$total+=$d['total'];
+                if(is_numeric($d['usage']['cost']??null) && (float)$d['usage']['cost']>=0) $costs[]=(float)$d['usage']['cost'];
+                if(is_numeric($d['latency_ms']??null) && (float)$d['latency_ms']>=0) $latencies[]=(float)$d['latency_ms'];
+            }
+            $stats[]=['model'=>$model,'samples'=>$n,'score'=>$passed/$total,
+                'mean_cost'=>count($costs)===$n?array_sum($costs)/$n:null,
+                'mean_latency_ms'=>count($latencies)===$n?array_sum($latencies)/$n:null];
+        }
+        // Optional metrics are tie-breakers only if comparable for the whole candidate set.
+        $compare_cost=!in_array(null,array_column($stats,'mean_cost'),true);
+        $compare_latency=!in_array(null,array_column($stats,'mean_latency_ms'),true);
+        usort($stats,function($a,$b) use($compare_cost,$compare_latency,$models) {
+            return ($b['score']<=>$a['score']) ?:
+                ($compare_cost?($a['mean_cost']<=>$b['mean_cost']):0) ?:
+                ($compare_latency?($a['mean_latency_ms']<=>$b['mean_latency_ms']):0) ?:
+                (array_search($a['model'],$models,true)<=>array_search($b['model'],$models,true));
+        });
+        return $stats;
+    }
+
+    static function evidence(array $models): array {
+        if (!$models) return [];
+        return self::rank($models,PLA_Core::rows('task',0,100),time());
+    }
+
     static function checks(): array {
         return [
             'total'=>array_sum([1207,395,664]) - 481,

@@ -34,3 +34,17 @@ same([1.0,-1.0], [PLA_Context_Search::dot($vectors[0],$vectors[1]), PLA_Context_
 same([], PLA_Context_Search::decode_vectors([['index'=>0,'embedding'=>[1]],['index'=>0,'embedding'=>[3]]], 2), 'PLA-006 duplicated batch indexes rejected');
 same([], PLA_Context_Search::decode_vectors([['embedding'=>[0,0]]], 1), 'PLA-006 zero-length embedding normalization rejected');
 same([], PLA_Context_Search::decode_vectors([['index'=>0,'embedding'=>[1]],['index'=>1,'embedding'=>[1,2]]], 2), 'PLA-006 mixed embedding dimensions rejected');
+
+$now=time();
+$sample=fn($model,$generation,$passed,$cost,$age=60,$exact=null)=>[
+    'state'=>'done','updated'=>gmdate('Y-m-d H:i:s',$now-$age),
+    'data'=>['type'=>'benchmark','suite'=>'structured-v1','model'=>$model,'exact_model'=>$exact??$model,'generation'=>$generation,
+        'passed'=>$passed,'total'=>4,'usage'=>['cost'=>$cost],'latency_ms'=>100],
+];
+$evidence=[$sample('test/weak','a',2,0.001),$sample('test/weak','b',2,0.001),
+    $sample('test/strong','c',4,0.002),$sample('test/strong','d',4,0.002),
+    $sample('test/stale','e',4,0.001,31*86400),$sample('test/stale','f',4,0.001,31*86400),
+    $sample('test/alias','g',4,0.001,60,'test/other'),$sample('test/alias','h',4,0.001,60,'test/other'),
+    $sample('test/duplicate','i',4,0.001),$sample('test/duplicate','i',4,0.001)];
+same(['test/strong','test/weak'],array_column(PLA_Benchmark::rank(['test/weak','test/strong','test/stale','test/alias','test/duplicate'],$evidence,$now),'model'),'PLA-005 rank uses fresh exact-model evidence and excludes duplicate generations');
+same(2,PLA_Benchmark::rank(['test/strong'],$evidence,$now)[0]['samples'],'PLA-005 requires at least two distinct measured runs');

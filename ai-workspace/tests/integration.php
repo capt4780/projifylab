@@ -430,6 +430,32 @@ try {
     for($i=0;$i<4;$i++) if(PLA_Memory_Store::next_pending()===$scan_new){$seen_new=true;break;}
     verify($seen_new,'PLA-006 scan advances past failed old job and crosses bounded pages');
     update_option('pla_memory_scan_cursor',$scan_saved,false);
+    // Structured benchmark routing must not use an unmeasured alias or a single test run.
+    foreach (['test/primary'=>2,'test/strong'=>4] as $model=>$pass) for($i=0;$i<2;$i++) {
+        PLA_Core::create('task',0,'Routing fixture',['type'=>'benchmark','suite'=>'structured-v1','model'=>$model,'exact_model'=>$model,'generation'=>$model.$i,'passed'=>$pass,'total'=>4,'usage'=>['cost'=>0.001]],'done');
+    }
+    ok(request('POST','/advanced-settings',['mode'=>'team','models'=>"test/primary\ntest/strong\ntest/third",'daily_calls'=>1000,'cross_review'=>true]));
+    verify(PLA_Advanced::route_model('plan')['model']==='test/strong' && PLA_Advanced::route_model('plan')['reason']==='structured_benchmark','PLA-005 routing uses measured structured evidence for plan');
+    verify(PLA_Advanced::route_model('draft')['reason']==='configured_order','PLA-005 narrow benchmark is not a general expertise score');
+    verify(PLA_Advanced::route_model('cross_review',['draft_model'=>'test/strong','review_model'=>'test/primary'])['model']==='test/third','PLA-005 cross-review chooses a distinct configured model');
+    verify(PLA_Advanced::route_model('cross_review',['draft_model'=>'test/strong','review_model'=>'test/primary','model_override'=>'test/third'])['model']==='test/third','PLA-005 retry preserves configured cross-review fallback');
+    $http_mode='team';
+    $cross_task=ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Team cross-check fixture']))['task'];
+    $custom_models=function($pre,$args,$url) use($agent,$other_agent){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $req=json_decode($args['body'],true);$system=$req['messages'][0]['content'];
+        $answer='Draft fixture';
+        if(str_contains($system,'Chọn R'))$answer=wp_json_encode(['R'=>$agent['id'],'A'=>$agent['id'],'V'=>$other_agent['id'],'plan'=>'Plan','criteria'=>['Check']]);
+        if(str_contains($system,'Bạn là người kiểm định'))$answer='{"pass":true,"findings":[],"summary":"Checked"}';
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>wp_generate_uuid4(),'model'=>$req['model'],'usage'=>[],'choices'=>[['message'=>['content'=>$answer]]]])];
+    };
+    add_filter('pre_http_request',$custom_models,11,3);
+    for($i=0;$i<4;$i++) PLA_Core::run($cross_task);
+    remove_filter('pre_http_request',$custom_models,11);
+    $cross=PLA_Core::get($cross_task);
+    verify($cross['state']==='needs_review' && $cross['data']['gate']==='ai_review_pass' && $cross['data']['cross_review']['distinct_model']===true && count($cross['data']['logs'])===4,'PLA-005 cross-review calls different models in separate checkpoints without claiming objective acceptance');
+    ok(request('POST','/advanced-settings',['mode'=>'team','models'=>'test/primary','daily_calls'=>1000,'cross_review'=>true]));
+    verify(PLA_Advanced::route_model('cross_review',['draft_model'=>'test/primary','review_model'=>'test/primary'])['model']==='','PLA-005 insufficient model diversity cannot be reported as cross-review');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
