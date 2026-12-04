@@ -78,6 +78,8 @@ jobs:
           PLA_TEST_WP_PATH="$wp_path" php -d memory_limit=128M ai-workspace/tests/bootstrap.php
       - name: Check pure functions
         run: php ai-workspace/tests/unit.php
+      - name: Verify concurrent HTTPS transport with a local barrier
+        run: bash ai-workspace/tests/parallel-fixture.sh
       - name: Check REST on real MariaDB
         run: php -d memory_limit=128M ai-workspace/tests/integration.php
       - name: Upgrade the v0.2.0 baseline on an isolated table prefix

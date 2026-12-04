@@ -39,11 +39,15 @@ final class PLA_Parallel_Review {
             $http=_wp_http_get_object();
             if($http->block_request(self::ENDPOINT))return array_fill_keys(array_keys($payloads),['error'=>'Hosting chặn kết nối OpenRouter.','uncertain'=>false]);
         }
+        return self::transport_at($payloads,$key,self::ENDPOINT,ABSPATH.WPINC.'/certificates/ca-bundle.crt');
+    }
+    // Private transport implementation. Only transport() supplies the production endpoint.
+    private static function transport_at(array $payloads,string $key,string $url,string $ca):array {
         $multi=curl_multi_init();$handles=[];$buffers=[];$results=[];$started=hrtime(true);
         try{
             foreach($payloads as $model=>$body){
                 $buffers[$model]='';
-                $h=curl_init(self::ENDPOINT);
+                $h=curl_init($url);
                 if($h===false){$results[$model]=['error'=>'Không khởi tạo được cURL.','uncertain'=>false];continue;}
                 $handles[$model]=$h;
                 $ok=curl_setopt_array($h,[
@@ -51,7 +55,7 @@ final class PLA_Parallel_Review {
                     CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$key,'Content-Type: application/json','X-Title: ProjifyLab'],
                     CURLOPT_CONNECTTIMEOUT_MS=>6000,CURLOPT_TIMEOUT_MS=>22000,
                     CURLOPT_FOLLOWLOCATION=>false,CURLOPT_MAXREDIRS=>0,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,
-                    CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_CAINFO=>ABSPATH.WPINC.'/certificates/ca-bundle.crt',
+                    CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_CAINFO=>$ca,
                     CURLOPT_NOSIGNAL=>true,CURLOPT_PROXY=>'',
                     CURLOPT_WRITEFUNCTION=>function($handle,string $chunk)use(&$buffers,$model){
                         if(strlen($buffers[$model])+strlen($chunk)>self::RESPONSE_LIMIT)return 0;
@@ -127,7 +131,7 @@ final class PLA_Parallel_Review {
         }
         // Trusted local PHP extension hook, intended for controlled transport fixtures in tests.
         // No API credentials are exposed to this hook; it cannot be set via REST or model output.
-        $raw=apply_filters('pla_parallel_review_fixture',null,$payloads);
+        $raw=PHP_SAPI==='cli'&&wp_get_environment_type()==='local'?apply_filters('pla_parallel_review_fixture',null,$payloads):null;
         try{if(!is_array($raw))$raw=self::transport($payloads,$key);}
         catch(Throwable $e){$raw=array_fill_keys($models,['error'=>'Lỗi kết nối song song; cần đối soát.','uncertain'=>true]);}
         $reviews=[];$uncertain=false;

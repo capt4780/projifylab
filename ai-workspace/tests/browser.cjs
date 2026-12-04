@@ -149,6 +149,19 @@ async function checkLayout(page, label) {
         await page.getByRole('status').filter({ hasText: 'Đã lưu.' }).waitFor();
         assert.equal((await rest(page, 'advanced-settings')).embedding_model, '');
         console.log('PASS PLA-UI embedding settings saved, loaded and disabled');
+        await page.locator('[name="cross_review"]').check();
+        await page.locator('[name="parallel_review"]').check();
+        await page.getByRole('button',{name:'Lưu điều phối'}).click();
+        await page.getByRole('status').filter({hasText:'Đã lưu.'}).waitFor();
+        assert.equal((await rest(page,'advanced-settings')).parallel_review,true);
+        await page.reload();
+        await page.locator('[data-act="nav"][data-id="settings"]').click();
+        assert.equal(await page.locator('[name="parallel_review"]').isChecked(),true);
+        await page.locator('[name="cross_review"]').uncheck();
+        await page.getByRole('button',{name:'Lưu điều phối'}).click();
+        await page.getByRole('status').filter({hasText:'Đã lưu.'}).waitFor();
+        assert.equal((await rest(page,'advanced-settings')).parallel_review,false);
+        console.log('PASS PLA-UI parallel review opt-in and cross-review dependency');
         // Knowledge Center: create and edit a company-wide record on a narrow viewport.
         await page.setViewportSize({width:320,height:640});
         await page.locator('.mobile-only').click();

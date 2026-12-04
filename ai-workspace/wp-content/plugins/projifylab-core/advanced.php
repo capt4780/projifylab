@@ -369,6 +369,7 @@ final class PLA_Advanced {
                 $chain = PLA_Core::chain($node['parent']);
                 if (!$chain || !PLA_Workspace::allows_ai($chain[2]) || !in_array($node['state'], ['failed','interrupted'], true)) return PLA_Core::err('Không thể thử lại tác vụ này.', 409);
                 $data = $node['data'];
+                if (($data['parallel_status']??'')==='dispatching') return PLA_Core::err('Lượt kiểm định song song chưa đối soát. Không tự phát lại; kiểm tra nhà cung cấp trước khi tạo yêu cầu mới.',409);
                 if (in_array($data['stage']??'', ['complete','provider_returned'],true)) return PLA_Core::err('Cần đối soát kết quả trước khi thử lại.',409);
                 if ($node['state'] === 'interrupted' && ($r->get_json_params()['acknowledge_uncertain'] ?? null) !== true) {
                     return PLA_Core::err('Xác nhận đã kiểm tra lịch sử nhà cung cấp và chấp nhận khả năng tính phí lại.', 409);

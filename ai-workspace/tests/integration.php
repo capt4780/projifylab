@@ -783,6 +783,8 @@ try {
     ok(request('POST','/advanced-settings',['mode'=>'team','daily_calls'=>min(1000,$before+1)]));
     verify(is_wp_error(PLA_Advanced::reserve(2))&&(int)get_option($call_option)===$before,'PLA-005 insufficient two-call budget reserves neither call');
     ok(request('POST','/advanced-settings',['mode'=>'team','daily_calls'=>1000]));
+    $abandoned=PLA_Core::create('task',$parallel_conv,'Abandoned parallel fixture',['type'=>'chat','stage'=>'review','parallel_attempted'=>true,'parallel_status'=>'dispatching'],'interrupted');
+    verify(request('POST','/retry/'.$abandoned,['acknowledge_uncertain'=>true])->get_status()===409,'PLA-008 uncertain parallel dispatch cannot silently replay as sequential review');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

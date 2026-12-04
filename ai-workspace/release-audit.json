@@ -43,8 +43,8 @@
       "id": "PLA-005",
       "name": "Adaptive AI",
       "status": "PARTIAL",
-      "implemented": "Benchmark JSON, chọn model dựa bằng chứng, đối chứng model thứ ba",
-      "remaining": "Song song thực sự, benchmark chuyên ngành và API thật"
+      "implemented": "Benchmark JSON, routing, đối chứng và cURL multi cho hai model kiểm định",
+      "remaining": "Song song thực thi/nhiều tác vụ khác, benchmark chuyên ngành, nghiệm thu transport và API thật"
     },
     {
       "id": "PLA-006",
