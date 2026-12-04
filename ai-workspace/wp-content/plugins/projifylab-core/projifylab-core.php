@@ -101,13 +101,15 @@ final class PLA_Core {
         if (!in_array($enterprise['id'],array_column($result['enterprise'],'id'),true)) $result['enterprise'][] = $enterprise;
         $result['project'] = self::rows('project', $enterprise['id'], 100);
         $result['agent'] = self::rows('agent', $enterprise['id'], 100);
+        $result['memory'] = self::rows('memory', $enterprise['id'], 60);
         $project = self::get((int)$r->get_param('project'));
         if (!$project || $project['kind'] !== 'project' || $project['state'] !== 'active' || $project['parent'] !== $enterprise['id']) {
             $project = current(array_filter($result['project'], fn($node) => $node['state'] === 'active'));
         }
         if (!$project) return $result;
         if (!in_array($project['id'],array_column($result['project'],'id'),true)) $result['project'][] = $project;
-        foreach (['conversation','file','decision','requirement','skill','memory','automation','artifact'] as $kind) $result[$kind] = self::rows($kind, $project['id'], 60);
+        foreach (['conversation','file','decision','requirement','skill','automation','artifact'] as $kind) $result[$kind] = self::rows($kind, $project['id'], 60);
+        $result['memory'] = array_merge(self::rows('memory',$project['id'],60),$result['memory']);
         $conversation = self::get((int)$r->get_param('conversation'));
         if ($conversation && $conversation['kind']==='conversation' && $conversation['parent']===$project['id'] &&
             !in_array($conversation['id'],array_column($result['conversation'],'id'),true)) $result['conversation'][]=$conversation;

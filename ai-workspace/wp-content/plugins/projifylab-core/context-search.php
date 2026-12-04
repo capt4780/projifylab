@@ -14,13 +14,25 @@ final class PLA_Context_Search {
 
     static function candidates(int $project_id): array {
         $records = [];
+        $scope = PLA_Advanced::project($project_id);
+        if (!$scope || !PLA_Workspace::allows_ai($scope[1])) return $records;
         foreach (self::KINDS as $kind) {
-            $records[$kind] = array_values(array_filter(
-                PLA_Core::rows($kind, $project_id, 40),
-                fn($node) => $node['state'] === 'active' && !empty($node['data']['share_ai'])
-            ));
+            $records[$kind] = self::shared($kind, $project_id);
+        }
+        // Keep company-wide memory explicitly separate from project records.
+        $company = self::shared('memory', $scope[1]['id']);
+        $project = $records['memory'];
+        $records['memory'] = [];
+        for ($i=0;$i<max(count($project),count($company));$i++) {
+            if (isset($project[$i])) $records['memory'][] = $project[$i];
+            if (isset($company[$i])) $records['memory'][] = $company[$i];
         }
         return $records;
+    }
+
+    private static function shared(string $kind, int $parent): array {
+        return array_values(array_filter(PLA_Core::rows($kind,$parent,40),
+            fn($node)=>$node['state']==='active' && !empty($node['data']['share_ai'])));
     }
 
     static function version(array $record): int {
@@ -68,7 +80,7 @@ final class PLA_Context_Search {
         $inputs = [$query];
         foreach ($documents as &$document) {
             $record = $document['record'];
-            $document['cache_key'] = self::cache_key($project_id, $record['id']);
+            $document['cache_key'] = self::cache_key($record['parent'], $record['id']);
             $document['digest'] = hash('sha256', self::version($record) . "\0" . $document['input']);
             $cached = get_transient($document['cache_key']);
             if (is_array($cached) && ($cached['requested_model'] ?? null) === $model && ($cached['digest'] ?? null) === $document['digest']) {
@@ -97,7 +109,8 @@ final class PLA_Context_Search {
         foreach ($documents as $document) {
             $record = $document['record'];
             $current = PLA_Core::get($record['id']);
-            if (!$current || $current['parent'] !== $project_id || $current['state'] !== 'active' ||
+            if (!$current || $current['parent'] !== $record['parent'] || $current['kind'] !== $record['kind'] ||
+                ($current['parent'] !== $project_id && !($current['kind']==='memory' && $current['parent']===$scope[1]['id'])) || $current['state'] !== 'active' ||
                 empty($current['data']['share_ai']) || self::version($current) !== self::version($record)) continue;
             if (isset($document['cached'])) {
                 $cache = $document['cached'];

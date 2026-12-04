@@ -42,10 +42,16 @@ final class PLA_Advanced {
         if (!in_array($kind, ['decision','requirement','skill','memory','automation'], true)) return PLA_Core::err('Loại dữ liệu không hợp lệ.');
         $id = (int)($input['id'] ?? 0);
         $project = (int)($input['project'] ?? 0);
-        $lock = $kind === 'automation' && $id ? 'automation:' . $id : 'records:' . $project;
-        $saved = PLA_Workspace::locked($lock, fn() => PLA_Workspace::transaction(function () use ($input, $kind, $id, $project) {
+        $enterprise = (int)($input['enterprise'] ?? 0);
+        if ($enterprise && ($project || $kind !== 'memory')) return PLA_Core::err('Bộ nhớ doanh nghiệp cần đúng một phạm vi.', 422);
+        $scope_id = $enterprise ?: $project;
+        $lock = $kind === 'automation' && $id ? 'automation:' . $id : 'records:' . $scope_id;
+        $saved = PLA_Workspace::locked($lock, fn() => PLA_Workspace::transaction(function () use ($input, $kind, $id, $project, $enterprise, $scope_id) {
             $old = $id ? PLA_Core::get($id) : null;
-            if (!self::project($project) || ($id && (!$old || $old['parent'] !== $project || $old['kind'] !== $kind))) return PLA_Core::err('Sai phạm vi dự án.', 404);
+            $scope = $enterprise ? PLA_Core::get($enterprise) : null;
+            $valid = $enterprise ? ($scope && $scope['kind']==='enterprise' && $scope['parent']===0 && $scope['state']==='active') : (bool)self::project($project);
+            if (!$valid || ($id && (!$old || $old['parent'] !== $scope_id || $old['kind'] !== $kind))) return PLA_Core::err('Sai phạm vi bộ nhớ hoặc dự án.', 404);
+            if ($old && $kind==='memory' && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bộ nhớ đã thay đổi.',409);
             $title = PLA_Core::text($input['title'] ?? '', 200);
             $content = PLA_Core::text($input['content'] ?? '', 20000);
             $state = $input['state'] ?? 'active';
@@ -69,13 +75,13 @@ final class PLA_Advanced {
                 $version = PLA_Core::create('record_version', $id, $old['title'], $old['data'] + ['previous_state'=>$old['state']], 'archived');
                 if (!$version || !PLA_Core::update($id, $data, $state, $title)) return PLA_Workspace::write_error();
             } else {
-                $id = PLA_Core::create($kind, $project, $title, $data, $state);
+                $id = PLA_Core::create($kind, $scope_id, $title, $data, $state);
             }
             if (!$id || !PLA_Workspace::audit('record.saved', $id, ['kind'=>$kind,'version'=>$data['version'],'locked'=>$data['locked']])) return PLA_Workspace::write_error();
             return PLA_Core::get($id);
         }));
         if ($id && !is_wp_error($saved) && in_array($kind, PLA_Context_Search::KINDS, true)) {
-            PLA_Context_Search::invalidate($project, $id);
+            PLA_Context_Search::invalidate($scope_id, $id);
         }
         return $saved;
     }
@@ -106,6 +112,7 @@ final class PLA_Advanced {
                     'ref' => $kind . ':' . $node['id'] . '@' . $version,
                     'title' => $node['title'], 'content' => mb_substr($text,0,2000), 'kind'=>$kind,
                     'locked' => (bool)($node['data']['locked'] ?? false), 'score' => $score,
+                    'scope' => $node['parent'] === $e['id'] ? 'enterprise' : 'project',
                     'source' => $node['data']['source'] ?? '',
                 ];
             }

@@ -393,6 +393,23 @@ try {
     verify(!PLA_Advanced::has_private_locked_requirement($guard_project), 'PLA-007 archived private lock does not block active project');
     PLA_Core::create('requirement',$guard_project,'New private lock after first page',['locked'=>true,'share_ai'=>false]);
     verify(PLA_Advanced::has_private_locked_requirement($guard_project), 'PLA-007 second-page private lock also blocks quality pass');
+    // Enterprise memory is opt-in, shared only by projects belonging to the same enterprise.
+    $company_memory=ok(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','title'=>'Company policy','content'=>'COMPANY_MEMORY_SENTINEL','share_ai'=>true]));
+    ok(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','title'=>'Private policy','content'=>'COMPANY_PRIVATE_SENTINEL','share_ai'=>false]));
+    ok(request('POST','/records',['enterprise'=>$foreign,'kind'=>'memory','title'=>'Other policy','content'=>'COMPANY_FOREIGN_SENTINEL','share_ai'=>true]));
+    $company_chain=PLA_Core::chain($conversation);
+    $company_context=wp_json_encode(PLA_Advanced::context($company_chain[1],$company_chain[2],$company_chain[0],'Company policy'));
+    verify(str_contains($company_context,'COMPANY_MEMORY_SENTINEL') && !str_contains($company_context,'COMPANY_PRIVATE_SENTINEL') && !str_contains($company_context,'COMPANY_FOREIGN_SENTINEL'),'PLA-006 enterprise memory respects company scope and per-record consent');
+    $sibling_record=PLA_Core::get($sibling);
+    $sibling_context=wp_json_encode(PLA_Advanced::context($sibling_record,$company_chain[2],$company_chain[0],'Company policy'));
+    verify(str_contains($sibling_context,'COMPANY_MEMORY_SENTINEL'),'PLA-006 sibling project inherits authorized enterprise memory');
+    $scope_state=ok(request('GET','/state',[],['enterprise'=>$enterprise,'project'=>$project]));
+    verify(in_array($company_memory['id'],array_column($scope_state['memory'],'id'),true),'PLA-006 enterprise memory available in Knowledge Center state');
+    verify(request('POST','/records',['enterprise'=>$foreign,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Moved','version'=>1])->get_status()===404,'PLA-006 enterprise memory cannot be moved across companies');
+    verify(request('POST','/records',['enterprise'=>$enterprise,'project'=>$project,'kind'=>'memory','title'=>'Ambiguous'])->get_status()===422,'PLA-006 ambiguous memory scope rejected');
+    verify(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Stale','version'=>0])->get_status()===409,'PLA-006 stale enterprise memory update rejected');
+    $revoked=ok(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Company policy','content'=>'COMPANY_MEMORY_SENTINEL','version'=>1,'share_ai'=>false]));
+    verify($revoked['data']['version']===2 && !str_contains(wp_json_encode(PLA_Advanced::context($company_chain[1],$company_chain[2],$company_chain[0],'Company policy')),'COMPANY_MEMORY_SENTINEL'),'PLA-006 enterprise memory revocation removes it from future context');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
