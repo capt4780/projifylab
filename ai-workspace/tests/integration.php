@@ -440,6 +440,48 @@ try {
     verify(request('POST','/artifact/'.$artifact_id.'/restore',$restore_input)->get_status()===409,'PLA-009 stale restore cannot overwrite newer revision');
     $previous_uploads=$upload_attempts;
     verify(request('POST','/artifact',array_replace($edit_artifact,['base_version'=>3,'action'=>'branch','source_version'=>999]))->get_status()===404&&$upload_attempts===$previous_uploads,'PLA-009 invalid branch source rejected before Drive upload');
+    // Drive-primary old conversation segments: verify remote and local bytes before explicit eviction.
+    $archive_conv=ok(request('POST','/conversation',['project'=>$project]))['id'];
+    for($i=0;$i<142;$i++) PLA_Core::message($archive_conv,$i%2===0?'user':'assistant','Archive fixture '.$i,'test/archive');
+    $archive_rows=PLA_Core::hist($archive_conv,200);
+    $older=array_slice($archive_rows,0,40);
+    $archive_last=(int)end($older)['id'];
+    $archive_payload=wp_json_encode(['format'=>'projifylab.conversation.v1','conversation'=>$archive_conv,'project'=>$project,'enterprise'=>$enterprise,
+        'previous'=>0,'last'=>$archive_last,'messages'=>$older],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $drive_files['old-archive-fixture']=$archive_payload;
+    $archive_hash=hash('sha256',$archive_payload);
+    $archive_segment=PLA_Core::create('memory_segment',$archive_conv,'Archive retention fixture',['previous'=>0,'last'=>$archive_last,'drive_id'=>'old-archive-fixture',
+        'sha256'=>$archive_hash,'verified_at'=>gmdate('c')],'active');
+    $archive_node=PLA_Core::get($archive_conv);$archive_meta=$archive_node['data'];$archive_meta['drive_cursor']=$archive_last;$archive_meta['sync_pending']=true;
+    PLA_Core::update($archive_conv,$archive_meta);
+    $archive_input=['segment'=>$archive_segment,'sha256'=>$archive_hash,'confirm'=>true];
+    $read_archive=ok(request('GET','/memory-archive/'.$archive_conv,[],['segment'=>$archive_segment]));
+    verify($read_archive['messages']===$older&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 remote archive read does not rehydrate or change local rows');
+    verify(request('GET','/memory-archive/'.$foreign_conversation,[],['segment'=>$archive_segment])->get_status()===404,'PLA-006 archived read is scoped');
+    verify(request('POST','/memory-compact/'.$archive_conv,array_replace($archive_input,['confirm'=>false]))->get_status()===422,'PLA-006 eviction needs explicit owner confirmation');
+    $drive_mode='offline';
+    verify(request('POST','/memory-compact/'.$archive_conv,$archive_input)->is_error()&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 Drive outage prevents deletion');
+    $drive_mode='online';
+    $drive_files['old-archive-fixture'].='corruption';
+    verify(request('POST','/memory-compact/'.$archive_conv,$archive_input)->is_error()&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 remote corruption prevents deletion');
+    $drive_files['old-archive-fixture']=$archive_payload;
+    $wpdb->update(PLA_Core::messages(),['content'=>'Local modification'],['id'=>(int)$older[0]['id']]);
+    verify(request('POST','/memory-compact/'.$archive_conv,$archive_input)->get_status()===409&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 local mismatch prevents deletion');
+    $wpdb->update(PLA_Core::messages(),['content'=>$older[0]['content']],['id'=>(int)$older[0]['id']]);
+    $compacted=ok(request('POST','/memory-compact/'.$archive_conv,$archive_input));
+    verify($compacted['removed']===40&&PLA_Core::hist($archive_conv,200)===array_slice($archive_rows,40),'PLA-006 compaction preserves all 102 recent messages');
+    verify(ok(request('POST','/memory-compact/'.$archive_conv,$archive_input))['removed']===0,'PLA-006 repeated compaction is idempotent');
+    verify(ok(request('GET','/memory-archive/'.$archive_conv,[],['segment'=>$archive_segment]))['messages']===$older,'PLA-006 archived content stays readable without MySQL copy');
+    verify(ok(request('POST','/memory-segments/'.$archive_conv,['segment'=>$archive_segment]))['restored']===40&&PLA_Core::hist($archive_conv,200)===$archive_rows,'PLA-006 restore after compaction preserves all exact rows');
+    // Too-recent segments cannot be evicted, even if their content is valid.
+    $tail=array_slice($archive_rows,40,40);$tail_last=(int)end($tail)['id'];
+    $tail_payload=wp_json_encode(['format'=>'projifylab.conversation.v1','conversation'=>$archive_conv,'project'=>$project,'enterprise'=>$enterprise,
+        'previous'=>$archive_last,'last'=>$tail_last,'messages'=>$tail],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $drive_files['recent-archive-fixture']=$tail_payload;$tail_hash=hash('sha256',$tail_payload);
+    $tail_segment=PLA_Core::create('memory_segment',$archive_conv,'Recent retention fixture',['previous'=>$archive_last,'last'=>$tail_last,'drive_id'=>'recent-archive-fixture',
+        'sha256'=>$tail_hash,'verified_at'=>gmdate('c')],'active');
+    $archive_meta['drive_cursor']=$tail_last;PLA_Core::update($archive_conv,$archive_meta);
+    verify(request('POST','/memory-compact/'.$archive_conv,['segment'=>$tail_segment,'sha256'=>$tail_hash,'confirm'=>true])->get_status()===409&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 local retention cannot fall below 100 newer messages');
     remove_filter('pre_http_request',$drive,20);
     delete_transient('pla_google_access');
 

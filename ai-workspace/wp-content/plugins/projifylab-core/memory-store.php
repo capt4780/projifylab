@@ -3,9 +3,12 @@ if (!defined('ABSPATH')) exit;
 
 final class PLA_Memory_Store {
     private const BATCH = 40;
+    private const RETAIN_LOCAL = 100;
 
     static function register(): void {
         PLA_Core::route('/memory-segments/(?P<id>\d+)', 'GET,POST', [self::class, 'endpoint']);
+        PLA_Core::route('/memory-archive/(?P<id>\d+)', 'GET', [self::class, 'archive']);
+        PLA_Core::route('/memory-compact/(?P<id>\d+)', 'POST', [self::class, 'compact']);
     }
 
     static function endpoint($request) {
@@ -114,12 +117,12 @@ final class PLA_Memory_Store {
         });
     }
 
-    private static function restore(int $conversation, array $segment) {
+    private static function verified_archive(int $conversation, array $segment) {
         $token = PLA_Core::google_token();
         if (is_wp_error($token)) return $token;
         $remote = self::read($token, $segment['data']['drive_id']);
         if (is_wp_error($remote)) return $remote;
-        if (!hash_equals($segment['data']['sha256'], hash('sha256', $remote))) return PLA_Core::err('Đoạn Drive không khớp checksum.', 422);
+        if (!is_string($remote)||strlen($remote)>8*1024*1024||!hash_equals($segment['data']['sha256'], hash('sha256', $remote))) return PLA_Core::err('Đoạn Drive không khớp checksum hoặc vượt giới hạn.', 422);
         $archive = json_decode($remote, true);
         $chain = PLA_Core::chain($conversation);
         if (!$chain || ($archive['format'] ?? '') !== 'projifylab.conversation.v1' || ($archive['conversation'] ?? null) !== $conversation ||
@@ -138,6 +141,13 @@ final class PLA_Memory_Store {
             $last=(int)$message['id'];
         }
         if ($last!==(int)$archive['last']) return PLA_Core::err('Checkpoint Drive không khớp.',422);
+        return $archive;
+    }
+
+    private static function restore(int $conversation, array $segment) {
+        return PLA_Workspace::locked('sync:' . $conversation,function()use($conversation,$segment){
+        $archive=self::verified_archive($conversation,$segment);
+        if(is_wp_error($archive))return $archive;
         return PLA_Workspace::locked('conversation:' . $conversation, fn() => PLA_Workspace::transaction(function () use ($conversation, $archive, $segment) {
             global $wpdb;
             $chain=PLA_Core::chain($conversation);
@@ -161,8 +171,92 @@ final class PLA_Memory_Store {
                 $restored++;
             }
             if (!PLA_Workspace::audit('memory.restored', $conversation, ['segment'=>$segment['id'],'messages'=>$restored])) return PLA_Workspace::write_error();
+            if(!empty($segment['data']['compacted_at'])){
+                $fresh=PLA_Core::get_for_update($segment['id']);
+                $meta=$fresh['data'];unset($meta['compacted_at'],$meta['compacted_count']);
+                if(!PLA_Core::update($segment['id'],$meta))return PLA_Workspace::write_error();
+            }
             return ['restored'=>$restored,'segment'=>$segment['id']];
         }));
+        });
+    }
+
+    private static function scoped_segment(int $conversation,int $id) {
+        $node=PLA_Core::get($id);
+        if(!$node||$node['kind']!=='memory_segment'||$node['parent']!==$conversation||$node['state']!=='active'||
+           empty($node['data']['verified_at'])||!is_string($node['data']['sha256']??null)||
+           !preg_match('/^[a-f0-9]{64}$/D',$node['data']['sha256'])||!is_string($node['data']['drive_id']??null)||!$node['data']['drive_id'])
+            return PLA_Core::err('Không tìm thấy đoạn Drive đã xác minh trong hội thoại.',404);
+        return $node;
+    }
+
+    static function archive($request) {
+        global $wpdb;
+        $conversation=(int)$request['id'];
+        if(!PLA_Core::chain($conversation))return PLA_Core::err('Hội thoại không khả dụng.',404);
+        $id=(int)$request->get_param('segment');
+        if($id){
+            $segment=self::scoped_segment($conversation,$id);
+            if(is_wp_error($segment))return $segment;
+            $archive=self::verified_archive($conversation,$segment);
+            if(is_wp_error($archive))return $archive;
+            return ['segment'=>$segment['id'],'sha256'=>$segment['data']['sha256'],'messages'=>$archive['messages'],
+                'compacted'=>!empty($segment['data']['compacted_at'])];
+        }
+        $before=(int)$request->get_param('before');
+        $table=PLA_Core::table();
+        $filter=$before>0?$wpdb->prepare(' AND id<%d',$before):'';
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE kind='memory_segment' AND parent=%d AND state='active'".$filter." ORDER BY id DESC LIMIT 21",$conversation),ARRAY_A);
+        if($wpdb->last_error||!is_array($rows))return PLA_Core::err('Không đọc được chỉ mục Drive.',503);
+        $more=count($rows)>20;$rows=array_slice($rows,0,20);
+        $segments=array_map([PLA_Core::class,'row'],$rows);
+        return ['segments'=>$segments,'next_before'=>$more?(int)end($segments)['id']:null,'retain_local'=>self::RETAIN_LOCAL];
+    }
+
+    // Owner-triggered eviction only, never part of automatic sync. Keep a full recent
+    // context window and verify both the remote archive and every local row before deleting.
+    static function compact($request) {
+        global $wpdb;
+        $conversation=(int)$request['id'];$input=$request->get_json_params()??[];
+        if(($input['confirm']??null)!==true||!is_string($input['sha256']??null))
+            return PLA_Core::err('Cần xác nhận giải phóng bản sao MySQL đã kiểm chứng.',422);
+        if(!PLA_Core::chain($conversation))return PLA_Core::err('Hội thoại không khả dụng.',404);
+        $id=(int)($input['segment']??0);
+        return PLA_Workspace::locked('sync:'.$conversation,function()use($conversation,$id,$input){
+            $segment=self::scoped_segment($conversation,$id);if(is_wp_error($segment))return $segment;
+            if(!hash_equals($segment['data']['sha256'],$input['sha256']))return PLA_Core::err('Phiên bản đoạn lưu trữ đã đổi.',409);
+            $archive=self::verified_archive($conversation,$segment);if(is_wp_error($archive))return $archive;
+            return PLA_Workspace::locked('conversation:'.$conversation,fn()=>PLA_Workspace::transaction(function()use($conversation,$segment,$archive){
+                global $wpdb;
+                $chain=PLA_Core::chain($conversation);
+                if(!$chain||$chain[1]['id']!==$archive['project']||$chain[2]['id']!==$archive['enterprise'])
+                    return PLA_Core::err('Phạm vi hội thoại đã thay đổi.',409);
+                $current=PLA_Core::get_for_update($conversation);
+                $fresh=PLA_Core::get_for_update($segment['id']);
+                if(!$current||!$fresh||$fresh['state']!=='active'||$fresh['parent']!==$conversation||
+                    $fresh['data']!==$segment['data']||(int)($current['data']['drive_cursor']??0)<(int)$archive['last'])
+                    return PLA_Core::err('Checkpoint hoặc đoạn Drive đã thay đổi.',409);
+                $table=PLA_Core::messages();$last=(int)$archive['last'];
+                $recent=$wpdb->get_col($wpdb->prepare("SELECT id FROM $table WHERE conversation=%d AND id>%d ORDER BY id DESC LIMIT %d",$conversation,$last,self::RETAIN_LOCAL));
+                if($wpdb->last_error||count($recent)<self::RETAIN_LOCAL)return PLA_Core::err('Phải giữ ít nhất 100 tin nhắn mới hơn trong MySQL.',409);
+                $rows=$wpdb->get_results($wpdb->prepare("SELECT id,role,content,model,created FROM $table WHERE conversation=%d AND id>%d AND id<=%d ORDER BY id ASC FOR UPDATE",
+                    $conversation,(int)$archive['previous'],$last),ARRAY_A);
+                if($wpdb->last_error||!is_array($rows))return PLA_Core::err('Không đọc được bản sao cục bộ.',503);
+                if(!$rows&&!empty($fresh['data']['compacted_at']))return ['removed'=>0,'segment'=>$fresh['id'],'retained'=>self::RETAIN_LOCAL];
+                if(count($rows)!==count($archive['messages']))return PLA_Core::err('Bản sao cục bộ không đầy đủ. Khôi phục và đối chiếu trước.',409);
+                foreach($rows as $i=>$row){
+                    $expected=$archive['messages'][$i];
+                    if((int)$row['id']!==(int)$expected['id']||$row['content']!==$expected['content']||$row['role']!==$expected['role']||
+                        $row['model']!==$expected['model']||$row['created']!==$expected['created'])
+                        return PLA_Core::err('Dữ liệu cục bộ khác Drive; không xóa.',409);
+                }
+                $removed=$wpdb->query($wpdb->prepare("DELETE FROM $table WHERE conversation=%d AND id>%d AND id<=%d",$conversation,(int)$archive['previous'],$last));
+                if($removed!==count($rows))return PLA_Workspace::write_error();
+                $meta=$fresh['data'];$meta['compacted_at']=gmdate('c');$meta['compacted_count']=$removed;
+                if(!PLA_Core::update($fresh['id'],$meta)||!PLA_Workspace::audit('memory.compacted',$conversation,['segment'=>$fresh['id'],'messages'=>$removed,'sha256'=>$meta['sha256']]))return PLA_Workspace::write_error();
+                return ['removed'=>$removed,'segment'=>$fresh['id'],'retained'=>self::RETAIN_LOCAL];
+            }));
+        });
     }
 
     private static function segment(int $conversation, int $cursor): ?array {
@@ -172,7 +266,7 @@ final class PLA_Memory_Store {
 
     private static function read(string $token, string $file) {
         return PLA_Core::request('https://www.googleapis.com/drive/v3/files/' . rawurlencode($file) . '?alt=media', 'GET',
-            ['Authorization'=>'Bearer ' . $token], null, 20, false);
+            ['Authorization'=>'Bearer ' . $token], null, 20, false, 8*1024*1024+1);
     }
 
     private static function mark(int $id, int $last) {

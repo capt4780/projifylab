@@ -50,8 +50,8 @@
       "id": "PLA-006",
       "name": "Unified Context",
       "status": "PARTIAL",
-      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive và restore",
-      "remaining": "Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ và migration/restore thật"
+      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, đồng bộ Drive, đọc archive phân trang, giải phóng bản sao cũ có xác minh và restore",
+      "remaining": "Drive primary cho toàn bộ tầng bộ nhớ, tự động hóa an toàn, truy xuất dài hạn vào AI và nghiệm thu Drive/backup thật"
     },
     {
       "id": "PLA-007",
