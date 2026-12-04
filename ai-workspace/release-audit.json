@@ -71,7 +71,7 @@
       "id": "PLA-009",
       "name": "Artifacts",
       "status": "PARTIAL",
-      "implemented": "Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers",
+      "implemented": "Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers; tạo shape vector, chỉnh thuộc tính, undo/redo và viewport preview",
       "remaining": "Media, editor thiết kế nâng cao, developer sandbox/build, API thật"
     },
     {

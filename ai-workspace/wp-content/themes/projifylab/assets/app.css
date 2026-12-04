@@ -41,3 +41,5 @@
 .svg-tools input,.svg-tools select {width:100%;min-width:0}
 .svg-properties {border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
 @media(max-width:420px){.svg-tools {grid-template-columns:1fr}}
+
+.artifact-preview-host{max-width:100%;min-width:0;overflow:auto;overscroll-behavior:contain}.artifact-preview-host .artifact-frame{display:block;max-width:none;height:420px}.artifact-preview-host:empty{display:none}

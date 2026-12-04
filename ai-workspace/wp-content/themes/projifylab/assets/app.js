@@ -128,7 +128,7 @@ case 'setup-source-remove':
     db.agent.push(...page.items);workforceExhausted=!page.next;render(true);break;
 }
 case 'profile':agentId=Number(id);panel='profile';tab=0;render(true);break;case 'tab':tab=Number(id);render(true);break;case 'close-panel':panel=null;render(true);break;case 'agent-chat':selectedAgent=Number(id);panel=null;view='chat';render();break;case 'choose-agent':show('Điều phối nhân sự',btn('Tự động','agent-select','bolt','outline','0')+agents().map(a=>`<button class="navitem" data-act="agent-select" data-id="${a.id}">${brain()}<span>${esc(a.data.code)} · ${esc(a.title)}</span></button>`).join(''));break;case 'agent-select':selectedAgent=Number(id);close();break;case 'prompt':draft=(draft||'')+id;render(true);root.querySelector('#prompt')?.focus();break;case 'voice':{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Trình duyệt chưa hỗ trợ nhận diện giọng nói.');break;}let r=new SR();r.lang='vi-VN';r.onresult=e=>{draft+=(draft?' ':'')+e.results[0][0].transcript;render(true);};r.onerror=()=>toast('Không nhận được giọng nói.');r.start();toast('Đang nghe…');break;}case 'search':show('Tìm kiếm',`<form id="search-form" class="stack">${field('Từ khóa','q',query)}<button class="btn primary">Tìm</button></form>`);break;case 'notifications':show('Thông báo',db.task.filter(t=>['failed','interrupted','done'].includes(t.state)).slice(0,20).map(t=>`<div class="listline"><div class="grow">${esc(t.title)}<br><small>${stateLabel[t.state]}</small></div></div>`).join('')||empty('Chưa có thông báo','Kết quả tác vụ sẽ xuất hiện ở đây.'));break;case 'upload':if(!pid){toast('Chọn dự án trước khi tải file.');break;}show('Thêm tài liệu',`<form id="upload-form" class="stack"><label class="field">File (tối đa 8 MB)<input type="file" name="file" required></label><label class="field">Loại tệp<select name="category"><option value="knowledge">Tài liệu</option><option value="brand">Ảnh thương hiệu (PNG, JPEG, WebP, tối đa 1 MB)</option></select></label><p class="muted">Tải trực tiếp lên Google Drive qua API; chưa đưa nội dung file vào ngữ cảnh AI.</p><button class="btn primary">Tải lên</button></form>`);break;case 'sync':if(!cid){toast('Chọn hội thoại trước.');break;}const sync=await api('sync/'+cid,'POST',{});await refresh();toast(sync.pending?'Đã xác minh một đoạn. Còn tin nhắn chờ đồng bộ.':'Đã đồng bộ đến tin nhắn '+sync.checkpoint+'.');break;case 'models':show('Danh mục model','<p class="status">Đang tải từ OpenRouter…</p>');{let d=await api('models');show('Danh mục model',`<input id="model-search" class="searchbox" placeholder="Lọc model"><div id="model-list" class="stack">${(d.data||[]).slice(0,500).map(m=>`<div class="listline" data-model="${attr(m.id)}"><div class="grow"><strong>${esc(m.name||m.id)}</strong><br><small>${esc(m.id)}</small></div>${btn('Chọn','model-select','','small',m.id)}</div>`).join('')}</div>`);}break;case 'model-select':settings=await api('settings','POST',{model:id});close();toast('Đã lưu model.');break;case 'github':show('GitHub repositories','<p class="status">Đang kiểm tra kết nối…</p>');{let d=await api('github');show('GitHub repositories',(d.repositories||[]).map(r=>`<div class="listline"><div class="grow">${esc(r.name)}<br><small>${esc(r.branch)}</small></div></div>`).join('')||empty('Chưa có repo','Kiểm tra quyền GitHub App.'));}break;case 'workflow':show('Chạy GitHub workflow',`<form id="workflow-form" class="stack">${field('Repository','repo','','text','owner/repository')}${field('Workflow file hoặc ID','workflow','','text','build.yml')}${field('Branch / tag','ref','')}<label class="checkline"><input type="checkbox" name="confirm" required> Tôi xác nhận chạy workflow này.</label><button class="btn primary">Gửi GitHub</button></form>`);break;case 'run':await runTask(Number(id));break;case 'close-modal':close();break;case 'reload':location.reload();break;}}
-root.addEventListener('input',e=>{if(e.target.matches('#advanced-artifact textarea[name=content]'))e.target.form.querySelector('#svg-layer-panel').hidden=true;if(e.target.id==='prompt')draft=e.target.value;if(e.target.matches('[data-search]')){query=e.target.value;render(true);}if(e.target.id==='model-search'){let v=e.target.value.toLowerCase();root.querySelectorAll('[data-model]').forEach(x=>x.classList.toggle('hidden',!x.textContent.toLowerCase().includes(v)));}});
+root.addEventListener('input',e=>{if(e.target.matches('#advanced-artifact textarea[name=content]')){svgDraftHistory.delete(e.target.form);e.target.form.querySelector('#svg-layer-panel').hidden=true;}if(e.target.id==='prompt')draft=e.target.value;if(e.target.matches('[data-search]')){query=e.target.value;render(true);}if(e.target.id==='model-search'){let v=e.target.value.toLowerCase();root.querySelectorAll('[data-model]').forEach(x=>x.classList.toggle('hidden',!x.textContent.toLowerCase().includes(v)));}});
 root.addEventListener('click',async e=>{let b=e.target.closest('[data-act]');if(!b||b.disabled)return;try{await action(b.dataset.act,b.dataset.id||'');}catch(err){if(modal&&modal.body.includes('Đang kiểm tra kết nối'))close();else if(modal&&modal.body.includes('Đang tải từ'))close();toast(err.message);}});
 root.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;if(busy)return;let fd=new FormData(f),d=Object.fromEntries(fd);try{busy=true;f.querySelectorAll('button[type=submit],button:not([type])').forEach(b=>b.disabled=true);if(await advancedSubmit(f,d,e.submitter))return;switch(f.id){case 'chat-form':{let text=(d.prompt||'').trim();if(!text)return;if(!eid){await setupStart();return;}if(!pid){await projectForm();return;}if(!ent()?.data.ai_allowed)throw Error('Bật quyền gửi dữ liệu tới OpenRouter trong hồ sơ doanh nghiệp trước.');if(!settings.openrouter){navigate('settings');toast('Cấu hình OpenRouter trước khi gửi.');return;}if(!cid){let c=await api('conversation','POST',{project:pid});cid=c.id;remember();}const mention=text.match(/(?:^|\s)@(PLA-[A-Z]+[0-9]+)\b/i);
 let agent=selectedAgent;
@@ -145,7 +145,7 @@ const localRecords=k=>k==='memory-enterprise'?(db.memory||[]).filter(x=>x.parent
 function recordsUI(k){return `<section class="card"><div class="row between wraprow"><h2>${recNames[k]}</h2>${btn('Thêm','record-new','plus','small',k)}</div>${localRecords(k).map(x=>`<div class="listline advanced-record"><div class="grow"><strong>${esc(x.title)}</strong><small>v${esc(x.data.version)} · ${x.state==='active'?'Đang hiệu lực':'Lưu trữ'}${x.data.locked?' · Đã khóa':''}</small><p class="record-snippet">${esc(x.data.content)}</p></div>${ib('edit','record-edit','Sửa',x.id)}${x.state==='active'&&['memory','skill'].includes(x.kind)?ib('spark','evo-open','Cải tiến',x.id):''}</div>`).join('')||`<p class="muted">Chưa có dữ liệu trong ${k==='memory-enterprise'?'doanh nghiệp':'dự án'} này.</p>`}</section>`;}
 function recordForm(k,x=null){if(k==='memory-enterprise'?!eid:!pid){toast(k==='memory-enterprise'?'Chọn doanh nghiệp trước.':'Chọn dự án trước.');return;}show(recNames[k],`<form id="advanced-record" class="stack" data-kind="${attr(k)}" data-id="${x?.id||''}" data-scope="${k==='memory-enterprise'?eid:pid}"><input type="hidden" name="version" value="${x?.data.version||0}">${k==='memory-enterprise'?'<p class="muted">Dùng chung trong các dự án thuộc doanh nghiệp này. Chỉ gửi đến AI khi cả doanh nghiệp và bản ghi đều cho phép.</p>':''}${field('Tiêu đề','title',x?.title||'')}${area(k==='automation'?'Nội dung thực hiện định kỳ':'Nội dung','content',x?.data.content||'')}${k==='requirement'?`<label class="checkline"><input type="checkbox" name="locked" ${x?.data.locked?'checked':''}> Khóa yêu cầu để đưa vào tiêu chí kiểm định</label>`:''}${field('Nguồn','source',x?.data.source||'')}${k!=='automation'?`<label class="checkline"><input type="checkbox" name="share_ai" ${x?.data.share_ai?'checked':''}> Cho phép đưa bản ghi này vào ngữ cảnh OpenRouter</label>`:''}${k==='requirement'&&x?.data.locked?`<label class="checkline"><input type="checkbox" name="approve_replacement"> Tôi phê duyệt thay đổi yêu cầu đã khóa</label>${field('Lý do thay đổi','reason')}`:''}${k==='automation'?`<label class="field">Hội thoại<select name="conversation">${convs().map(c=>`<option value="${c.id}" ${x?.data.conversation===c.id?'selected':''}>${esc(c.title)}</option>`).join('')}</select></label><label class="field">Chu kỳ<select name="interval">${[[3600,'Mỗi giờ'],[86400,'Mỗi ngày'],[604800,'Mỗi tuần']].map(([v,l])=>`<option value="${v}" ${(x?.data.interval||86400)===v?'selected':''}>${l}</option>`).join('')}</select></label><small>Chỉ chạy khi Cron và API hoạt động; có giới hạn lượt gọi. Không tự tạo hành động bên ngoài.</small>`:''}<label class="field">Trạng thái<select name="state"><option value="active">Đang hiệu lực</option><option value="archived" ${x?.state==='archived'?'selected':''}>Lưu trữ / dừng</option></select></label><button class="btn primary" type="submit">Lưu phiên bản</button></form>`);}
 function artifactUI(){return `<section class="card"><div class="row between wraprow"><h2>Artifact Workspace</h2>${btn('Tạo sản phẩm','artifact-new','plus','primary')}</div><p class="muted">Tạo, chỉnh sửa và lưu phiên bản trên Google Drive. Hỗ trợ Markdown, HTML, SVG, CSV, JSON và văn bản.</p>${localRecords('artifact').map(a=>`<div class="listline"><div class="grow"><strong>${esc(a.title)}</strong><small>v${a.data.version} · ${esc(a.data.format)}</small></div>${btn('Mở','artifact-edit','','small',a.id)}</div>`).join('')||'<small>Chưa có sản phẩm.</small>'}</section>`;}
-function artifactForm(a=null,content=''){if(!pid){toast('Chọn dự án trước.');return;}show(a?'Chỉnh sửa sản phẩm':'Tạo sản phẩm',`<form id="advanced-artifact" class="stack" data-id="${a?.id||''}"><input type="hidden" name="base_version" value="${a?.data.version||0}">${field('Tên sản phẩm','title',a?.title||'')}${a?`<label class="field">Phiên bản để xem<select id="artifact-version" data-artifact="${a.id}"><option value="${a.data.version}">v${a.data.version} (mới nhất)</option>${(a.data.versions||[]).slice().reverse().map(v=>`<option value="${v.version}">v${v.version}</option>`).join('')}</select></label>`:''}<label class="field">Định dạng<select name="format">${['md','txt','html','svg','csv','json'].map(f=>`<option ${f===(a?.data.format||'md')?'selected':''}>${f}</option>`).join('')}</select></label><label class="field">Nội dung<textarea class="artifact-editor" name="content" spellcheck="false">${esc(content)}</textarea></label><div class="row wraprow">${btn('Xem trước','artifact-preview','file','outline')}<span id="svg-layer-control" ${a?.data.format==='svg'?'':'hidden'}>${btn('Chỉnh lớp SVG','svg-layers','image','outline')}</span>${a?btn('Tải phiên bản','artifact-download','file','outline',a.id)+btn('So sánh phiên bản','artifact-compare','history','outline',a.id)+btn('Khôi phục phiên bản cũ','artifact-restore','history','outline',a.id):''}${a?`<a class="btn outline" href="https://drive.google.com/open?id=${encodeURIComponent(a.data.drive_id)}" target="_blank" rel="noopener noreferrer">Google Drive</a>`:''}</div>${brandImageControls(a?.data.format==='svg')}<section id="svg-layer-panel" class="stack" aria-label="Lớp SVG" hidden></section><div id="artifact-preview"></div><button class="btn primary" type="submit" value="save">Lưu phiên bản mới lên Drive</button>${a?'<button class="btn outline" type="submit" value="branch">Lưu thành nhánh mới</button>':''}</form>`);}
+function artifactForm(a=null,content=''){if(!pid){toast('Chọn dự án trước.');return;}show(a?'Chỉnh sửa sản phẩm':'Tạo sản phẩm',`<form id="advanced-artifact" class="stack" data-id="${a?.id||''}"><input type="hidden" name="base_version" value="${a?.data.version||0}">${field('Tên sản phẩm','title',a?.title||'')}${a?`<label class="field">Phiên bản để xem<select id="artifact-version" data-artifact="${a.id}"><option value="${a.data.version}">v${a.data.version} (mới nhất)</option>${(a.data.versions||[]).slice().reverse().map(v=>`<option value="${v.version}">v${v.version}</option>`).join('')}</select></label>`:''}<label class="field">Định dạng<select name="format">${['md','txt','html','svg','csv','json'].map(f=>`<option ${f===(a?.data.format||'md')?'selected':''}>${f}</option>`).join('')}</select></label><label class="field">Nội dung<textarea class="artifact-editor" name="content" spellcheck="false">${esc(content)}</textarea></label><div class="row wraprow">${btn('Xem trước','artifact-preview','file','outline')}<span id="svg-layer-control" ${a?.data.format==='svg'?'':'hidden'}>${btn('Chỉnh lớp SVG','svg-layers','image','outline')}</span>${a?btn('Tải phiên bản','artifact-download','file','outline',a.id)+btn('So sánh phiên bản','artifact-compare','history','outline',a.id)+btn('Khôi phục phiên bản cũ','artifact-restore','history','outline',a.id):''}${a?`<a class="btn outline" href="https://drive.google.com/open?id=${encodeURIComponent(a.data.drive_id)}" target="_blank" rel="noopener noreferrer">Google Drive</a>`:''}</div>${brandImageControls(a?.data.format==='svg')}<section id="svg-layer-panel" class="stack" aria-label="Lớp SVG" hidden></section><label class="field">Chiều rộng xem trước<select id="artifact-preview-size"><option value="auto">Vừa khung</option><option value="390">Mobile · 390px</option><option value="768">Tablet · 768px</option><option value="1440">Desktop · 1440px</option></select></label><div id="artifact-preview" class="artifact-preview-host"></div><button class="btn primary" type="submit" value="save">Lưu phiên bản mới lên Drive</button>${a?'<button class="btn outline" type="submit" value="branch">Lưu thành nhánh mới</button>':''}</form>`);}
 function evolutionUI(){return `<section class="card"><div class="row between wraprow"><h2>System Evolution</h2>${btn('Phân tích hệ thống','research','spark','primary')}${btn('Ứng viên nâng cấp','release-candidates','shield-check','outline')}</div><p class="muted">Phân tích thông số và lỗi đã ghi nhận; tự đề xuất cải tiến. Phê duyệt đề xuất không cấp quyền triển khai mã nguồn.</p>${(db.proposal||[]).map(p=>`<div class="card proposal"><div class="row between wraprow"><h3>${esc(p.title)}</h3><span class="tag">${esc(p.state)}</span></div><p>${esc(p.data.problem)}</p><p><strong>Giải pháp:</strong> ${esc(p.data.solution)}</p><div class="compare"><div><small>Trước</small><p>${esc(p.data.before)}</p></div><div><small>Sau</small><p>${esc(p.data.after)}</p></div></div><small>Rủi ro: ${esc(p.data.risk)}</small><p>Kiểm thử dự kiến: ${esc((p.data.tests||[]).join(' · '))}</p>${p.state==='pending'?`<div class="row wraprow">${btn('Duyệt đề xuất','approve-proposal','check','primary',p.id)}${btn('Từ chối','reject-proposal','close','outline',p.id)}</div>`:''}</div>`).join('')||'<small>Chưa có đề xuất. Có thể bật phân tích định kỳ tại Cài đặt.</small>'}</section>`;}
 function advancedSettingsUI(){return `<section class="card"><h2>Điều phối AI & kiểm soát tài nguyên</h2><form id="advanced-settings-form" class="stack"><label class="field">Phương thức điều phối<select name="mode">${[['adaptive','Tự động theo độ phức tạp'],['quick','Trả lời nhanh'],['team','Nhóm chuyên gia + kiểm định']].map(([v,l])=>`<option value="${v}" ${adv.mode===v?'selected':''}>${l}</option>`).join('')}</select></label>${area('Model ID thực thi (mỗi dòng một ID, tối đa 6)','models',adv.models)}${field('Model phản biện (tùy chọn)','critic',adv.critic)}<label class="checkline"><input type="checkbox" name="cross_review" ${adv.cross_review?'checked':''}> Đối chứng kết quả với model thứ ba</label><label class="checkline"><input type="checkbox" name="parallel_review" ${adv.parallel_review?'checked':''}> Chạy hai model kiểm định song song (cần bật đối chứng)</label><small>Tối đa hai kết nối đồng thời, chỉ dùng khi hosting hỗ trợ cURL; nếu không, kiểm định tuần tự. Đối chứng thêm một lượt gọi có tính phí, yêu cầu 3 model cụ thể khác nhau. Benchmark JSON chỉ hỗ trợ chọn model cho bước lập kế hoạch và kiểm định.</small>
         ${field('Model embedding OpenRouter','embedding_model',adv.embedding_model)}
@@ -225,6 +225,8 @@ function renderArtifactPreview(form){
         frame.setAttribute('sandbox','');
         frame.title='Bản xem trước sản phẩm';
         frame.srcdoc=artifactPreview(content.value);
+        const size=form.querySelector('#artifact-preview-size')?.value||'auto';
+        if(size!=='auto'){frame.style.width=size+'px';frame.style.minWidth=size+'px';}
         container.append(frame);
     }else{
         const preview=document.createElement('pre');
@@ -233,9 +235,33 @@ function renderArtifactPreview(form){
         container.append(preview);
     }
 }
+// Bounded, form-local history of visual edits only. Never written to Drive or localStorage.
+const svgDraftHistory=new WeakMap();
+function svgHistory(form){
+    if(!svgDraftHistory.has(form))svgDraftHistory.set(form,{undo:[],redo:[]});
+    return svgDraftHistory.get(form);
+}
+function pushSvgSnapshot(stack,value){
+    stack.push(value);
+    while(stack.length>8||stack.reduce((sum,x)=>sum+x.length,0)>2*1024*1024)stack.shift();
+}
+function svgSetSource(form,value){
+    const field=form.elements.content;
+    if(field.value===value)return;
+    const h=svgHistory(form);
+    pushSvgSnapshot(h.undo,field.value);h.redo=[];field.value=value;
+}
+function svgHistoryStep(form,direction){
+    const h=svgHistory(form),from=h[direction],to=h[direction==='undo'?'redo':'undo'];
+    if(!from.length)return;
+    pushSvgSnapshot(to,form.elements.content.value);
+    form.elements.content.value=from.pop();
+    renderSvgLayers(form);renderArtifactPreview(form);
+}
 function renderSvgLayers(form){
     const svg=window.PLA_SVG_LAYERS;
     const {layers}=svg.read(form.elements.content.value);
+    const h=svgHistory(form);
     const panel=form.querySelector('#svg-layer-panel');
     panel.hidden=false;
     const controls=layers.map((layer,index)=>`<div class="card svg-layer" data-layer-row="${index}">
@@ -245,14 +271,14 @@ function renderSvgLayers(form){
             <button class="btn small" type="button" data-act="svg-front" data-id="${index}" ${index===layers.length-1?'disabled':''}>Đưa lên trên</button>
             <button class="btn small" type="button" data-act="svg-back" data-id="${index}" ${index===0?'disabled':''}>Đưa xuống dưới</button>
         </div></div>`).reverse().join('');
-    panel.innerHTML='<h3>Lớp SVG</h3><div class="row wraprow">'+btn('Thêm chữ nhật','svg-add','','small','rect')+btn('Thêm hình tròn','svg-add','','small','circle')+btn('Thêm văn bản','svg-add','','small','text')+'</div><div id="svg-properties" hidden></div>'+(controls||'<p>SVG chưa có đối tượng đồ họa ở cấp ngoài cùng.</p>');
+    panel.innerHTML='<h3>Lớp SVG</h3><div class="row wraprow">'+btn('Thêm chữ nhật','svg-add','','small','rect')+btn('Thêm hình tròn','svg-add','','small','circle')+btn('Thêm văn bản','svg-add','','small','text')+'</div><div class="row wraprow"><button class="btn small" type="button" data-act="svg-undo" '+(h.undo.length?'':'disabled')+'>Hoàn tác</button><button class="btn small" type="button" data-act="svg-redo" '+(h.redo.length?'':'disabled')+'>Làm lại</button></div><div id="svg-properties" hidden></div>'+(controls||'<p>SVG chưa có đối tượng đồ họa ở cấp ngoài cùng.</p>');
 }
 function showSvgProperties(form,index){
     const svg=window.PLA_SVG_LAYERS,{layers}=svg.read(form.elements.content.value);
     const layer=layers[index],panel=form.querySelector('#svg-properties');
     if(!layer||!panel)return;
     panel.hidden=false;panel.className='svg-properties stack';
-    panel.innerHTML='<h3>'+esc(svg.name(layer))+'</h3><small>Chỉnh từng thuộc tính bằng đơn vị SVG. Không thay đổi dữ liệu ảnh gốc; các hiệu ứng và transform hiện có được giữ.</small><div class="svg-tools">'+svg.properties(layer).map(f=>`<label class="field">${esc(f.key)}<input type="${f.type}" ${f.type==='number'?'step="any"':''} data-svg-property="${attr(f.key)}" value="${attr(f.value)}" autocomplete="off"></label>`).join('')+'</div>'+btn('Áp dụng thuộc tính','svg-apply-properties','check','primary',index);
+    panel.innerHTML='<h3>'+esc(svg.name(layer))+'</h3><small>Chỉnh từng thuộc tính bằng đơn vị SVG. Không thay đổi dữ liệu ảnh gốc; các hiệu ứng và transform hiện có được giữ.</small><div class="svg-tools">'+svg.properties(layer).map(f=>`<label class="field">${esc(f.key)}<input type="text" ${f.type==='number'?'inputmode="decimal"':''} data-svg-property="${attr(f.key)}" value="${attr(f.value)}" autocomplete="off"></label>`).join('')+'</div>'+btn('Áp dụng thuộc tính','svg-apply-properties','check','primary',index);
 }
 function updateSvgLayer(form,index,action,value){
     const svg=window.PLA_SVG_LAYERS;
@@ -264,9 +290,9 @@ function updateSvgLayer(form,index,action,value){
     if(action==='svg-name')svg.rename(layer,value);
     if(action==='svg-front')svg.move(source,layer,layers[index+1]);
     if(action==='svg-back')svg.move(source,layer,layers[index-1]);
-    form.elements.content.value=new XMLSerializer().serializeToString(source);
+    svgSetSource(form,svg.serialize(source));
     // Keep an entered label and the button focus while changing one layer.
-    if(action==='svg-name')return;
+    if(action==='svg-name'){form.querySelector('[data-act="svg-undo"]').disabled=!svgHistory(form).undo.length;form.querySelector('[data-act="svg-redo"]').disabled=true;return;}
     renderSvgLayers(form);
     renderArtifactPreview(form);
     const target=action==='svg-front'?index+1:action==='svg-back'?index-1:index;
@@ -458,10 +484,11 @@ case 'svg-layers':{
 case 'svg-add':{
     const form=document.getElementById('advanced-artifact'),svg=window.PLA_SVG_LAYERS;
     if(form.elements.format.value!=='svg')return true;
-    form.elements.content.value=svg.addShape(form.elements.content.value,id);
+    svgSetSource(form,svg.addShape(form.elements.content.value,id));
     renderSvgLayers(form);renderArtifactPreview(form);
     showSvgProperties(form,svg.read(form.elements.content.value).layers.length-1);return true;
 }
+case 'svg-undo':case 'svg-redo':svgHistoryStep(document.getElementById('advanced-artifact'),a==='svg-undo'?'undo':'redo');return true;
 case 'svg-properties':showSvgProperties(document.getElementById('advanced-artifact'),Number(id));return true;
 case 'svg-apply-properties':{
     const form=document.getElementById('advanced-artifact'),svg=window.PLA_SVG_LAYERS;
@@ -472,7 +499,7 @@ case 'svg-apply-properties':{
     for(const field of form.querySelectorAll('#svg-properties [data-svg-property]')){
         if(field.value!==originals.get(field.dataset.svgProperty))svg.setProperty(layer,field.dataset.svgProperty,field.value);
     }
-    form.elements.content.value=svg.serialize(xml);renderSvgLayers(form);renderArtifactPreview(form);showSvgProperties(form,Number(id));return true;
+    svgSetSource(form,svg.serialize(xml));renderSvgLayers(form);renderArtifactPreview(form);showSvgProperties(form,Number(id));return true;
 }
 case 'svg-brand-insert':{
     const form=document.getElementById('advanced-artifact');
@@ -481,7 +508,7 @@ case 'svg-brand-insert':{
     const project=pid;
     const image=await api('brand-image/'+Number(selected)+'?'+new URLSearchParams({project}));
     if(!form.isConnected||pid!==project||form.elements.format.value!=='svg')return true;
-    form.elements.content.value=window.PLA_SVG_LAYERS.insertImage(form.elements.content.value,image);
+    svgSetSource(form,window.PLA_SVG_LAYERS.insertImage(form.elements.content.value,image));
     renderSvgLayers(form);renderArtifactPreview(form);
     return true;
 }
@@ -525,7 +552,8 @@ case 'objective-verify':{
 }
 case 'cloud-form':{let r=await api('cloud','POST',{...d,conversation:Number(f.dataset.conversation),request_key:f.dataset.key,confirm:!!d.confirm});await refresh();taskDetail(r.task);toast('Đã đưa tác vụ Cloud vào hàng đợi.');return true;}case 'office-form':{const r=await api('office','POST',{...d,project:Number(f.dataset.project),request_key:f.dataset.key});await refresh();close();toast(r.status==='verified'?'Đã tạo và xác minh tài liệu Google.':'Tài liệu chưa xác minh. Kiểm tra trạng thái trong Sản phẩm.');return true;}case 'advanced-record':await api('records','POST',{...d,kind:f.dataset.kind==='memory-enterprise'?'memory':f.dataset.kind,id:Number(f.dataset.id||0),project:f.dataset.kind==='memory-enterprise'?0:Number(f.dataset.scope),enterprise:f.dataset.kind==='memory-enterprise'?Number(f.dataset.scope):0,locked:!!d.locked,share_ai:!!d.share_ai,approve_replacement:!!d.approve_replacement});await refresh();close();toast('Đã lưu.');return true;case 'advanced-artifact':await api('artifact','POST',{...d,project:pid,id:Number(f.dataset.id||0),action:submitter?.value||'save',source_version:Number(f.querySelector('#artifact-version')?.value||0)});await refresh();close();toast('Đã ghi và xác minh phiên bản trên Drive.');return true;case 'advanced-settings-form':adv=await api('advanced-settings','POST',{...d,auto_research:!!d.auto_research,paused:!!d.paused,cross_review:!!d.cross_review,parallel_review:!!d.parallel_review});render();toast('Đã lưu.');return true;case 'advanced-simulation':{let r=await api('simulation','POST',d);document.getElementById('simulation-result').innerHTML=detail('Thu vào quỹ',Number(r.income).toLocaleString('vi-VN')+' đ')+detail('Số dư',Number(r.balance).toLocaleString('vi-VN')+' đ')+detail('Doanh thu hòa vốn',r.break_even===null?'Không xác định':Math.round(r.break_even).toLocaleString('vi-VN')+' đ');return true;}}return false;}
 root.addEventListener('change',async e=>{
-    if(e.target.matches('#advanced-artifact select[name=format]'))refreshSvgControls(e.target.form);
+    if(e.target.matches('#advanced-artifact select[name=format]')){svgDraftHistory.delete(e.target.form);refreshSvgControls(e.target.form);}
+    if(e.target.id==='artifact-preview-size'){renderArtifactPreview(e.target.form);return;}
     if(e.target.matches('[data-svg-name]')){
         try{updateSvgLayer(e.target.form,Number(e.target.dataset.svgName),'svg-name',e.target.value);}
         catch(err){toast(err.message);}
@@ -541,7 +569,7 @@ root.addEventListener('change',async e=>{
         captureWizard();wizard.sources.push({title:file.name,excerpt});setupRender();
         return;
     }
-    if(e.target.id==='artifact-version'){try{const r=await api('artifact/'+e.target.dataset.artifact+'?version='+e.target.value);const ta=document.querySelector('#advanced-artifact textarea[name=content]');if(ta){ta.value=r.content;ta.form.elements.format.value=r.format;refreshSvgControls(ta.form);}}catch(err){toast(err.message);}}});
+    if(e.target.id==='artifact-version'){try{const r=await api('artifact/'+e.target.dataset.artifact+'?version='+e.target.value);const ta=document.querySelector('#advanced-artifact textarea[name=content]');if(ta){svgDraftHistory.delete(ta.form);ta.value=r.content;ta.form.elements.format.value=r.format;refreshSvgControls(ta.form);}}catch(err){toast(err.message);}}});
 
 systemTheme.addEventListener('change',()=>{if(theme==='system'&&!modal)render(true);});
 root.addEventListener('keydown',event=>{

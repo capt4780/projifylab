@@ -357,7 +357,16 @@ async function checkLayout(page, label) {
             const xml=new DOMParser().parseFromString(el.value,'image/svg+xml'),circle=xml.documentElement.lastElementChild;
             return {kind:circle.localName,cx:circle.getAttribute('cx'),fill:circle.style.fill,opacity:circle.style.opacity,photo:xml.getElementById('layer-photo').getAttribute('href')};
         });
-        assert.deepEqual(vector,{kind:'circle',cx:'12',fill:'#ff8800',opacity:'0.6',photo:file});
+        assert.equal(vector.kind,'circle');
+        assert.equal(vector.cx,'12');assert.ok(['#ff8800','rgb(255, 136, 0)'].includes(vector.fill));assert.equal(vector.opacity,'0.6');assert.equal(vector.photo,file);
+        const changedSvg=await source.inputValue();
+        await artifact.getByRole('button',{name:'Hoàn tác',exact:true}).click();
+        assert.notEqual(await source.inputValue(),changedSvg);
+        await artifact.getByRole('button',{name:'Làm lại',exact:true}).click();
+        assert.equal(await source.inputValue(),changedSvg);
+        await artifact.getByLabel('Chiều rộng xem trước').selectOption('1440');
+        assert.equal(await artifact.locator('iframe[sandbox]').evaluate(el=>el.style.width),'1440px');
+        await artifact.getByLabel('Chiều rộng xem trước').selectOption('auto');
         await page.setViewportSize({width:320,height:640});
         await checkLayout(page,'Vector properties mobile');
         await page.setViewportSize({width:1440,height:900});

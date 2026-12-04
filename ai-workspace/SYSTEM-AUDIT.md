@@ -12,7 +12,7 @@
 | PLA-006 | Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive, đọc archive theo đoạn, giải phóng bản sao có xác nhận và restore | Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ, backup/restore thật, retrieval lịch sử dài hạn vào AI |
 | PLA-007 | Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc | Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ |
 | PLA-008 | Queue, RACI-VS tác vụ objective, owner signoff, Cloud queue, backoff | DAG tích hợp mọi tool, concurrency và tải thực tế, tự động hóa toàn diện |
-| PLA-009 | Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers | Media, editor thiết kế nâng cao, developer sandbox/build, API thật |
+| PLA-009 | Artifact Drive version/checksum, native Docs/Sheets/Slides readback, SVG layers, shape/thuộc tính vector, hoàn tác và preview theo chiều rộng | Canvas kéo thả, Media renderer, môi trường build cô lập, nghiệm thu API thật |
 | PLA-010 | Mô hình quỹ, nguồn và giả định | Customer simulation và independent customer advocate |
 | PLA-011 | Rà soát metadata, đề xuất AI/thủ công, apply/rollback theo digest | E1–E5, tự phát hiện và cải tiến liên tục đầy đủ |
 | PLA-012 | CI candidate SHA/digest, duyệt staging, phục hồi code/DB fixture | Agent tự lập trình, staging preview thật, deploy và rollback production |

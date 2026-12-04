@@ -150,3 +150,5 @@ Phần này chuyển các đoạn hội thoại cũ được chủ sở hữu ch
 ## Professional Studio: chỉnh hình vector
 
 Trong sản phẩm SVG, mở Chỉnh lớp SVG để thêm hình chữ nhật, hình tròn, văn bản (element vector gốc). Nút Thuộc tính cho phép chỉnh các tọa độ/kích thước phù hợp loại phần tử, opacity, fill/stroke HEX và nội dung text đơn giản. Giá trị số theo hệ tọa độ SVG; thuộc tính có CSS hoặc transform phức tạp có thể cần sửa mã nguồn. Không tái tạo, nén hoặc thay đổi href của ảnh raster. Chỉnh sửa chỉ nằm trong bản nháp cho tới khi lưu phiên bản lên Drive; xem trước iframe sandbox không chạy script. Chưa có canvas kéo thả trực tiếp hay Media renderer.
+
+Hoàn tác/làm lại tối đa 8 snapshot trong giới hạn 2 triệu ký tự mỗi ngăn, chỉ áp dụng thao tác vector trong bản nháp hiện tại. Chỉnh sửa mã nguồn hoặc đổi phiên bản xóa lịch sử hoàn tác. Chế độ xem trước tĩnh 390/768/1440px hoặc vừa khung, cuộn ngang trong vùng xem trước nếu cần; không phải mô phỏng thiết bị thật và không chạy JavaScript.
