@@ -242,12 +242,12 @@ try {
     $revoked = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
     do_action('pla_tick');
     verify(count($embedding_requests[1])===1, 'PLA-006 valid source vectors are reused across queries');
-    ok(request('POST','/records',array_replace($knowledge,['id'=>$memory['id'],'share_ai'=>false])));
+    ok(request('POST','/records',array_replace($knowledge,['id'=>$memory['id'],'version'=>1,'share_ai'=>false])));
     do_action('pla_tick');
     verify(!in_array('memory:'.$memory['id'].'@1',array_column($completion['context']['records'],'ref'),true) &&
         PLA_Core::get($revoked)['state']==='done', 'PLA-006 rechecks record consent when a prepared result is used');
 
-    ok(request('POST','/records',array_replace($knowledge,['id'=>$memory['id'],'content'=>'Updated rota SEMANTIC_AUTHORIZED'])));
+    ok(request('POST','/records',array_replace($knowledge,['id'=>$memory['id'],'version'=>2,'content'=>'Updated rota SEMANTIC_AUTHORIZED'])));
     $updated = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>$query]))['task'];
     do_action('pla_tick');
     verify(count($embedding_requests[2])===2 && str_contains($embedding_requests[2][1],'Updated rota'), 'PLA-006 changing a record revision invalidates only its cached vector');
@@ -400,7 +400,6 @@ try {
     $company_chain=PLA_Core::chain($conversation);
     $company_context=wp_json_encode(PLA_Advanced::context($company_chain[1],$company_chain[2],$company_chain[0],'Company policy'));
     verify(str_contains($company_context,'COMPANY_MEMORY_SENTINEL') && !str_contains($company_context,'COMPANY_PRIVATE_SENTINEL') && !str_contains($company_context,'COMPANY_FOREIGN_SENTINEL'),'PLA-006 enterprise memory respects company scope and per-record consent');
-    $sibling_record=PLA_Core::get($sibling);
     $sibling_conversation=ok(request('POST','/conversation',['project'=>$sibling]))['id'];
     $sibling_chain=PLA_Core::chain($sibling_conversation);
     $sibling_context=wp_json_encode(PLA_Advanced::context($sibling_chain[1],$sibling_chain[2],$sibling_chain[0],'Company policy'));
@@ -412,7 +411,7 @@ try {
     verify(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Stale','version'=>0])->get_status()===409,'PLA-006 stale enterprise memory update rejected');
     $revoked=ok(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Company policy','content'=>'COMPANY_MEMORY_SENTINEL','version'=>1,'share_ai'=>false]));
     verify($revoked['data']['version']===2 && !str_contains(wp_json_encode(PLA_Advanced::context($company_chain[1],$company_chain[2],$company_chain[0],'Company policy')),'COMPANY_MEMORY_SENTINEL'),'PLA-006 enterprise memory revocation removes it from future context');
-    // Use a real sibling conversation for the cross-project context assertions above.
+    // Bounded scanning must reach older work, even after the first job fails.
     $scan_old=PLA_Core::create('conversation',$project,'Old pending sync',['sync_pending'=>true]);
     for($i=0;$i<65;$i++) PLA_Core::create('conversation',$project,'Newer scan fixture '.$i,['sync_pending'=>false]);
     $scan_new=PLA_Core::create('conversation',$project,'New pending sync',['sync_pending'=>true]);
