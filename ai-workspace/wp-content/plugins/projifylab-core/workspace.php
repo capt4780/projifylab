@@ -203,6 +203,7 @@ final class PLA_Workspace {
             if (!in_array($current['state'], $allowed, true)) return PLA_Core::err('Tác vụ đã kết thúc.', 409);
             $state = $current['state'] === 'running' ? 'cancelling' : 'cancelled';
             if (!PLA_Core::update($id, $current['data'], $state) || !self::audit('task.' . $state, $id)) return self::write_error();
+            if($state==='cancelled'&&!empty($current['data']['archive_reference']))delete_transient(PLA_Memory_Store::cache_key($id));
             return PLA_Core::get($id);
         }));
     }

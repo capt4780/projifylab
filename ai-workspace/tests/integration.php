@@ -490,6 +490,17 @@ try {
     verify($calls===$before_calls+1&&count($completion['context']['archive_history']??[])===6&&$archive_result['data']['archive_context']['count']===6,'PLA-006 bounded archived context reaches AI with source references');
     verify(!str_contains(wp_json_encode($archive_result['data']),'Archive fixture 38')&&get_transient(PLA_Memory_Store::cache_key($archive_task))===false,'PLA-006 excerpts not persisted in task payload after completion');
     verify(ok(request('POST','/memory-segments/'.$archive_conv,['segment'=>$archive_segment]))['restored']===40,'PLA-006 archive retrieval never restores original local rows');
+    $cancel_archive=ok(request('POST','/chat',array_replace($archive_chat,['text'=>'Cancel prepared archive','request_key'=>wp_generate_uuid4()])))['task'];
+    PLA_Core::run($cancel_archive);
+    verify(is_array(get_transient(PLA_Memory_Store::cache_key($cancel_archive))),'PLA-006 prepared archive cache exists before cancellation');
+    ok(request('PATCH','/task/'.$cancel_archive,['action'=>'cancel']));
+    verify(get_transient(PLA_Memory_Store::cache_key($cancel_archive))===false,'PLA-006 queued cancellation clears archive cache');
+    $revoke_archive=ok(request('POST','/chat',array_replace($archive_chat,['text'=>'Revoke prepared archive','request_key'=>wp_generate_uuid4()])))['task'];
+    PLA_Core::run($revoke_archive);$before_calls=$calls;
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>false]));
+    PLA_Core::run($revoke_archive);
+    verify(PLA_Core::get($revoke_archive)['state']==='failed'&&$calls===$before_calls&&get_transient(PLA_Memory_Store::cache_key($revoke_archive))===false,'PLA-014 revoked consent blocks prepared archive and clears cache');
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
     $drive_mode='offline';$bad_task=ok(request('POST','/chat',array_replace($archive_chat,['text'=>'Offline archive','request_key'=>wp_generate_uuid4()])))['task'];$before_calls=$calls;
     PLA_Core::run($bad_task);
     verify(PLA_Core::get($bad_task)['state']==='failed'&&$calls===$before_calls,'PLA-006 failed archive verification blocks AI call');

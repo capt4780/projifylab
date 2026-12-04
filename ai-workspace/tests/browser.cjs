@@ -268,6 +268,7 @@ async function checkLayout(page, label) {
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI scoped evolution proposal, approval and rollback on mobile');
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
+        await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);
         await page.route(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id),async route=>{
             const url=new URL(route.request().url());
@@ -292,7 +293,15 @@ async function checkLayout(page, label) {
         await checkLayout(page,'Archived long content mobile');
         await page.setViewportSize({width:1440,height:900});
         await checkLayout(page,'Archive desktop');
-        await page.keyboard.press('Escape');
+        page.once('dialog',dialog=>dialog.accept());
+        await archiveDialog.getByRole('button',{name:'Dùng cho yêu cầu chat tiếp theo'}).click();
+        await page.locator('.composer').getByText('Đoạn Drive #'+archiveId+' · dùng cho yêu cầu tiếp theo',{exact:true}).waitFor();
+        await page.setViewportSize({width:320,height:640});
+        await checkLayout(page,'Archive attachment mobile');
+        await page.getByRole('button',{name:'Bỏ lịch sử',exact:true}).click();
+        assert.equal(await page.locator('.composer').getByRole('button',{name:'Bỏ lịch sử',exact:true}).count(),0);
+        await page.setViewportSize({width:1440,height:900});
+        await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:false});
         await page.unroute(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id));
         console.log('PASS PLA-UI scoped archive index and long content on mobile and desktop');
         const brandId = 420000;
