@@ -380,6 +380,46 @@ try {
     $drive_files['brand-image-fixture'] .= 'changed';
     verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
         'PLA-009 changed raster bytes rejected before SVG insertion');
+    // Native Google office content is verified by reading it back, not by HTTP write success alone.
+    $office_kind='docs';$office_expected='Tài liệu tiếng Việt';
+    $office_writes=0;$office_mode='normal';$office_payload=[];
+    $office_mock=function($pre,$args,$url)use(&$office_kind,&$office_expected,&$office_writes,&$office_mode,&$office_payload){
+        if(!preg_match('~^https://(docs|sheets|slides)\.googleapis\.com/~',$url))return $pre;
+        $reply=fn($data)=>['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($data)];
+        if($args['method']!=='GET'){
+            $office_writes++;$office_payload=json_decode($args['body'],true);
+            if($office_mode==='timeout')return new WP_Error('http_request_failed','Write committed before timeout');
+            return $reply(['replies'=>[]]);
+        }
+        if($office_kind==='docs')return $reply(['body'=>['content'=>[['paragraph'=>['elements'=>[['textRun'=>['content'=>($office_mode==='mismatch'?'Wrong text':$office_expected)."\n"]]]]]]]]);
+        if($office_kind==='sheets')return $reply(['values'=>$office_expected]);
+        $slides=[];
+        foreach($office_expected as $i=>$slide){
+            $sid='pla_slide_'.($i+1);$elements=[];
+            foreach(['title','body'] as $k)$elements[]=['objectId'=>$sid.'_'.$k,'shape'=>['text'=>['textElements'=>[['textRun'=>['content'=>$slide[$k]."\n"]]]]]];
+            $slides[]=['objectId'=>$sid,'pageElements'=>$elements];
+        }
+        return $reply(['slides'=>$slides]);
+    };
+    add_filter('pre_http_request',$office_mock,11,3);
+    $office_input=['project'=>$project,'title'=>'Office fixture','kind'=>'docs','content'=>$office_expected,'request_key'=>wp_generate_uuid4()];
+    $native=ok(request('POST','/office',$office_input));
+    verify($native['status']==='verified'&&$office_writes===1,'PLA-009 Docs text verified by readback');
+    verify(ok(request('POST','/office',$office_input))['file']===$native['file']&&$office_writes===1,'PLA-009 native office request replay does not duplicate file');
+    verify(request('POST','/office',array_replace($office_input,['content'=>'Changed']))->get_status()===409,'PLA-009 native office idempotency rejects different content');
+    $office_mode='timeout';
+    verify(ok(request('POST','/office',array_replace($office_input,['request_key'=>wp_generate_uuid4()])))['status']==='verified','PLA-009 ambiguous Docs write reconciled without repeating insertText');
+    $office_mode='mismatch';
+    verify(ok(request('POST','/office',array_replace($office_input,['request_key'=>wp_generate_uuid4()])))['status']==='needs_review','PLA-009 successful HTTP write with wrong content remains unverified');
+    $office_mode='normal';$office_kind='sheets';$office_expected=[['Tên',0,false,'=1+1'],['Dữ liệu',12.5]];
+    $sheet=ok(request('POST','/office',['project'=>$project,'kind'=>'sheets','title'=>'Sheet fixture','content'=>wp_json_encode($office_expected),'request_key'=>wp_generate_uuid4()]));
+    verify($sheet['status']==='verified'&&$office_payload['values'][0][3]==='=1+1','PLA-009 Sheets verifies RAW text and numeric/boolean cells');
+    $office_kind='slides';$office_expected=[['title'=>'Tiêu đề','body'=>'Nội dung'],['title'=>'Slide 2','body'=>'']];
+    $slide=ok(request('POST','/office',['project'=>$project,'kind'=>'slides','title'=>'Slides fixture','content'=>wp_json_encode($office_expected),'request_key'=>wp_generate_uuid4()]));
+    verify($slide['status']==='verified'&&count($office_payload['requests'])===5,'PLA-009 Slides verifies slide count and exact placeholder text');
+    $before_office=$office_writes;
+    verify(request('POST','/office',['project'=>$project,'kind'=>'slides','title'=>'Oversized','content'=>wp_json_encode(array_fill(0,31,$office_expected[0]))])->get_status()===422&&$office_writes===$before_office,'PLA-009 rejects oversized slide count before remote writes');
+    remove_filter('pre_http_request',$office_mock,11);
     remove_filter('pre_http_request',$drive,20);
     delete_transient('pla_google_access');
 
