@@ -456,6 +456,33 @@ try {
     verify($cross['state']==='needs_review' && $cross['data']['gate']==='ai_review_pass' && $cross['data']['cross_review']['distinct_model']===true && count($cross['data']['logs'])===4,'PLA-005 cross-review calls different models in separate checkpoints without claiming objective acceptance');
     ok(request('POST','/advanced-settings',['mode'=>'team','models'=>'test/primary','daily_calls'=>1000,'cross_review'=>true]));
     verify(PLA_Advanced::route_model('cross_review',['draft_model'=>'test/primary','review_model'=>'test/primary'])['model']==='','PLA-005 insufficient model diversity cannot be reported as cross-review');
+    ok(request('POST','/advanced-settings',['mode'=>'team','models'=>"test/primary\ntest/strong\ntest/third",'daily_calls'=>1000,'cross_review'=>true]));
+    $alias_task=ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Alias cross-check fixture']))['task'];
+    $same_model=function($pre,$args,$url) use($agent,$other_agent){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $req=json_decode($args['body'],true);$sys=$req['messages'][0]['content'];
+        $answer='Draft fixture';
+        if(str_contains($sys,'Chọn R'))$answer=wp_json_encode(['R'=>$agent['id'],'A'=>$agent['id'],'V'=>$other_agent['id'],'plan'=>'Plan','criteria'=>['Check']]);
+        if(str_contains($sys,'Bạn là người kiểm định'))$answer='{"pass":true,"findings":[],"summary":"Checked"}';
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>wp_generate_uuid4(),'model'=>'test/same-model','usage'=>[],'choices'=>[['message'=>['content'=>$answer]]]])];
+    };
+    add_filter('pre_http_request',$same_model,11,3);
+    for($i=0;$i<4;$i++) PLA_Core::run($alias_task);
+    remove_filter('pre_http_request',$same_model,11);
+    $alias=PLA_Core::get($alias_task);
+    verify($alias['state']==='needs_review'&&$alias['data']['gate']==='needs_review'&&$alias['data']['cross_review']['distinct_model']===false,'PLA-005 alias collision cannot be reported as independent cross-model approval');
+    $revoked_agent_task=ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Verifier removed fixture']))['task'];
+    add_filter('pre_http_request',$custom_models,11,3);
+    PLA_Core::run($revoked_agent_task);
+    PLA_Core::run($revoked_agent_task);
+    $verify_node=PLA_Core::get($other_agent['id']);
+    PLA_Core::update($other_agent['id'],$verify_node['data'],'archived');
+    $before_revoked=$calls;
+    PLA_Core::run($revoked_agent_task);
+    remove_filter('pre_http_request',$custom_models,11);
+    PLA_Core::update($other_agent['id'],$verify_node['data'],'active');
+    $revoked_task=PLA_Core::get($revoked_agent_task);
+    verify($revoked_task['state']==='needs_review'&&$revoked_task['data']['independent_agent']===false&&$calls===$before_revoked,'PLA-008 removed verifier cannot run or approve a pending review');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

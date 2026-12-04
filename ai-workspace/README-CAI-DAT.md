@@ -87,3 +87,10 @@ Trong Kho kiến thức, **Bộ nhớ doanh nghiệp** tách riêng khỏi **B�
 API: POST /pla/v1/records với kind=memory và đúng một trong enterprise hoặc project. GET /pla/v1/state trả bản ghi của doanh nghiệp đã chọn và dự án đã chọn. Không hỗ trợ chuyển bản ghi sang phạm vi khác.
 
 Cron quét hội thoại theo trang tối đa 50 ID, lưu con trỏ và dành tối đa mỗi lượt thứ tư khi hàng đợi AI bận cho đồng bộ bộ nhớ. Tác vụ lỗi không ngăn hội thoại tiếp theo. Khi khôi phục Drive, đối chiếu checksum, ID doanh nghiệp/dự án/hội thoại và checkpoint cùng cấu trúc bản ghi. Không tự xóa bản sao MySQL: lưu trữ dài hạn chỉ còn Drive vẫn là hạng mục mở.
+
+
+## Điều phối AI dựa trên benchmark và đối chứng model
+
+Trong Cài đặt → Điều phối AI, cấu hình tối đa 6 model ID và tùy chọn model phản biện. Bước lập kế hoạch hoặc phản biện có thể ưu tiên model có ít nhất 2 lần benchmark JSON khác nhau trong 30 ngày, đúng ID model thực tế, tối đa 5 mẫu mỗi model, đạt tối thiểu 75% tiêu chí. Chi phí/độ trễ chỉ phân hạng khi dữ liệu so sánh đầy đủ. Benchmark JSON không chứng minh trình độ chuyên ngành; bước viết nội dung vẫn dùng thứ tự cấu hình. Nhật ký lưu lý do chọn model và dữ liệu bằng chứng. Khi chưa có dữ liệu đủ, dùng cấu hình thông thường.
+
+Tùy chọn đối chứng model thứ ba thực hiện thêm một checkpoint (có thể phát sinh chi phí), kiểm tra ID model thực tế khác cả model viết và model phản biện trước đó; nếu thiếu model, không đồng thuận hoặc alias trỏ về cùng model thì giữ trạng thái cần kiểm tra. Kiểm định AI luôn không thay thế bằng chứng kiểm thử khách quan. Chưa triển khai gọi model song song trên hosting: các checkpoint chạy tuần tự để giữ tải có giới hạn. Tính độc lập của nhân sự được kiểm tra lại trước và sau bước phản biện; không tự chuyển sang đội khác khi phân công đã bị thu hồi.
