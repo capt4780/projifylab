@@ -152,3 +152,10 @@ Phần này chuyển các đoạn hội thoại cũ được chủ sở hữu ch
 Trong sản phẩm SVG, mở Chỉnh lớp SVG để thêm hình chữ nhật, hình tròn, văn bản (element vector gốc). Nút Thuộc tính cho phép chỉnh các tọa độ/kích thước phù hợp loại phần tử, opacity, fill/stroke HEX và nội dung text đơn giản. Giá trị số theo hệ tọa độ SVG; thuộc tính có CSS hoặc transform phức tạp có thể cần sửa mã nguồn. Không tái tạo, nén hoặc thay đổi href của ảnh raster. Chỉnh sửa chỉ nằm trong bản nháp cho tới khi lưu phiên bản lên Drive; xem trước iframe sandbox không chạy script. Chưa có canvas kéo thả trực tiếp hay Media renderer.
 
 Hoàn tác/làm lại tối đa 8 snapshot trong giới hạn 2 triệu ký tự mỗi ngăn, chỉ áp dụng thao tác vector trong bản nháp hiện tại. Chỉnh sửa mã nguồn hoặc đổi phiên bản xóa lịch sử hoàn tác. Chế độ xem trước tĩnh 390/768/1440px hoặc vừa khung, cuộn ngang trong vùng xem trước nếu cần; không phải mô phỏng thiết bị thật và không chạy JavaScript.
+
+
+## Autonomous Evolution: lịch rà soát và phản biện E3
+
+Intelligence Center → System Evolution → Rà soát tự động. Mặc định tắt, chủ sở hữu bật/tắt và có thể bắt đầu lượt mới. Cron hiện có xử lý tối đa 20 đối tượng mỗi lượt, lưu cursor, chờ tối thiểu 60 giây giữa các trang, quét lại sau 24 giờ khi hoàn tất; lỗi đọc/khóa thì thử lại sau 5 phút. Không gọi AI, không tự sửa nội dung. Tín hiệu lưu riêng từng đối tượng và chỉ hiển thị đúng doanh nghiệp/dự án đang chọn. E1 ghi nhận thiếu metadata; E2 đóng tín hiệu khi điều kiện đã hết. Bỏ qua tín hiệu không xóa hồ sơ, chỉ mở lại khi điều kiện thay đổi. Đây không phải kiểm định năng lực.
+
+E3 phản biện theo yêu cầu và xác nhận chia sẻ, dùng model cụ thể khác model đã đề xuất (nếu đề xuất AI); nếu model thực tế trùng, không coi là đồng thuận độc lập. Lưu nhận xét, rủi ro, model và usage vào đề xuất pending, cập nhật digest. Không tự áp dụng nội dung. E4 vẫn yêu cầu chủ sở hữu phê duyệt chính xác phiên bản. E5 thay đổi Production, bảo mật và quyền hạn bị chặn. Chưa có tự động tạo đề xuất chuyên môn, quyền AI phê duyệt độc lập, tiến hóa toàn bộ hệ thống hay nghiệm thu API thật. Lịch cần Cron thực tế hoạt động.

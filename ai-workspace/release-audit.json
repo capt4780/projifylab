@@ -85,8 +85,8 @@
       "id": "PLA-011",
       "name": "Evolution",
       "status": "PARTIAL",
-      "implemented": "Rà soát metadata, đề xuất AI/thủ công, apply/rollback theo digest",
-      "remaining": "E1–E5, tự phát hiện và cải tiến liên tục đầy đủ"
+      "implemented": "Rà soát metadata tự động theo Cron, tín hiệu E1/E2 chống trùng, đề xuất và phản biện E3 theo yêu cầu, owner E4 apply/rollback digest, E5 được bảo vệ",
+      "remaining": "Tự động đề xuất chuyên môn có bằng chứng, quyền E3 được ủy nhiệm an toàn, tiến hóa toàn bộ các tầng và nghiệm thu API thật"
     },
     {
       "id": "PLA-012",

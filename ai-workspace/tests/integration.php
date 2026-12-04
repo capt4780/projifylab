@@ -865,6 +865,32 @@ try {
     verify($protected['E4']==='owner_content_approval'&&$protected['E5']==='protected_system_blocked','PLA-011 owner and system authority remain protected');
     ok(request('POST','/evolution-monitor',['enabled'=>false,'confirm'=>true]));
     update_option(PLA_Evolution_Monitor::OPTION,$mon_prior,false);
+    // E3 advisory review binds to an exact proposal; cannot grant E4 authority.
+    $advice_target=ok(request('POST','/records',['project'=>$project,'kind'=>'skill','title'=>'Advice fixture','content'=>'Original procedure','share_ai'=>true]));
+    $advice_path='/evolution/'.$advice_target['id'];$advice_scope=['enterprise'=>$enterprise,'project'=>$project];
+    $advice_snapshot=ok(request('GET',$advice_path,[],$advice_scope));
+    $advice_proposal=ok(request('POST',$advice_path,$advice_scope+['base_digest'=>$advice_snapshot['base_digest'],'field'=>'content','value'=>'Improved procedure','source'=>'Owner fixture','evidence'=>'Observed result','reason'=>'Clarify steps','level'=>'E1']));
+    verify($advice_proposal['data']['level']==='E4','PLA-011 caller cannot reduce approval level');
+    ok(request('POST','/advanced-settings',['mode'=>'team','models'=>"test/author\ntest/reviewer",'critic'=>'test/reviewer','daily_calls'=>1000]));
+    $advice_calls=0;
+    $advice_mock=function($pre,$args,$url)use(&$advice_calls){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $advice_calls++;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'advice-fixture','model'=>'test/reviewer','usage'=>['total_tokens'=>9],
+            'choices'=>[['message'=>['content'=>'{"recommend":true,"summary":"Fixture advisory only","risks":["Unverified evidence"]}']]]])];
+    };
+    add_filter('pre_http_request',$advice_mock,11,3);
+    $advice_request=$advice_scope+['digest'=>$advice_proposal['digest'],'share_evidence'=>true];
+    $advice_endpoint='/evolution-advice/'.$advice_proposal['id'];
+    verify(request('POST',$advice_endpoint,array_replace($advice_request,['share_evidence'=>false]))->get_status()===403&&$advice_calls===0,'PLA-014 advice requires explicit sharing');
+    $advised=ok(request('POST',$advice_endpoint,$advice_request));
+    verify($advised['state']==='pending'&&$advised['data']['advice']['level']==='E3'&&$advised['data']['advice']['recommend']===true&&PLA_Core::get($advice_target['id'])['data']['content']==='Original procedure','PLA-011 recommendation never applies content');
+    verify(request('POST',$advice_endpoint,array_replace($advice_request,['digest'=>$advised['digest']]))->get_status()===409&&$advice_calls===1,'PLA-011 duplicate advisory review does not call provider again');
+    remove_filter('pre_http_request',$advice_mock,11);
+    $advice_review='/evolution-review/'.$advice_proposal['id'];
+    $advice_approve=$advice_scope+['action'=>'apply','reason'=>'Owner checked advice','confirmed'=>true,'digest'=>$advice_proposal['digest']];
+    verify(request('POST',$advice_review,$advice_approve)->get_status()===409,'PLA-011 advisory changes proposal digest and invalidates stale approval');
+    verify(ok(request('POST',$advice_review,array_replace($advice_approve,['digest'=>$advised['digest']])))['state']==='applied','PLA-011 only exact owner approval applies advised proposal');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

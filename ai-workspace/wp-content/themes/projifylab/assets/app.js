@@ -369,7 +369,7 @@ async function openEvolution(id,scope=null){
         ${r.proposals.map(p=>`<article class="card"><div class="row between wraprow"><strong>${esc(evolutionLabels[p.data.field]||p.data.field)}</strong><span class="tag">${esc(({pending:'Chờ duyệt',applied:'Đã áp dụng',rejected:'Từ chối',rolled_back:'Đã khôi phục'})[p.state]||p.state)}</span></div>
         <p>${esc(p.data.reason)}</p><small>Nguồn: ${esc(p.data.source)} · ${esc(p.data.model||'Chủ sở hữu')}</small><pre class="artifact-pre">${esc(p.data.evidence)}</pre>
         <div class="compare"><div><h3>Trước</h3><pre class="artifact-pre">${esc(evoText(p.data.before))}</pre></div><div><h3>Sau</h3><pre class="artifact-pre">${esc(evoText(p.data.after))}</pre></div></div>
-        ${(p.data.decisions||[]).map(v=>detail(v.action,v.reason)).join('')}
+        ${p.data.advice?`<h3>Phản biện E3 (tham khảo)</h3>${detail('Model',p.data.advice.model)}${detail('Khuyến nghị',p.data.advice.recommend?'Có cơ sở đề xuất':'Cần xem xét thêm')}<p>${esc(p.data.advice.summary)}</p><small>${esc((p.data.advice.risks||[]).join(' · '))}</small>`:''}${p.state==='pending'&&!p.data.advice?btn('Phản biện AI','evo-advice','shield-check','outline',p.id):''}${(p.data.decisions||[]).map(v=>detail(v.action,v.reason)).join('')}
         ${p.state==='pending'?btn('Áp dụng','evo-apply','check','primary',p.id)+btn('Từ chối','evo-reject','close','outline',p.id):p.state==='applied'?btn('Khôi phục','evo-rollback','history','outline',p.id):''}</article>`).join('')||'<small>Chưa có đề xuất cải tiến.</small>'}
     </div>`);
 }
@@ -405,6 +405,11 @@ case 'evo-scan-next':if(evolutionScan)await scanEvolution(Number(id),{enterprise
 case 'evo-scan-open':{
     const x=evolutionScan?.signals.find(s=>s.target===Number(id));
     if(x)await openEvolution(x.target,{enterprise:evolutionScan.enterprise,project:x.project});return true;
+}
+case 'evo-advice':{
+    const view=evolutionView,p=view?.proposals.find(x=>x.id===Number(id));
+    if(!p||!confirm('Gửi nội dung trước/sau, nguồn và bằng chứng đến model phản biện? Có thể phát sinh chi phí. Phản biện không phê duyệt thay bạn.'))return true;
+    await api('evolution-advice/'+p.id,'POST',{...view.scope,digest:p.digest,share_evidence:true});await openEvolution(view.target,view.scope);return true;
 }
 case 'evo-apply':case 'evo-reject':case 'evo-rollback':{
     const view=evolutionView,p=view?.proposals.find(x=>x.id===Number(id));
