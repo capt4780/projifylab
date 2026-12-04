@@ -4,6 +4,8 @@ if (!defined('ABSPATH')) exit;
 final class PLA_Advanced {
     const KINDS=['decision','requirement','skill','memory','automation','artifact','proposal'];
     static function reg(){
+        PLA_Core::route('/artifact/(?P<id>\d+)/restore','POST',[self::class,'artifact_restore']);
+        PLA_Core::route('/office/(?P<id>\d+)/recheck','POST',[PLA_Office::class,'recheck']);
         foreach(['/records'=>'records','/advanced-settings'=>'settings','/artifact'=>'artifact','/artifact/(?P<id>\d+)'=>'artifact_read','/proposal-review/(?P<id>\d+)'=>'review','/research'=>'research','/retry/(?P<id>\d+)'=>'retry','/workflow-status/(?P<id>\d+)'=>'workflow_status','/simulation'=>'simulation','/cloud'=>'cloud','/office'=>'office'] as $path=>$method) PLA_Core::route($path,$method==='artifact_read'?'GET':($method==='settings'?'GET,POST':'POST'),[self::class,$method]);
     }
     static function cfg() {
@@ -344,6 +346,11 @@ final class PLA_Advanced {
             if($old&&(!$node||$node['kind']!=='artifact'||$node['parent']!==$pid))return PLA_Core::err('Sai phạm vi sản phẩm.',404);
             if ($node && (int)($x['base_version'] ?? 0) !== (int)$node['data']['version']) return PLA_Core::err('Có phiên bản mới. Mở lại sản phẩm trước khi lưu.',409);
             if ($node && $action==='save' && count($node['data']['versions'] ?? [])>=100) return PLA_Core::err('Tạo nhánh mới để tiếp tục sau 100 phiên bản.',409);
+            if($action==='branch'){
+                $from=(int)($x['source_version']??$node['data']['version']);
+                if($from!==(int)$node['data']['version']&&!in_array($from,array_map('intval',array_column($node['data']['versions']??[],'version')),true))
+                    return PLA_Core::err('Không tìm thấy phiên bản nguồn.',404);
+            }
             $token=PLA_Core::google_token();
             if(is_wp_error($token))return $token;
             $folder=PLA_Core::drive_folder($token,$e,$p);
@@ -376,6 +383,49 @@ final class PLA_Advanced {
                     $id=PLA_Core::create('artifact',$pid,$title,$data);
                 }
                 if(!$id||!PLA_Workspace::audit('artifact.version_verified',$id,['version'=>$data['version'],'sha256'=>$data['sha256']])) return PLA_Workspace::write_error();
+                return PLA_Core::get($id);
+            });
+        });
+    }
+    // Restore a verified immutable version as a new revision, without deleting history.
+    static function artifact_restore($r) {
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];
+        $version=(int)($x['version']??0);$base=(int)($x['base_version']??0);
+        return PLA_Workspace::locked('artifact:'.$id,function()use($id,$x,$version,$base){
+            $node=PLA_Core::get($id);
+            if(!$node||$node['kind']!=='artifact'||$node['state']!=='active'||
+                $node['parent']!==(int)($x['project']??0)||!self::project($node['parent']))return PLA_Core::err('Không tìm thấy sản phẩm trong dự án.',404);
+            $data=$node['data'];
+            if($base!==(int)$data['version'])return PLA_Core::err('Có phiên bản mới. Mở lại sản phẩm.',409);
+            if($version<1||$version>=$base||($x['confirm']??null)!==true)return PLA_Core::err('Chọn phiên bản cũ và xác nhận khôi phục.',422);
+            if(count($data['versions']??[])>=100)return PLA_Core::err('Tạo nhánh mới để tiếp tục sau 100 phiên bản.',409);
+            $source=null;
+            foreach($data['versions']??[] as $v)if((int)$v['version']===$version){$source=$v;break;}
+            if(!$source||!preg_match('/^[a-f0-9]{64}$/D',$source['sha256']??''))return PLA_Core::err('Phiên bản chưa có checksum kiểm chứng.',422);
+            $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+            $remote=PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($source['drive_id']).'?alt=media','GET',['Authorization'=>'Bearer '.$token],null,20,false,2*1024*1024+1);
+            if(is_wp_error($remote))return $remote;
+            if(!is_string($remote)||strlen($remote)>2*1024*1024||!hash_equals($source['sha256'],hash('sha256',$remote)))return PLA_Core::err('Phiên bản Drive đã thay đổi hoặc không hợp lệ.',502);
+            $scope=self::project($node['parent']);if(!$scope)return PLA_Core::err('Dự án không còn hiệu lực.',409);
+            $formats=['md'=>'text/markdown','txt'=>'text/plain','html'=>'text/html','svg'=>'image/svg+xml','csv'=>'text/csv','json'=>'application/json'];
+            $format=$source['format'];
+            if(!isset($formats[$format]))return PLA_Core::err('Định dạng không hỗ trợ.',422);
+            $folder=PLA_Core::drive_folder($token,$scope[1],$scope[0]);if(is_wp_error($folder))return $folder;
+            $created=PLA_Core::drive_file($token,$node['title'].'-v'.($base+1).'.'.$format,$formats[$format],$remote,$folder);
+            if(is_wp_error($created))return $created;
+            $file=$created['id']??'';
+            if(!is_string($file)||!$file)return PLA_Core::err('Drive chưa xác nhận ID.',502);
+            $copy=PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($file).'?alt=media','GET',['Authorization'=>'Bearer '.$token],null,20,false,2*1024*1024+1);
+            if(is_wp_error($copy))return $copy;
+            if(!is_string($copy)||!hash_equals($source['sha256'],hash('sha256',$copy)))return PLA_Core::err('Bản khôi phục không khớp checksum.',502);
+            return PLA_Workspace::transaction(function()use($id,$data,$source,$version,$base,$file,$format,$formats,$copy,$node){
+                if(!self::project($node['parent']))return PLA_Core::err('Dự án không còn hiệu lực.',409);
+                $previous=['drive_id'=>$data['drive_id'],'version'=>$base,'format'=>$data['format'],'sha256'=>$data['sha256']??''];
+                if(isset($data['restored_from']))$previous['restored_from']=$data['restored_from'];
+                $data['versions'][]=$previous;
+                $data['drive_id']=$file;$data['version']=$base+1;$data['format']=$format;$data['mime']=$formats[$format];
+                $data['sha256']=$source['sha256'];$data['size']=strlen($copy);$data['restored_from']=$version;
+                if(!PLA_Core::update($id,$data)||!PLA_Workspace::audit('artifact.restored',$id,['from'=>$version,'to'=>$base+1,'sha256'=>$source['sha256']]))return PLA_Workspace::write_error();
                 return PLA_Core::get($id);
             });
         });

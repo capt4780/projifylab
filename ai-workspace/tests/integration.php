@@ -419,7 +419,20 @@ try {
     verify($slide['status']==='verified'&&count($office_payload['requests'])===5,'PLA-009 Slides verifies slide count and exact placeholder text');
     $before_office=$office_writes;
     verify(request('POST','/office',['project'=>$project,'kind'=>'slides','title'=>'Oversized','content'=>wp_json_encode(array_fill(0,31,$office_expected[0]))])->get_status()===422&&$office_writes===$before_office,'PLA-009 rejects oversized slide count before remote writes');
+    $office_kind='docs';$office_expected='Tài liệu tiếng Việt';$office_mode='mismatch';
+    verify(ok(request('POST','/office/'.$native['file'].'/recheck',['project'=>$project]))['status']==='needs_review','PLA-009 external Docs change detected on recheck');
+    verify(request('POST','/office/'.$native['file'].'/recheck',['project'=>$foreign_project])->get_status()===404,'PLA-009 native office recheck cannot cross project scope');
+    $office_mode='normal';
+    verify(ok(request('POST','/office/'.$native['file'].'/recheck',['project'=>$project]))['status']==='verified','PLA-009 native office recheck does not rewrite document');
     remove_filter('pre_http_request',$office_mock,11);
+    $restore_input=['project'=>$project,'version'=>1,'base_version'=>2,'confirm'=>true];
+    verify(request('POST','/artifact/'.$artifact_id.'/restore',array_replace($restore_input,['project'=>$foreign_project]))->get_status()===404,'PLA-009 restore rejects wrong project');
+    $restored=ok(request('POST','/artifact/'.$artifact_id.'/restore',$restore_input));
+    verify($restored['data']['version']===3&&$restored['data']['restored_from']===1&&ok(request('GET','/artifact/'.$artifact_id))['content']===$content,'PLA-009 restore creates checksum-verified new revision');
+    verify(ok(request('GET','/artifact/'.$artifact_id,[],['version'=>2]))['content']==='{"unit":"updated"}','PLA-009 restoration keeps prior head intact');
+    verify(request('POST','/artifact/'.$artifact_id.'/restore',$restore_input)->get_status()===409,'PLA-009 stale restore cannot overwrite newer revision');
+    $previous_uploads=$upload_attempts;
+    verify(request('POST','/artifact',array_replace($edit_artifact,['base_version'=>3,'action'=>'branch','source_version'=>999]))->get_status()===404&&$upload_attempts===$previous_uploads,'PLA-009 invalid branch source rejected before Drive upload');
     remove_filter('pre_http_request',$drive,20);
     delete_transient('pla_google_access');
 

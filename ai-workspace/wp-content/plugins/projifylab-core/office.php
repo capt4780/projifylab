@@ -117,6 +117,27 @@ final class PLA_Office {
         }
         return $result;
     }
+    static function recheck($request) {
+        $id=(int)$request['id'];$project=(int)($request->get_json_params()['project']??0);
+        return PLA_Workspace::locked('office:'.$project,function()use($id,$project){
+            $node=PLA_Core::get($id);
+            if(!$node||$node['kind']!=='file'||$node['parent']!==$project||$node['state']!=='active'||!PLA_Advanced::project($project))
+                return PLA_Core::err('Không tìm thấy tài liệu trong dự án.',404);
+            $meta=$node['data'];$kind=$meta['office_kind']??'';$fid=$meta['drive_id']??'';
+            if(!isset(self::MIME[$kind])||!$fid||empty($meta['content_sha256']))return PLA_Core::err('Chưa có ID hoặc checksum để đối chiếu.',409);
+            $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+            $plan=self::plan($kind,$fid,$kind==='docs'?'':[]);
+            $remote=PLA_Core::request($plan['read'],'GET',['Authorization'=>'Bearer '.$token],null,20,true,2*1024*1024);
+            if(is_wp_error($remote))return $remote;
+            $actual=is_array($remote)?self::read_content($kind,$remote):null;
+            $verified=$actual!==null&&hash_equals($meta['content_sha256'],self::digest($actual));
+            $meta['office_status']=$verified?'verified':'needs_review';
+            $meta['verified_at']=$verified?gmdate('c'):null;
+            if($verified)unset($meta['error']);else $meta['error']='Nội dung hiện tại không khớp dữ liệu ban đầu.';
+            if(!PLA_Core::update($id,$meta)||!PLA_Workspace::audit('office.rechecked',$id,['verified'=>$verified]))return PLA_Workspace::write_error();
+            return ['file'=>$id,'status'=>$meta['office_status']];
+        });
+    }
     static function create($request){
         $x=$request->get_json_params()??[];
         $project=(int)($x['project']??0);

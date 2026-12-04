@@ -103,3 +103,12 @@ Tùy chọn đối chứng model thứ ba thực hiện thêm một checkpoint (
 - Mã SHA-256 ràng buộc phê duyệt với phiên bản tiêu chí, phân vai, phụ thuộc, bằng chứng và nhận xét kiểm định. Bằng chứng mới vô hiệu hóa ký duyệt cũ. Kiểm tra lại đội ngũ và phụ thuộc trước mỗi chuyển trạng thái. AI không tự chứng nhận đã chạy kiểm thử ngoài hệ thống.
 - Cloud search/shell được xếp hàng qua REST 202 và request UUID; Cron gọi nhà cung cấp với timeout 25 giây. Không tự phát lại yêu cầu POST có kết quả chưa rõ; phải đối soát và xác nhận chi phí. HTTP 429 có backoff. Hủy tác vụ không có nghĩa hoàn tiền hoặc hủy request đã được nhà cung cấp nhận.
 - Nội dung Cloud trả về được lưu kèm model, response ID, trạng thái và loại output, dưới trạng thái cần kiểm định. Có thể lưu bản kết quả vào Artifact Workspace. Chưa xác minh thực thi tool bằng API thật, chưa tích hợp toàn bộ luồng công cụ với DAG, và chưa triển khai song song.
+
+
+## Artifact Studio: tài liệu Google và khôi phục phiên bản
+
+Docs: văn bản UTF-8 tối đa 150 KB. Sheets: tối đa 100 dòng, 30 cột, giá trị RAW (chuỗi bắt đầu bằng dấu = giữ nguyên dạng văn bản). Slides: tối đa 30 slide, tiêu đề 160 ký tự, nội dung 1500 ký tự; từ chối nội dung vượt giới hạn thay vì cắt bớt. API thực hiện đọc lại nội dung và đối chiếu checksum theo cấu trúc chuẩn hóa; không xác minh bố cục hoặc chất lượng thiết kế. Sau khi chỉnh sửa ngoài Google, nút Đối chiếu nội dung kiểm tra lại bản gốc mà không ghi đè. Khi mất phản hồi tạo file, yêu cầu trùng UUID không tự tạo file lần nữa; cần đối soát thủ công nếu chưa có ID. Lượt ghi và đọc lại hiện vẫn dùng request đồng bộ có giới hạn thời gian.
+
+Chọn phiên bản cũ và bấm Khôi phục phiên bản cũ để tạo phiên bản mới từ nội dung đã kiểm tra checksum; giữ nguyên tất cả phiên bản trước đó. Không sử dụng nội dung đang sửa trong trình soạn thảo để khôi phục. Phiên bản không có checksum hoặc file Drive bị đổi sẽ bị từ chối.
+
+Tài liệu tham khảo API: https://developers.google.com/workspace/slides/api/samples/presentation ; https://developers.google.com/workspace/docs/api/concepts/structure ; https://developers.google.com/workspace/sheets/api/guides/values . Kiểm thử nhà cung cấp giả lập không thay thế nghiệm thu Google Workspace thật.
