@@ -392,17 +392,21 @@ final class PLA_Core {
             $table = self::table();
             $wpdb->query($wpdb->prepare("UPDATE $table SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'interrupted' END WHERE kind='task' AND state IN ('running','cancelling') AND updated<%s", gmdate('Y-m-d H:i:s', time()-600)));
             $id = $wpdb->get_var("SELECT id FROM $table WHERE kind='task' AND state='queued' AND (ready_at IS NULL OR ready_at<=UTC_TIMESTAMP()) ORDER BY updated, id LIMIT 1");
-            if ($id) self::run((int)$id);
-            else {
-                if (self::secret('google_refresh')) {
-                    foreach (self::rows('conversation', null, 30) as $conversation) {
-                        if (empty($conversation['data']['sync_pending']) || !self::chain($conversation['id'])) continue;
-                        self::sync($conversation['id']);
-                        break;
+            $memory_turn = false;
+            if (self::secret('google_refresh')) {
+                $turn=((int)get_option('pla_worker_memory_turn',0)+1)%4;
+                update_option('pla_worker_memory_turn',$turn,false);
+                // At most one remote job per tick; reserve every fourth busy tick for pending memory.
+                if (!$id || $turn===0) {
+                    $pending=PLA_Memory_Store::next_pending();
+                    if ($pending) {
+                        self::sync($pending);
+                        $memory_turn=true;
                     }
                 }
-                PLA_Advanced::tick();
             }
+            if (!$memory_turn && $id) self::run((int)$id);
+            elseif (!$memory_turn) PLA_Advanced::tick();
         });
     }
     static function google_start(){if(!self::owner())wp_die('Forbidden',403);check_admin_referer('pla_google_connect');$client=self::config()['google_client']??'';if(!$client||!self::secret('google_secret'))wp_die('Lưu Google Client ID và Client Secret trước.');$state=wp_generate_password(48,false,false);set_transient('pla_oauth_'.get_current_user_id(),$state,600);$url=add_query_arg(['client_id'=>$client,'redirect_uri'=>admin_url('admin-post.php?action=pla_google_callback'),'response_type'=>'code','scope'=>'https://www.googleapis.com/auth/drive.file','access_type'=>'offline','prompt'=>'consent','state'=>$state],'https://accounts.google.com/o/oauth2/v2/auth');wp_redirect($url);exit;}

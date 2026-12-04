@@ -401,7 +401,9 @@ try {
     $company_context=wp_json_encode(PLA_Advanced::context($company_chain[1],$company_chain[2],$company_chain[0],'Company policy'));
     verify(str_contains($company_context,'COMPANY_MEMORY_SENTINEL') && !str_contains($company_context,'COMPANY_PRIVATE_SENTINEL') && !str_contains($company_context,'COMPANY_FOREIGN_SENTINEL'),'PLA-006 enterprise memory respects company scope and per-record consent');
     $sibling_record=PLA_Core::get($sibling);
-    $sibling_context=wp_json_encode(PLA_Advanced::context($sibling_record,$company_chain[2],$company_chain[0],'Company policy'));
+    $sibling_conversation=ok(request('POST','/conversation',['project'=>$sibling]))['id'];
+    $sibling_chain=PLA_Core::chain($sibling_conversation);
+    $sibling_context=wp_json_encode(PLA_Advanced::context($sibling_chain[1],$sibling_chain[2],$sibling_chain[0],'Company policy'));
     verify(str_contains($sibling_context,'COMPANY_MEMORY_SENTINEL'),'PLA-006 sibling project inherits authorized enterprise memory');
     $scope_state=ok(request('GET','/state',[],['enterprise'=>$enterprise,'project'=>$project]));
     verify(in_array($company_memory['id'],array_column($scope_state['memory'],'id'),true),'PLA-006 enterprise memory available in Knowledge Center state');
@@ -410,6 +412,17 @@ try {
     verify(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Stale','version'=>0])->get_status()===409,'PLA-006 stale enterprise memory update rejected');
     $revoked=ok(request('POST','/records',['enterprise'=>$enterprise,'kind'=>'memory','id'=>$company_memory['id'],'title'=>'Company policy','content'=>'COMPANY_MEMORY_SENTINEL','version'=>1,'share_ai'=>false]));
     verify($revoked['data']['version']===2 && !str_contains(wp_json_encode(PLA_Advanced::context($company_chain[1],$company_chain[2],$company_chain[0],'Company policy')),'COMPANY_MEMORY_SENTINEL'),'PLA-006 enterprise memory revocation removes it from future context');
+    // Use a real sibling conversation for the cross-project context assertions above.
+    $scan_old=PLA_Core::create('conversation',$project,'Old pending sync',['sync_pending'=>true]);
+    for($i=0;$i<65;$i++) PLA_Core::create('conversation',$project,'Newer scan fixture '.$i,['sync_pending'=>false]);
+    $scan_new=PLA_Core::create('conversation',$project,'New pending sync',['sync_pending'=>true]);
+    $scan_saved=get_option('pla_memory_scan_cursor',0);
+    update_option('pla_memory_scan_cursor',$scan_old-1,false);
+    verify(PLA_Memory_Store::next_pending()===$scan_old,'PLA-006 older conversation selected despite more than 65 newer conversations');
+    $seen_new=false;
+    for($i=0;$i<4;$i++) if(PLA_Memory_Store::next_pending()===$scan_new){$seen_new=true;break;}
+    verify($seen_new,'PLA-006 scan advances past failed old job and crosses bounded pages');
+    update_option('pla_memory_scan_cursor',$scan_saved,false);
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

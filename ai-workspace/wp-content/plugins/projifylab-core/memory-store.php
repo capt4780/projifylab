@@ -21,6 +21,33 @@ final class PLA_Memory_Store {
         return self::restore($conversation, $segment);
     }
 
+    // Scan bounded pages in ascending ID order, persisting the cursor even after a remote failure.
+    // This prevents a permanently failing upload or 30 newer conversations from starving older work.
+    static function next_pending(): int {
+        global $wpdb;
+        $table = PLA_Core::table();
+        $cursor = max(0,(int)get_option('pla_memory_scan_cursor',0));
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT id,payload FROM $table WHERE kind='conversation' AND state='active' AND id>%d ORDER BY id ASC LIMIT 50",
+            $cursor
+        ), ARRAY_A);
+        if ($wpdb->last_error || !is_array($rows)) return 0;
+        if (!$rows) {
+            update_option('pla_memory_scan_cursor',0,false);
+            return 0;
+        }
+        foreach ($rows as $row) {
+            $cursor=(int)$row['id'];
+            $data=json_decode($row['payload'],true);
+            if (is_array($data) && !empty($data['sync_pending']) && PLA_Core::chain($cursor)) {
+                update_option('pla_memory_scan_cursor',$cursor,false);
+                return $cursor;
+            }
+        }
+        update_option('pla_memory_scan_cursor',count($rows)<50?0:$cursor,false);
+        return 0;
+    }
+
     static function sync(int $conversation) {
         return PLA_Workspace::locked('sync:' . $conversation, function () use ($conversation) {
             global $wpdb;
@@ -33,6 +60,7 @@ final class PLA_Memory_Store {
                 "SELECT id,role,content,model,created FROM $table WHERE conversation=%d AND id>%d ORDER BY id LIMIT %d",
                 $conversation, $cursor, self::BATCH
             ), ARRAY_A);
+            if ($wpdb->last_error || !is_array($messages)) return PLA_Core::err('Không đọc được hội thoại để đồng bộ.',503);
             if (!$messages) return PLA_Workspace::transaction(fn() => self::mark($conversation, $cursor));
             $last = (int)end($messages)['id'];
             $payload = wp_json_encode([
@@ -93,13 +121,27 @@ final class PLA_Memory_Store {
         if (is_wp_error($remote)) return $remote;
         if (!hash_equals($segment['data']['sha256'], hash('sha256', $remote))) return PLA_Core::err('Đoạn Drive không khớp checksum.', 422);
         $archive = json_decode($remote, true);
-        if (($archive['format'] ?? '') !== 'projifylab.conversation.v1' || ($archive['conversation'] ?? null) !== $conversation ||
-            ($archive['last'] ?? null) !== $segment['data']['last'] || !is_array($archive['messages'] ?? null) || count($archive['messages']) > self::BATCH) {
+        $chain = PLA_Core::chain($conversation);
+        if (!$chain || ($archive['format'] ?? '') !== 'projifylab.conversation.v1' || ($archive['conversation'] ?? null) !== $conversation ||
+            ($archive['project'] ?? null) !== $chain[1]['id'] || ($archive['enterprise'] ?? null) !== $chain[2]['id'] ||
+            ($archive['previous'] ?? null) !== $segment['data']['previous'] || ($archive['last'] ?? null) !== $segment['data']['last'] ||
+            !is_array($archive['messages'] ?? null) || !$archive['messages'] || count($archive['messages']) > self::BATCH) {
             return PLA_Core::err('Đoạn Drive không đúng phạm vi hoặc định dạng.', 422);
         }
+        $last=(int)$archive['previous'];
+        foreach ($archive['messages'] as $message) {
+            if (!is_array($message) || !isset($message['id'],$message['role'],$message['content'],$message['model'],$message['created']) ||
+                !ctype_digit((string)$message['id']) || (int)$message['id']<=$last ||
+                !in_array($message['role'],['user','assistant','system'],true) || !is_string($message['content']) ||
+                !is_string($message['model']) || !is_string($message['created']) ||
+                !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D',$message['created'])) return PLA_Core::err('Bản ghi Drive không hợp lệ.',422);
+            $last=(int)$message['id'];
+        }
+        if ($last!==(int)$archive['last']) return PLA_Core::err('Checkpoint Drive không khớp.',422);
         return PLA_Workspace::locked('conversation:' . $conversation, fn() => PLA_Workspace::transaction(function () use ($conversation, $archive, $segment) {
             global $wpdb;
-            if (!PLA_Core::chain($conversation)) return PLA_Core::err('Hội thoại không khả dụng.', 404);
+            $chain=PLA_Core::chain($conversation);
+            if (!$chain || $chain[1]['id']!==$archive['project'] || $chain[2]['id']!==$archive['enterprise']) return PLA_Core::err('Phạm vi hội thoại đã thay đổi.', 404);
             $table = PLA_Core::messages();
             $restored = 0;
             foreach ($archive['messages'] as $message) {
@@ -139,6 +181,7 @@ final class PLA_Memory_Store {
         if (!$node) return PLA_Core::err('Không tìm thấy hội thoại.', 404);
         $messages = PLA_Core::messages();
         $pending = (bool)$wpdb->get_var($wpdb->prepare("SELECT 1 FROM $messages WHERE conversation=%d AND id>%d LIMIT 1", $id, $last));
+        if ($wpdb->last_error) return PLA_Core::err('Không xác định được trạng thái đồng bộ.',503);
         $data = $node['data'];
         $data['drive_cursor'] = $last;
         $data['sync_pending'] = $pending;
