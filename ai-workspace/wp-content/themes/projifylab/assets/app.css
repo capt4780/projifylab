@@ -9,3 +9,19 @@
 @media(min-width:761px) and (max-width:1150px){.panel{position:absolute;right:0;top:0;bottom:0;width:min(420px,65vw);z-index:20;background:var(--bg);box-shadow:-10px 0 36px #0004}.app{position:relative}}
 /* Shared spacing system for advanced panels */
 .advanced-record{align-items:flex-start;gap:12px;min-width:0}.advanced-record small,.listline .grow>small{display:block;margin-top:4px}.record-snippet{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:6px;color:var(--muted)}.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0}.compare>div{border:1px solid var(--line);padding:14px;border-radius:12px;overflow-wrap:anywhere}.proposal{margin-top:12px}.artifact-editor{min-height:220px;font:13px/1.65 ui-monospace,monospace;resize:vertical;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}.artifact-frame{width:100%;min-height:220px;border:1px solid var(--line);border-radius:12px;background:#fff}.artifact-pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;margin:0;padding:14px;background:var(--surface);border-radius:12px}.card>.row.wraprow{row-gap:10px}.card h2,.card h3{overflow-wrap:anywhere}.listline>.btn{flex-shrink:0}.listline .grow{min-width:0;overflow-wrap:anywhere}.card input,.card select,.modal input,.modal select,.modal textarea{max-width:100%;min-width:0}.checkline{align-items:flex-start}.checkline input{flex:none;margin-top:5px}.card>form{margin-top:12px}@media(max-width:560px){.compare{grid-template-columns:1fr}.advanced-record .iconbtn{flex:none}.artifact-editor{min-height:180px}.card>.row.between.wraprow>.btn{max-width:100%}}
+
+/* Keep controls usable when text wraps or the layout is zoomed. */
+.iconbtn, .send, .mobile-nav button, .controls .iconbtn, .top .iconbtn {
+    min-height: 44px;
+    min-width: 44px;
+}
+.btn, .btn.small, .controls .btn, .chip, .tabs button {
+    min-height: 44px;
+}
+.modal {
+    max-height: calc(100dvh - max(32px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+    overscroll-behavior: contain;
+}
+.pagehead h1, .pagehead h2, .listline {
+    overflow-wrap: anywhere;
+}

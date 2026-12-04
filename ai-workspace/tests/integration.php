@@ -1,0 +1,286 @@
+<?php
+if (PHP_SAPI !== 'cli' || !getenv('PLA_TEST_WP_PATH')) {
+    exit("Run against a disposable WordPress install using PLA_TEST_WP_PATH.\n");
+}
+require rtrim(getenv('PLA_TEST_WP_PATH'), '/') . '/wp-load.php';
+if (wp_get_environment_type() !== 'local' || !class_exists('PLA_Objective_Tasks')) {
+    throw new RuntimeException('An active ProjifyLab plugin on a local WordPress installation is required.');
+}
+
+function verify($condition, string $label): void {
+    if (!$condition) throw new RuntimeException($label);
+    echo 'PASS ' . $label . PHP_EOL;
+}
+
+function request(string $method, string $route, array $body = [], array $query = [], bool $nonce = true, array $headers = []) {
+    $request = new WP_REST_Request($method, '/pla/v1' . $route);
+    if ($nonce) $request->set_header('X-WP-Nonce', wp_create_nonce('wp_rest'));
+    foreach ($headers as $name => $value) $request->set_header($name, $value);
+    $request->set_header('Content-Type', 'application/json');
+    $request->set_body(wp_json_encode($body));
+    $request->set_query_params($query);
+    return rest_do_request($request);
+}
+
+function ok($response) {
+    if ($response->is_error()) throw new RuntimeException(wp_json_encode($response->get_data(), JSON_UNESCAPED_UNICODE));
+    return $response->get_data();
+}
+
+$owner = (int)get_option('pla_owner');
+$unique = substr(wp_generate_uuid4(), 0, 8);
+$other = wp_insert_user(['user_login'=>'pla_admin_' . $unique, 'user_pass'=>wp_generate_password(32), 'role'=>'administrator']);
+wp_set_current_user(0);
+verify(request('GET','/state')->get_status() === 403, 'PLA-014 anonymous REST denied');
+wp_set_current_user($other);
+verify(request('GET','/state')->get_status() === 403, 'PLA-014 non-owner administrator denied');
+wp_set_current_user($owner);
+verify(request('POST','/workflow',['repo'=>'capt4780/projifylab','workflow'=>'build.yml','ref'=>'main','confirm'=>true])->get_status() === 403, 'PLA-012 Utilities workflow blocked before credentials are read');
+verify(request('GET','/state', [], [], false)->get_status() === 403, 'PLA-014 explicit REST nonce checked');
+
+verify(request('POST','/setup-source',['url'=>'https://127.0.0.1/file','authorized'=>true])->get_status() === 400, 'PLA-014 setup source rejects loopback fetching');
+verify(request('POST','/setup',['name'=>'Need approval'])->get_status() === 400, 'PLA-002 activation requires approval');
+$draft = ['name'=>'Draft ' . $unique, 'step'=>2, 'assumptions'=>'Unverified'];
+ok(request('POST','/setup-draft',$draft));
+verify(ok(request('GET','/setup-draft'))['draft'] === $draft, 'PLA-002 persisted setup draft');
+$setup = fn($name, $consent) => ok(request('POST','/setup', [
+    'name'=>$name . ' ' . $unique, 'approved'=>true, 'ai_allowed'=>$consent,
+    'roles'=>[['role'=>'Developer','group'=>'DEV'],['role'=>'Verifier','group'=>'QA']],
+    'projects'=>[['name'=>'Project','on'=>true,'team_roles'=>['Developer','Verifier']]],
+]));
+$first = $setup('Tenant Alpha', true);
+$second = $setup('Tenant Beta', false);
+verify(ok(request('GET','/setup-draft'))['draft'] === null, 'PLA-002 activation clears consumed draft');
+$project = $first['projects'][0];
+$foreign_project = $second['projects'][0];
+$enterprise = $first['enterprise'];
+$foreign = $second['enterprise'];
+$people = PLA_Core::rows('agent', $enterprise);
+$agent = $people[0];
+$other_agent = $people[1];
+$foreign_agent = PLA_Core::rows('agent', $foreign)[0];
+$conversation = ok(request('POST','/conversation',['project'=>$project]))['id'];
+$foreign_conversation = ok(request('POST','/conversation',['project'=>$foreign_project]))['id'];
+
+$state = ok(request('GET','/state',[],['enterprise'=>$enterprise,'project'=>$foreign_project]));
+verify(array_column($state['project'],'id') === [$project] && array_column($state['conversation'],'id') === [$conversation], 'PLA-001 mismatched project cannot load a foreign branch');
+verify(array_unique(array_column($state['agent'],'parent')) === [$enterprise], 'PLA-013 initial workforce is scoped');
+verify(request('GET','/items',[],['kind'=>'agent','parent'=>$project])->get_status() === 404, 'PLA-001 list endpoint checks parent kind');
+verify(request('PATCH','/node/'.$project,['team'=>[$foreign_agent['id']]])->get_status() === 422, 'PLA-001 cross-enterprise personnel assignment denied');
+$edited = ok(request('PATCH','/node/'.$agent['id'],['title'=>'Quality engineer','skills'=>"Review\nTests",'uuid'=>wp_generate_uuid4(),'code'=>'forged']));
+verify($edited['data']['uuid'] === $agent['data']['uuid'] && $edited['data']['code'] === $agent['data']['code'], 'PLA-003 immutable code and UUID');
+$next_agent = ok(request('POST','/agent',['enterprise'=>$enterprise,'role'=>'Second developer','group'=>'DEV']));
+verify($next_agent['data']['code']==='PLA-DEV02' && wp_is_uuid($next_agent['data']['uuid'],4), 'PLA-003 adds workforce without duplicating existing identity');
+$legacy = PLA_Core::create('agent',$enterprise,'Legacy',['code'=>'PLA-LEG01']);
+$legacy_uuid = PLA_Core::get($legacy)['data']['uuid'];
+verify(wp_is_uuid($legacy_uuid) && PLA_Core::get($legacy)['data']['uuid'] === $legacy_uuid, 'PLA-003 legacy agents receive a deterministic UUID');
+ok(request('PATCH','/node/'.$enterprise,['state'=>'trash']));
+verify(request('GET','/messages/'.$conversation)->get_status() === 404, 'PLA-001 inactive ancestor disables conversation access');
+ok(request('PATCH','/node/'.$enterprise,['state'=>'active']));
+verify(ok(request('GET','/messages/'.$conversation)) === [], 'PLA-001 parent restore preserves descendants');
+
+$record = ok(request('POST','/records',['project'=>$project,'kind'=>'requirement','title'=>'Delivery date','content'=>'Tuesday','locked'=>true,'share_ai'=>true]));
+$edit = ['id'=>$record['id'],'project'=>$project,'kind'=>'requirement','version'=>1,'title'=>'Delivery date','content'=>'Wednesday','locked'=>true,'share_ai'=>true];
+verify(request('POST','/records',$edit)->get_status() === 409, 'PLA-007 locked requirement rejects silent modification');
+$latest = ok(request('POST','/records',$edit + ['approve_replacement'=>true,'reason'=>'Revised calendar']));
+verify($latest['data']['version'] === 2 && count(PLA_Core::rows('record_version',$record['id'])) === 1, 'PLA-007 approved replacement preserves history');
+verify(request('POST','/records',$edit + ['approve_replacement'=>true,'reason'=>'Stale'])->get_status() === 409, 'PLA-007 stale revision rejected');
+ok(request('POST','/records',['project'=>$foreign_project,'kind'=>'decision','title'=>'Private decision','content'=>'FOREIGN_SENTINEL']));
+$chain = PLA_Core::chain($conversation);
+ok(request('POST','/records',['project'=>$project,'kind'=>'decision','title'=>'Local-only decision','content'=>'PRIVATE_LOCAL_SENTINEL']));
+$context = json_encode(PLA_Advanced::context($chain[1],$chain[2],$chain[0],'Delivery'));
+verify(str_contains($context,'requirement:'.$record['id'].'@2') && !str_contains($context,'FOREIGN_SENTINEL') && !str_contains($context,'PRIVATE_LOCAL_SENTINEL'), 'PLA-006 current citation without foreign text');
+
+$previous = PLA_Core::config();
+$http_mode = 'success';
+$calls = 0;
+$network = function ($pre, $args, $url) use (&$http_mode, &$calls, $agent, $other_agent) {
+    if ($url === 'https://openrouter.ai/api/v1/models') return ['response'=>['code'=>200],'headers'=>[],'body'=>'{"data":[{"id":"test/benchmark","supported_parameters":["response_format"]}]}'];
+    if ($url === 'https://openrouter.ai/api/v1/key') return ['response'=>['code'=>200],'headers'=>[],'body'=>'{"data":{"limit":10,"limit_remaining":5}}'];
+    if ($url !== 'https://openrouter.ai/api/v1/chat/completions') return new WP_Error('unexpected_test_network', $url);
+    $calls++;
+    $request_payload = json_decode($args['body'],true);
+    if ($http_mode==='fallback' && $request_payload['model']==='test/primary') return ['response'=>['code'=>404],'headers'=>[],'body'=>'{}'];
+    if ($http_mode==='team') {
+        $system = $request_payload['messages'][0]['content'];
+        $answer = 'Team draft from a deterministic test fixture.';
+        if (str_contains($system,'Chọn R')) $answer = wp_json_encode(['R'=>$agent['id'],'A'=>$agent['id'],'V'=>$other_agent['id'],'plan'=>'Test plan','criteria'=>['One concrete check']]);
+        if (str_contains($system,'Bạn là người kiểm định')) $answer = '{"pass":true,"findings":[],"summary":"AI review sample"}';
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode([
+            'id'=>'test-team-generation','model'=>'test/team','usage'=>[],
+            'choices'=>[['message'=>['content'=>$answer]]],
+        ])];
+    }
+    if ($http_mode === 'timeout') return new WP_Error('http_request_failed','Synthetic timeout');
+    if ($http_mode === 'rate') return ['response'=>['code'=>429],'headers'=>['retry-after'=>60],'body'=>'{}'];
+    if ($http_mode === 'benchmark') {
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode([
+            'id'=>'test-benchmark-generation','model'=>'test/benchmark','usage'=>['cost'=>0.0025],
+            'choices'=>[['message'=>['content'=>'{"total":1785,"lowest":17,"category":"third","ordered":["B","D","A","C"]}']]]
+        ])];
+    }
+    return ['response'=>['code'=>200],'headers'=>[],'body'=>'{"id":"test-generation","model":"test/provider-exact","usage":{"total_tokens":10,"cost":0.001},"choices":[{"message":{"content":"Verified response from the test fixture."}}]}'];
+};
+add_filter('pre_http_request', $network, 10, 3);
+try {
+    PLA_Core::put_secret('openrouter_key','fixture-only');
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000]));
+    verify(request('POST','/chat',['conversation'=>$foreign_conversation,'text'=>'No consent'])->get_status() === 403, 'PLA-014 consent checked before provider call');
+    verify(request('POST','/chat',['conversation'=>$conversation,'text'=>'Cross tenant','agent'=>$foreign_agent['id']])->get_status() === 404, 'PLA-004 cross-tenant mention rejected');
+    $input = ['conversation'=>$conversation,'text'=>'A single action','request_key'=>wp_generate_uuid4()];
+    $task = ok(request('POST','/chat',$input))['task'];
+    verify(ok(request('POST','/chat',$input))['task'] === $task && count(PLA_Core::hist($conversation)) === 1, 'PLA-008 idempotent task and message');
+    verify(request('POST','/chat',array_replace($input,['text'=>'Different']))->get_status() === 409, 'PLA-008 idempotency key cannot change content');
+    verify(request('POST','/run/'.$task)->get_status() === 202 && $calls === 0, 'PLA-008 REST wakes worker without provider execution');
+    do_action('pla_tick');
+    $finished = ok(request('GET','/task/'.$task));
+    verify($finished['state'] === 'done' && count(PLA_Core::hist($conversation)) === 2 && $calls === 1, 'PLA-004 cron completes with exactly one published reply');
+    verify($finished['data']['logs'][0]['model'] === 'test/provider-exact' && is_int($finished['data']['logs'][0]['latency_ms']), 'PLA-005 exact model, latency and usage logged');
+
+    $http_mode = 'rate';
+    $rate = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Rate limited']))['task'];
+    do_action('pla_tick');
+    $rate_task = PLA_Core::get($rate);
+    verify($rate_task['state'] === 'queued' && $rate_task['data']['not_before'] >= time()+55, 'PLA-008 provider Retry-After schedules backoff');
+    do_action('pla_tick');
+    verify($calls === 2, 'PLA-008 worker does not call provider during backoff');
+    verify(ok(request('PATCH','/task/'.$rate,['action'=>'cancel']))['state'] === 'cancelled', 'PLA-008 cancels queued work');
+
+    $http_mode = 'timeout';
+    $timeout = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Ambiguous provider result']))['task'];
+    do_action('pla_tick');
+    verify(PLA_Core::get($timeout)['state'] === 'interrupted', 'PLA-008 timeout retained as uncertain');
+    verify(request('POST','/retry/'.$timeout)->get_status() === 409, 'PLA-008 uncertain provider request needs explicit reconciliation');
+    ok(request('POST','/retry/'.$timeout,['acknowledge_uncertain'=>true]));
+    ok(request('PATCH','/task/'.$timeout,['action'=>'cancel']));
+    $race = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Cancel while running']))['task'];
+    $simulate_cancel = function ($pre, $args, $url) use ($race) {
+        if ($url === 'https://openrouter.ai/api/v1/chat/completions') ok(request('PATCH','/task/'.$race,['action'=>'cancel']));
+        return $pre;
+    };
+    $http_mode = 'success';
+    add_filter('pre_http_request',$simulate_cancel,9,3);
+    do_action('pla_tick');
+    remove_filter('pre_http_request',$simulate_cancel,9);
+    verify(PLA_Core::get($race)['state'] === 'cancelled' && array_slice(PLA_Core::hist($conversation), -1)[0]['role'] === 'user', 'PLA-008 cancellation during provider call suppresses late output');
+
+    verify(request('POST','/benchmark',['model'=>'test/benchmark'])->get_status()===400,'PLA-005 benchmark requires approval before provider work');
+    $http_mode = 'benchmark';
+    $benchmark = ok(request('POST','/benchmark',['model'=>'test/benchmark','approved'=>true]))['id'];
+    do_action('pla_tick');
+    $benchmark_data = PLA_Core::get($benchmark)['data'];
+    verify($benchmark_data['passed']===4 && $benchmark_data['exact_model']==='test/benchmark', 'PLA-005 benchmark grades independent expected JSON results');
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000,'key_budget'=>5]));
+    $before_budget = $calls;
+    $capped = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Budget check']))['task'];
+    do_action('pla_tick');
+    verify(PLA_Core::get($capped)['state']==='failed' && $before_budget===$calls, 'PLA-014 budget ceiling checked before billed completion');
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000,'key_budget'=>0]));
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000,'models'=>"test/primary\ntest/fallback"]));
+    $http_mode='fallback';
+    $fallback = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Select alternate model']))['task'];
+    do_action('pla_tick');
+    verify(PLA_Core::get($fallback)['data']['model_override']==='test/fallback', 'PLA-005 known model failure queues configured fallback');
+    do_action('pla_tick');
+    verify(PLA_Core::get($fallback)['state']==='done' && count(PLA_Core::get($fallback)['data']['logs'])===2, 'PLA-005 fallback preserves primary failure and exact result logs');
+    ok(request('POST','/advanced-settings',['mode'=>'team','daily_calls'=>1000]));
+    $http_mode='team';
+    $team = ok(request('POST','/chat',['conversation'=>$conversation,'text'=>'Write a team draft']))['task'];
+    do_action('pla_tick');
+    do_action('pla_tick');
+    do_action('pla_tick');
+    $team_result = PLA_Core::get($team);
+    verify($team_result['state']==='needs_review' && $team_result['data']['gate']==='ai_review_pass' &&
+        $team_result['data']['raci']['R']!==$team_result['data']['raci']['V'], 'PLA-008 AI review keeps team draft pending evidence from independent testing');
+    ok(request('POST','/advanced-settings',['mode'=>'quick','daily_calls'=>1000]));
+    $plan = ['conversation'=>$conversation,'title'=>'Check measurable result',
+        'raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']]],'depends_on'=>[$task],
+        'criteria'=>[['field'=>'failures','op'=>'equals','value'=>0]]];
+    $planned = ok(request('POST','/task-plan',$plan))['id'];
+    $failed = ok(request('POST','/task-plan/'.$planned.'/verify',['source'=>'Fixture run','evidence'=>['failures'=>1]]));
+    $passed = ok(request('POST','/task-plan/'.$planned.'/verify',['source'=>'Fixture run','evidence'=>['failures'=>0]]));
+    verify($failed['state']==='needs_review' && $passed['state']==='done' && count($passed['data']['attempts'])===2, 'PLA-008 objective gate evaluates and records actual evidence');
+    verify(request('POST','/task-plan',$plan + ['critical'=>true])->get_status() === 422, 'PLA-008 critical objective task requires independent verifier');
+    verify(request('POST','/task-plan',array_replace($plan,['depends_on'=>[$foreign_conversation]]))->get_status() === 422, 'PLA-008 DAG edges validate object kind and scope');
+    verify(!PLA_Objective_Tasks::evaluate([['field'=>'n','op'=>'equals','value'=>0]],['n'=>'0'])[0]['pass'], 'PLA-008 strict evidence comparison');
+
+    PLA_Core::put_secret('github_webhook_secret','fixture-signature');
+    $workflow = PLA_Core::create('task',0,'Fixture build',['type'=>'workflow','repo'=>'tests/disposable','run_id'=>12345],'dispatched');
+    $payload = ['repository'=>['full_name'=>'tests/disposable'],'workflow_run'=>['id'=>12345,'status'=>'completed','conclusion'=>'success','head_sha'=>str_repeat('a',40)]];
+    $headers = ['X-GitHub-Event'=>'workflow_run','X-GitHub-Delivery'=>wp_generate_uuid4(),'X-Hub-Signature-256'=>'invalid'];
+    wp_set_current_user(0);
+    verify(request('POST','/webhook/github',$payload,[],false,$headers)->get_status() === 403, 'PLA-014 invalid webhook signature rejected');
+    $headers['X-Hub-Signature-256'] = 'sha256=' . hash_hmac('sha256',wp_json_encode($payload),'fixture-signature');
+    $delivered = ok(request('POST','/webhook/github',$payload,[],false,$headers));
+    verify($delivered['id'] === $workflow && $delivered['state'] === 'done', 'PLA-008 authenticated workflow event updates exact task');
+    verify(ok(request('POST','/webhook/github',$payload,[],false,$headers)) === $delivered, 'PLA-008 replayed webhook is idempotent');
+
+    wp_set_current_user($owner);
+    $drive_files = [];
+    $upload_attempts = 0;
+    $drive_mode = 'offline';
+    $drive = function ($pre, $args, $url) use (&$drive_files, &$upload_attempts, &$drive_mode) {
+        if (!str_starts_with($url, 'https://www.googleapis.com/')) return $pre;
+        if ($drive_mode === 'offline') return new WP_Error('http_request_failed','Synthetic Drive outage');
+        $path = parse_url($url, PHP_URL_PATH);
+        $reply = fn($code,$body) => ['response'=>['code'=>$code],'headers'=>[],'body'=>$body];
+        if ($path === '/drive/v3/files/generateIds') return $reply(200, '{"ids":["segment-fixture"]}');
+        if ($path === '/drive/v3/files' && $args['method']==='POST') return $reply(200, wp_json_encode(['id'=>wp_generate_uuid4()]));
+        if ($path === '/upload/drive/v3/files') {
+            $upload_attempts++;
+            $boundary = substr($args['headers']['Content-Type'], strrpos($args['headers']['Content-Type'], '=') + 1);
+            $parts = explode('--'.$boundary, $args['body']);
+            $meta = json_decode(trim(explode("\r\n\r\n", $parts[1], 2)[1]), true);
+            $file = $meta['id'] ?? wp_generate_uuid4();
+            $drive_files[$file] = substr(explode("\r\n\r\n", $parts[2], 2)[1], 0, -2);
+            if (isset($meta['id'])) return new WP_Error('http_request_failed','Synthetic timeout after upload committed');
+            return $reply(200,wp_json_encode(['id'=>$file]));
+        }
+        if (preg_match('~^/drive/v3/files/([^/]+)$~', $path, $match)) {
+            return isset($drive_files[$match[1]]) ? $reply(200,$drive_files[$match[1]]) : $reply(404,'{}');
+        }
+        return new WP_Error('unexpected_test_network', $url);
+    };
+    set_transient('pla_google_access','fixture-drive-token',60);
+    add_filter('pre_http_request',$drive,20,3);
+    $before = PLA_Core::hist($conversation);
+    verify(request('POST','/sync/'.$conversation)->is_error() && PLA_Core::hist($conversation) === $before, 'PLA-006 Drive outage preserves original MySQL messages');
+    $drive_mode = 'online';
+    $sync = ok(request('POST','/sync/'.$conversation));
+    verify($sync['synced'] && $upload_attempts === 1, 'PLA-006 ambiguous upload reconciled using Drive ID and content hash');
+    $segments = ok(request('GET','/memory-segments/'.$conversation));
+    $segment = $segments[0]['id'];
+    verify(request('POST','/memory-segments/'.$foreign_conversation,['segment'=>$segment])->get_status() === 404, 'PLA-006 cross-enterprise memory restore rejected');
+    global $wpdb;
+    $wpdb->delete(PLA_Core::messages(), ['conversation'=>$conversation,'id'=>(int)$before[0]['id']]);
+    $restore = ok(request('POST','/memory-segments/'.$conversation,['segment'=>$segment]));
+    verify($restore['restored'] === 1 && PLA_Core::hist($conversation) === $before, 'PLA-006 restore verifies checksum and rehydrates exact MariaDB rows');
+    verify(ok(request('POST','/memory-segments/'.$conversation,['segment'=>$segment]))['restored'] === 0, 'PLA-006 repeated restore is idempotent');
+    $drive_files['segment-fixture'] .= 'changed';
+    verify(request('POST','/memory-segments/'.$conversation,['segment'=>$segment])->get_status() === 422, 'PLA-006 altered Drive content cannot be restored');
+    $content = "{ \"unit\": \"verified\" }\n";
+    $artifact = ok(request('POST','/artifact',['project'=>$project,'title'=>'Verified data','format'=>'json','content'=>$content]));
+    $artifact_id = $artifact['id'];
+    $read = ok(request('GET','/artifact/'.$artifact_id));
+    verify($read['content'] === $content && $read['verified'], 'PLA-009 download preserves exact Drive bytes and checks checksum');
+    $edit_artifact = ['project'=>$project,'id'=>$artifact_id,'title'=>'Verified data','format'=>'json','content'=>'{"unit":"updated"}','base_version'=>1];
+    verify(ok(request('POST','/artifact',$edit_artifact))['data']['version'] === 2, 'PLA-009 creates a verified next artifact version');
+    verify(request('POST','/artifact',$edit_artifact)->get_status() === 409, 'PLA-009 stale artifact writes are rejected');
+    verify(ok(request('GET','/artifact/'.$artifact_id,[],['version'=>1]))['content'] === $content, 'PLA-009 old immutable version remains readable');
+    $branched = ok(request('POST','/artifact',array_replace($edit_artifact,['action'=>'branch','base_version'=>2,'source_version'=>1,'content'=>$content])));
+    verify($branched['id'] !== $artifact_id && $branched['data']['branched_from'] === ['artifact'=>$artifact_id,'version'=>1], 'PLA-009 branch keeps original version and provenance');
+    verify(request('POST','/artifact',['project'=>$project,'title'=>'Invalid','format'=>'json','content'=>'broken'])->get_status() === 422, 'PLA-009 invalid JSON is not written to Drive');
+    remove_filter('pre_http_request',$drive,20);
+    delete_transient('pla_google_access');
+
+    $proposal = PLA_Core::create('proposal',0,'Proposed maintenance',['risk'=>'Fixture scope','before'=>'A','after'=>'B'],'pending');
+    verify(request('POST','/proposal-review/'.$proposal,['decision'=>'approved','digest'=>str_repeat('0',64)])->get_status()===409, 'PLA-011 stale evolution consent rejected');
+    $approval = ok(request('POST','/proposal-review/'.$proposal,['decision'=>'approved','digest'=>PLA_Core::get($proposal)['approval_digest']]));
+    verify($approval['state']==='approved'&&$approval['data']['approval_scope']==='proposal_only', 'PLA-011 evolution approval is bound to proposal content');
+    $simulation = ok(request('POST','/simulation',['revenue'=>50000,'rate'=>20,'cost'=>5000]));
+    verify(abs($simulation['balance'] - 5000) < 1e-8 && abs($simulation['break_even'] - 25000) < 1e-8, 'PLA-010 independently calculated fund simulation');
+} finally {
+    wp_set_current_user($owner);
+    remove_filter('pre_http_request',$network,10);
+    update_option('pla_config',$previous,false);
+}

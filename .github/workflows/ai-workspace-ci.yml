@@ -1,0 +1,104 @@
+name: ProjifyLab AI Workspace
+
+on:
+  push:
+    branches: [projifylab-ai-workspace]
+    paths: ['ai-workspace/**', '.github/workflows/ai-workspace-ci.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    if: github.ref == 'refs/heads/projifylab-ai-workspace'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_RANDOM_ROOT_PASSWORD: '1'
+          MARIADB_DATABASE: pla_integration
+          MARIADB_USER: pla_integration
+          MARIADB_PASSWORD: test-db-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PLA_TEST_BASE: http://127.0.0.1:3000/
+      PLA_TEST_USER: pla_test_owner
+      PLA_TEST_PASSWORD: Test-Site-Only-Password-8162
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, mysqli, openssl, curl, dom, zip, fileinfo
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Lint PHP, JavaScript and Python
+        run: |
+          find ai-workspace -name '*.php' -print0 | xargs -0 -n1 php -l
+          find ai-workspace \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
+          python -m py_compile ai-workspace/import_baseline.py
+      - name: Install disposable WordPress
+        run: |
+          curl -fsSL https://wordpress.org/wordpress-7.1.5.tar.gz | tar -xzf - -C "$RUNNER_TEMP"
+          echo "PLA_TEST_WP_PATH=$RUNNER_TEMP/wordpress" >> "$GITHUB_ENV"
+          wp_path="$RUNNER_TEMP/wordpress"
+          ln -s "$GITHUB_WORKSPACE/ai-workspace/wp-content/themes/projifylab" "$wp_path/wp-content/themes/projifylab"
+          ln -s "$GITHUB_WORKSPACE/ai-workspace/wp-content/plugins/projifylab-core" "$wp_path/wp-content/plugins/projifylab-core"
+          cat > "$wp_path/wp-config.php" <<'PHP'
+          <?php
+          define('DB_NAME', 'pla_integration');
+          define('DB_USER', 'pla_integration');
+          define('DB_PASSWORD', 'test-db-only');
+          define('DB_HOST', '127.0.0.1:3306');
+          define('DB_CHARSET', 'utf8mb4');
+          define('DB_COLLATE', '');
+          define('WP_HOME', rtrim(getenv('PLA_TEST_BASE'), '/'));
+          define('WP_SITEURL', WP_HOME);
+          define('WP_ENVIRONMENT_TYPE', 'local');
+          define('WP_DEBUG', true);
+          define('WP_DEBUG_DISPLAY', false);
+          define('DISABLE_WP_CRON', true);
+          $table_prefix = 'wp_';
+          require __DIR__ . '/wp-settings.php';
+          PHP
+          PLA_TEST_WP_PATH="$wp_path" php -d memory_limit=128M ai-workspace/tests/bootstrap.php
+      - name: Check pure functions
+        run: php ai-workspace/tests/unit.php
+      - name: Check REST on real MariaDB
+        run: php -d memory_limit=128M ai-workspace/tests/integration.php
+      - name: Upgrade the v0.2.0 baseline on an isolated table prefix
+        run: |
+          fixture="$RUNNER_TEMP/pla-migration"
+          mkdir -p "$fixture"
+          cp -a "$PLA_TEST_WP_PATH" "$fixture/wp"
+          sed -i "s/'wp_'/'pla_migration_'/" "$fixture/wp/wp-config.php"
+          git archive b01dea3 ai-workspace/wp-content | tar -xf - -C "$fixture"
+          ln -sfn "$fixture/ai-workspace/wp-content/plugins/projifylab-core" "$fixture/wp/wp-content/plugins/projifylab-core"
+          ln -sfn "$fixture/ai-workspace/wp-content/themes/projifylab" "$fixture/wp/wp-content/themes/projifylab"
+          export PLA_TEST_WP_PATH="$fixture/wp"
+          php ai-workspace/tests/bootstrap.php
+          php ai-workspace/tests/migration.php before
+          ln -sfn "$GITHUB_WORKSPACE/ai-workspace/wp-content/plugins/projifylab-core" "$fixture/wp/wp-content/plugins/projifylab-core"
+          php ai-workspace/tests/migration.php after
+      - name: Run responsive Chromium tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pla-browser" --no-audit --no-fund playwright@1.57.0
+          export NODE_PATH="$RUNNER_TEMP/pla-browser/node_modules"
+          "$RUNNER_TEMP/pla-browser/node_modules/.bin/playwright" install --with-deps chromium
+          php -S 127.0.0.1:3000 -d memory_limit=128M -t "$PLA_TEST_WP_PATH" ai-workspace/tests/router.php > "$RUNNER_TEMP/wordpress.log" 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          curl --retry 8 --retry-connrefused -fsS http://127.0.0.1:3000/wp-login.php >/dev/null
+          node ai-workspace/tests/browser.cjs

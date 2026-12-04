@@ -1,0 +1,260 @@
+<?php
+if (!defined('ABSPATH')) exit;
+
+final class PLA_Workspace {
+    private const PARENTS = [
+        'enterprise' => [], 'project' => ['enterprise'], 'conversation' => ['project'],
+        'agent' => ['enterprise'], 'task' => ['conversation'], 'file' => ['project'],
+        'decision' => ['project'], 'requirement' => ['project'], 'skill' => ['project'],
+        'memory' => ['project'], 'memory_segment' => ['conversation'], 'automation' => ['project'], 'artifact' => ['project'],
+        'proposal' => [], 'setup_draft' => [], 'record_version' => ['decision', 'requirement', 'skill', 'memory', 'automation'],
+    ];
+
+    static function register() {
+        PLA_Core::route('/task/(?P<id>\d+)', 'GET,PATCH', [self::class, 'task']);
+        PLA_Core::route('/setup-draft', 'GET,POST,DELETE', [self::class, 'draft']);
+        PLA_Core::route('/agent', 'POST', [self::class, 'add_agent']);
+        PLA_Core::route('/items', 'GET', [self::class, 'items']);
+    }
+
+    static function scope(array $node, bool $include_inactive = false): ?array {
+        $scope = [];
+        while (isset(self::PARENTS[$node['kind']])) {
+            $kind = $node['kind'];
+            if (isset($scope[$kind]) || (!$include_inactive && in_array($node['state'], ['archived', 'trash'], true))) return null;
+            $scope[$kind] = $node['id'];
+            if (!$node['parent']) {
+                $root_task = $kind === 'task' && in_array($node['data']['type'] ?? '', ['workflow','benchmark'], true);
+                return !self::PARENTS[$kind] || $root_task ? $scope : null;
+            }
+            $node = PLA_Core::get($node['parent']);
+            if (!$node || !in_array($node['kind'], self::PARENTS[$kind], true)) return null;
+        }
+        return null;
+    }
+
+    static function allows_ai(array $enterprise): bool {
+        return !empty($enterprise['data']['ai_allowed']);
+    }
+
+    static function transaction(callable $operation) {
+        global $wpdb;
+        if ($wpdb->query('START TRANSACTION') === false) return PLA_Core::err('Không thể bắt đầu giao dịch.', 503);
+        try {
+            $result = $operation();
+            if (is_wp_error($result)) {
+                $wpdb->query('ROLLBACK');
+                return $result;
+            }
+            if ($wpdb->query('COMMIT') !== false) return $result;
+            $wpdb->query('ROLLBACK');
+            return PLA_Core::err('Không xác nhận được giao dịch. Kiểm tra trạng thái trước khi thử lại.', 503);
+        } catch (Throwable $error) {
+            $wpdb->query('ROLLBACK');
+            throw $error;
+        }
+    }
+
+    static function locked(string $scope, callable $operation) {
+        global $wpdb;
+        $key = 'pla:' . substr(hash('sha256', $wpdb->prefix . ':' . $scope), 0, 55);
+        $locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $key));
+        if ((string)$locked !== '1') return PLA_Core::err('Đang có thao tác khác trong phạm vi này.', 409);
+        try {
+            return $operation();
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $key));
+        }
+    }
+
+    static function write_error() {
+        return PLA_Core::err('Không lưu được dữ liệu ProjifyLab.', 500);
+    }
+
+    static function audit(string $event, int $object, array $details = []): bool {
+        global $wpdb;
+        return (bool)$wpdb->insert($wpdb->prefix . 'pla_audit', [
+            'event' => $event,
+            'object_id' => $object,
+            'actor' => get_current_user_id(),
+            'details' => wp_json_encode($details),
+            'created' => current_time('mysql', true),
+        ]);
+    }
+
+    static function audit_schema(): void {
+        global $wpdb;
+        $table = $wpdb->prefix . 'pla_audit';
+        $charset = $wpdb->get_charset_collate();
+        dbDelta("CREATE TABLE $table (
+ id bigint unsigned NOT NULL AUTO_INCREMENT,
+ event varchar(100) NOT NULL,
+ object_id bigint unsigned NOT NULL,
+ actor bigint unsigned NOT NULL,
+ details text NOT NULL,
+ created datetime NOT NULL,
+ PRIMARY KEY  (id),
+ KEY object_id (object_id,id)
+ ) ENGINE=InnoDB $charset;");
+    }
+
+    static function wake(): void {
+        if (!wp_next_scheduled('pla_tick_once')) wp_schedule_single_event(time(), 'pla_tick_once');
+    }
+
+    static function enqueue(int $conversation, string $text, int $agent, string $key, array $extra = []) {
+        return self::locked('conversation:' . $conversation, fn() => self::transaction(function () use ($conversation, $text, $agent, $key, $extra) {
+            global $wpdb;
+            $chain = PLA_Core::chain($conversation);
+            if (!$chain) return PLA_Core::err('Chọn cuộc trò chuyện đang hoạt động.', 404);
+            [$c, $p, $e] = $chain;
+            if (!self::allows_ai($e)) return PLA_Core::err('Chủ sở hữu cần xác nhận quyền gửi ngữ cảnh doanh nghiệp đến OpenRouter.', 403);
+            if ($agent) {
+                $candidate = PLA_Core::get($agent);
+                if (!$candidate || $candidate['kind'] !== 'agent' || $candidate['parent'] !== $e['id'] || $candidate['state'] !== 'active') {
+                    return PLA_Core::err('Nhân sự không khả dụng trong doanh nghiệp này.', 404);
+                }
+                $team = array_map('intval', (array)($p['data']['team'] ?? []));
+                if ($team && !in_array($agent, $team, true)) return PLA_Core::err('Nhân sự chưa được phân công vào dự án.', 403);
+            }
+            $table = PLA_Core::table();
+            $previous = PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s", $conversation, $key), ARRAY_A));
+            if ($previous) {
+                if (($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent) {
+                    return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.', 409);
+                }
+                return ['task' => $previous['id']];
+            }
+            $active = $wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE parent=%d AND kind='task' AND state IN ('queued','running','cancelling') LIMIT 1", $conversation));
+            if ($active) return PLA_Core::err('Hội thoại đang xử lý.', 409);
+            $task = PLA_Core::create('task', $conversation, mb_substr($text, 0, 100), $extra + [
+                'type' => 'chat', 'agent' => $agent, 'requested_agent' => $agent,
+                'request_key' => $key, 'prompt' => $text, 'model' => '', 'error' => '',
+                'enterprise' => $e['id'], 'project' => $p['id'],
+            ], 'queued', $key);
+            if (!$task || !PLA_Core::message($conversation, 'user', $text)) return self::write_error();
+            $data = PLA_Core::get_for_update($conversation)['data'];
+            $data['sync_pending'] = true;
+            $title = $c['title'] === 'Cuộc trò chuyện mới' ? mb_substr($text, 0, 70) : null;
+            if (!PLA_Core::update($conversation, $data, null, $title) || !self::audit('task.queued', $task)) return self::write_error();
+            return ['task' => $task];
+        }));
+    }
+
+    static function checkpoint(int $id, array $data, string $state, ?string $answer = null) {
+        return self::locked('task:' . $id, fn() => self::transaction(function () use ($id, $data, $state, $answer) {
+            $current = PLA_Core::get($id);
+            if (!$current || !in_array($current['state'], ['running', 'cancelling'], true)) return PLA_Core::err('Checkpoint đã hết hiệu lực.', 409);
+            if ($current['state'] === 'cancelling') {
+                $data['cancelled_at'] = gmdate('c');
+                unset($data['draft'], $data['result']);
+                $state = 'cancelled';
+                $answer = null;
+            }
+            if ($answer !== null) {
+                $chain = PLA_Core::chain($current['parent']);
+                if (!$chain || !self::allows_ai($chain[2])) {
+                    $data['error'] = 'Phạm vi hoặc quyền AI đã thay đổi trong lúc thực thi.';
+                    $state = 'failed';
+                } else {
+                    $conversation = PLA_Core::get_for_update($chain[0]['id']);
+                    $context = $conversation['data'];
+                    $context['sync_pending'] = true;
+                    if (!PLA_Core::message($conversation['id'], 'assistant', $answer, $data['model'] ?? '') ||
+                        !PLA_Core::update($conversation['id'], $context)) return self::write_error();
+                }
+            }
+            if (!PLA_Core::update($id, $data, $state) || !self::audit('task.' . $state, $id, ['stage' => $data['stage'] ?? ''])) return self::write_error();
+            return true;
+        }));
+    }
+
+    static function protect_requirement(array $old, array $input, array $new, string $title, string $state) {
+        if ((int)($input['version'] ?? 0) !== (int)($old['data']['version'] ?? 0)) return PLA_Core::err('Phiên bản đã thay đổi. Tải lại trước khi lưu.', 409);
+        if (($old['data']['locked'] ?? false) && (
+            $old['title'] !== $title || $old['state'] !== $state ||
+            ($old['data']['content'] ?? '') !== $new['content'] || (bool)($old['data']['share_ai'] ?? false) !== $new['share_ai'] || !$new['locked']
+        )) {
+            if (($input['approve_replacement'] ?? null) !== true || PLA_Core::text($input['reason'] ?? '', 400) === '') {
+                return PLA_Core::err('Thay đổi yêu cầu đã khóa cần xác nhận và lý do của chủ sở hữu.', 409);
+            }
+        }
+        return true;
+    }
+
+    static function task($r) {
+        $id = (int)$r['id'];
+        $node = PLA_Core::get($id);
+        if (!$node || $node['kind'] !== 'task' || !self::scope($node)) return PLA_Core::err('Không tìm thấy tác vụ.', 404);
+        if ($r->get_method() === 'GET') return $node;
+        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || ($node['data']['type'] ?? '') !== 'chat') {
+            return PLA_Core::err('Tác vụ không hỗ trợ thao tác này.', 409);
+        }
+        return self::locked('task:' . $id, fn() => self::transaction(function () use ($id) {
+            $current = PLA_Core::get($id);
+            if ($current['state'] === 'cancelled' || $current['state'] === 'cancelling') return $current;
+            if (!in_array($current['state'], ['queued', 'running'], true)) return PLA_Core::err('Tác vụ đã kết thúc.', 409);
+            $state = $current['state'] === 'running' ? 'cancelling' : 'cancelled';
+            if (!PLA_Core::update($id, $current['data'], $state) || !self::audit('task.' . $state, $id)) return self::write_error();
+            return PLA_Core::get($id);
+        }));
+    }
+
+    static function add_agent($request) {
+        $input = $request->get_json_params();
+        $enterprise = (int)($input['enterprise']??0);
+        $title = PLA_Core::text($input['role']??'',180);
+        if (!$title) return PLA_Core::err('Cần chức danh.');
+        return self::locked('workforce:' . $enterprise, fn() => self::transaction(function () use ($enterprise,$title,$input) {
+            $parent = PLA_Core::get_for_update($enterprise);
+            if (!$parent || $parent['kind']!=='enterprise' || $parent['parent']!==0 || $parent['state']!=='active') return PLA_Core::err('Doanh nghiệp không khả dụng.',404);
+            global $wpdb;
+            $group = PLA_Core::role_group($input['group']??'');
+            $table = PLA_Core::table();
+            $latest = 0;
+            foreach ($wpdb->get_col($wpdb->prepare("SELECT payload FROM $table WHERE kind='agent' AND parent=%d AND payload LIKE %s",$enterprise,'%PLA-' . $group . '%')) as $payload) {
+                $old = json_decode($payload,true);
+                if (preg_match('/^PLA-' . $group . '(\d+)$/D',$old['code']??'',$match)) $latest=max($latest,(int)$match[1]);
+            }
+            $code = 'PLA-' . $group . str_pad((string)($latest+1),2,'0',STR_PAD_LEFT);
+            $id = PLA_Core::create('agent',$enterprise,$title,PLA_Core::agent_profile($input,$code));
+            if (!$id || !self::audit('agent.created',$id,['enterprise'=>$enterprise,'code'=>$code])) return self::write_error();
+            return PLA_Core::get($id);
+        }));
+    }
+
+    static function draft($r) {
+        return self::locked('setup', function () use ($r) {
+            $draft = PLA_Core::rows('setup_draft', 0, 1)[0] ?? null;
+            if ($r->get_method() === 'GET') return ['draft' => $draft && $draft['state'] === 'active' ? $draft['data'] : null];
+            if ($r->get_method() === 'DELETE') {
+                if ($draft && !PLA_Core::update($draft['id'], [], 'trash')) return self::write_error();
+                return ['draft' => null];
+            }
+            $data = $r->get_json_params();
+            if (!is_array($data) || strlen(wp_json_encode($data)) > 256000) return PLA_Core::err('Bản nháp vượt giới hạn.', 413);
+            $saved = $draft ? PLA_Core::update($draft['id'], $data, 'active') : PLA_Core::create('setup_draft', 0, 'Thiết lập doanh nghiệp', $data);
+            return $saved ? ['draft' => $data] : self::write_error();
+        });
+    }
+
+    static function items($r) {
+        global $wpdb;
+        $kind = (string)$r->get_param('kind');
+        $parents = self::PARENTS[$kind] ?? null;
+        if ($parents === null || in_array($kind, ['setup_draft','memory_segment'], true)) return PLA_Core::err('Loại dữ liệu không hợp lệ.');
+        $parent = (int)$r->get_param('parent');
+        $before = max(0, (int)$r->get_param('before'));
+        if ($parent) {
+            $node = PLA_Core::get($parent);
+            if (!$node || !in_array($node['kind'], $parents, true) || !self::scope($node)) return PLA_Core::err('Không tìm thấy phạm vi.', 404);
+        } elseif ($parents && $kind !== 'task') {
+            return PLA_Core::err('Cần phạm vi đối tượng.');
+        }
+        $table = PLA_Core::table();
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE kind=%s AND parent=%d AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 51", $kind, $parent, $before, $before), ARRAY_A);
+        $items = array_map([PLA_Core::class, 'row'], array_slice($rows ?: [], 0, 50));
+        return ['items' => $items, 'next' => count($rows ?: []) > 50 ? end($items)['id'] : null];
+    }
+}
+add_action('rest_api_init', [PLA_Workspace::class, 'register']);
