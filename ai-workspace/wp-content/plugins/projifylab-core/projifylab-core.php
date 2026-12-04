@@ -435,7 +435,12 @@ final class PLA_Core {
             if(!$memory_turn){
                 $rd_turn=((int)get_option('pla_worker_rd_turn',0)+1)%5;
                 update_option('pla_worker_rd_turn',$rd_turn,false);
-                $rd_ran=(!$id||$rd_turn===0)&&PLA_RD_Drafts::tick();
+                $rd_ran=false;
+                if(!$id||$rd_turn===0){
+                    $priority=((int)get_option('pla_worker_source_turn',0)+1)%2;
+                    update_option('pla_worker_source_turn',$priority,false);
+                    $rd_ran=$priority?(PLA_Source_Control::tick()||PLA_RD_Drafts::tick()):(PLA_RD_Drafts::tick()||PLA_Source_Control::tick());
+                }
                 if(!$rd_ran&&$id)self::run((int)$id);
                 elseif(!$rd_ran)PLA_Advanced::tick();
             }
@@ -545,6 +550,7 @@ require_once __DIR__.'/rd-drafts.php';
 require_once __DIR__.'/preflight.php';
 require_once __DIR__.'/developer-studio.php';
 require_once __DIR__.'/github-studio.php';
+require_once __DIR__.'/source-control.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

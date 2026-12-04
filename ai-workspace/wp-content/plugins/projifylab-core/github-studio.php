@@ -71,7 +71,7 @@ final class PLA_GitHub_Studio {
                     !self::sha($entry['sha']??null)||!is_int($entry['size']??null)||$entry['size']<0||$entry['size']>PLA_Developer_Studio::MAX_FILE)
                     return PLA_Core::err('File nguồn không hợp lệ, là symlink/submodule hoặc vượt giới hạn.',422);
                 $total+=$entry['size'];if($total>PLA_Developer_Studio::MAX_TOTAL)return PLA_Core::err('Tổng dung lượng nguồn vượt giới hạn.',422);
-                $files[$path]=['path'=>$path,'blob'=>$entry['sha'],'size'=>$entry['size']];
+                $files[$path]=['path'=>$path,'blob'=>$entry['sha'],'size'=>$entry['size'],'mode'=>$entry['mode']];
             }
             if(count($files)!==count($paths))return PLA_Core::err('Không tìm đủ file đã chọn tại commit này.',404);
             $files=array_map(fn($path)=>$files[$path],$paths);
