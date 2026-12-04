@@ -170,15 +170,30 @@ final class PLA_Advanced {
         if($stage==='review'){$V=(int)($d['raci']['V']??0);$r=self::ai($policy.' Bạn là người kiểm định. Kiểm tra dự thảo với dữ liệu, tiêu chí và yêu cầu khóa. Trả JSON {"pass":true,"findings":["..."],"summary":"..."}. Pass chỉ khi không có lỗi nghiêm trọng. Đây là đánh giá AI, không phải kiểm thử thực tế.',$in+['draft'=>$d['draft']??'','criteria'=>$d['criteria']??[],'role'=>$map[$V]??null],$d['attempted_model'],true);if(is_wp_error($r))return self::fail($id,$d,$r);self::log($d,$r,$stage,$V);$v=json_decode($r['content'],true);if(!is_array($v)||!is_bool($v['pass']??null))return self::fail($id,$d,'Kết quả kiểm định không hợp lệ.');$d['review']=$v;$d['independent_agent']=$V>0&&$V!==($d['raci']['R']??0);if(!$v['pass']&&empty($d['revised'])){$d['stage']='revise';PLA_Workspace::checkpoint($id,$d,'queued');return;}$gate=$v['pass']&&$d['independent_agent']?'ai_review_pass':'needs_review';return self::finish($id,$d,$c,$d['draft'],$gate);}
         self::fail($id,$d,'Checkpoint không hợp lệ.');
     }
+    // Scan in bounded pages: old locked requirements must not disappear from the quality gate.
+    // A database/decoding failure cannot be treated as proof that no private requirement exists.
+    static function has_private_locked_requirement(int $project): bool {
+        global $wpdb;
+        $table = PLA_Core::table();
+        $after = 0;
+        do {
+            $page = $wpdb->get_results($wpdb->prepare(
+                "SELECT id,payload FROM $table WHERE kind='requirement' AND parent=%d AND state='active' AND id>%d ORDER BY id ASC LIMIT 100",
+                $project, $after
+            ), ARRAY_A);
+            if ($wpdb->last_error || !is_array($page)) return true;
+            foreach ($page as $row) {
+                $data = json_decode($row['payload'], true);
+                if (!is_array($data)) return true;
+                if (!empty($data['locked']) && empty($data['share_ai'])) return true;
+                $after = (int)$row['id'];
+            }
+        } while (count($page) === 100);
+        return false;
+    }
     static function finish($id,$d,$c,$text,$gate){
         $project = (int)$c['parent'];
-        $private_requirement = false;
-        foreach (PLA_Core::rows('requirement',$project,60) as $requirement) {
-            if ($requirement['state'] === 'active' && !empty($requirement['data']['locked']) && empty($requirement['data']['share_ai'])) {
-                $private_requirement = true;
-                break;
-            }
-        }
+        $private_requirement = self::has_private_locked_requirement($project);
         if ($private_requirement) {
             $gate='needs_review';
             $d['review']['summary']='Có yêu cầu đã khóa chỉ lưu cục bộ. Chủ sở hữu cần đối chiếu trước khi sử dụng kết quả.';

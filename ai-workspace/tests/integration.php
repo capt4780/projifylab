@@ -381,6 +381,18 @@ try {
     verify($approval['state']==='approved'&&$approval['data']['approval_scope']==='proposal_only', 'PLA-011 evolution approval is bound to proposal content');
     $simulation = ok(request('POST','/simulation',['revenue'=>50000,'rate'=>20,'cost'=>5000]));
     verify(abs($simulation['balance'] - 5000) < 1e-8 && abs($simulation['break_even'] - 25000) < 1e-8, 'PLA-010 independently calculated fund simulation');
+    // Older private requirements must still prevent an automatic quality pass.
+    $guard_project = PLA_Core::create('project',$enterprise,'Requirement pagination fixture');
+    verify(!PLA_Advanced::has_private_locked_requirement($guard_project), 'PLA-007 empty project has no private locked requirement');
+    $old_guard = PLA_Core::create('requirement',$guard_project,'Old private lock',['locked'=>true,'share_ai'=>false]);
+    for ($i=0;$i<125;$i++) {
+        PLA_Core::create('requirement',$guard_project,'Newer shared requirement '.$i,['locked'=>true,'share_ai'=>true]);
+    }
+    verify(PLA_Advanced::has_private_locked_requirement($guard_project), 'PLA-007 private lock older than 125 records still blocks quality pass');
+    PLA_Core::update($old_guard,['locked'=>true,'share_ai'=>false],'archived');
+    verify(!PLA_Advanced::has_private_locked_requirement($guard_project), 'PLA-007 archived private lock does not block active project');
+    PLA_Core::create('requirement',$guard_project,'New private lock after first page',['locked'=>true,'share_ai'=>false]);
+    verify(PLA_Advanced::has_private_locked_requirement($guard_project), 'PLA-007 second-page private lock also blocks quality pass');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
