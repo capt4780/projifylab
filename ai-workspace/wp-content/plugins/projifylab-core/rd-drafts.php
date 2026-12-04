@@ -17,16 +17,16 @@ final class PLA_RD_Drafts {
     static function blob(string $content):string{return sha1('blob '.strlen($content)."\0".$content);}
     static function token_pattern(string $selector):string{return '~(?<![\w.-])'.preg_quote($selector,'~').'\{([^{}]*)\}~';}
     static function decl_pattern(string $property):string{return '~(?<![\w-])'.preg_quote($property,'~').':([0-9]+)px(?=;|$)~';}
-    // Locate exactly one block containing the intended numeric declaration.
-    // A grouped selector can mention .card earlier without defining padding.
+    // Explicit stable markers identify base tokens, not responsive or grouped overrides.
     static function locate(string $source,string $sel,string $prop) {
-        preg_match_all(self::token_pattern($sel),$source,$blocks,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
-        $matches=[];
-        foreach($blocks as $block){
-            preg_match_all(self::decl_pattern($prop),$block[1][0],$values,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
-            foreach($values as $value)$matches[]=['value'=>$value[1][0],'offset'=>$block[1][1]+$value[1][1]];
-        }
-        return count($matches)===1?$matches[0]:null;
+        $key=null;
+        foreach(self::TOKENS as $name=>[$selector,$property])if($sel===$selector&&$prop===$property)$key=$name;
+        if($key===null)return null;
+        $marker='/*pla-rd:'.$key.'*/';
+        if(substr_count($source,$marker)!==1)return null;
+        $pattern='~'.preg_quote($marker.$prop.':','~').'([0-9]+)px(?=;|\})~';
+        if(!preg_match($pattern,$source,$value,PREG_OFFSET_CAPTURE))return null;
+        return ['value'=>$value[1][0],'offset'=>$value[1][1]];
     }
     static function values(string $source) {
         if(strlen($source)>self::MAX_SOURCE||!mb_check_encoding($source,'UTF-8'))return PLA_Core::err('CSS nguồn vượt giới hạn.',422);

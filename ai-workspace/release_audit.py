@@ -51,13 +51,14 @@ def rd_boundary():
     verify_tokens(original, result)
 
 def locate(source, selector, prop):
-    pattern = re.compile(r"(?<![\w.-])"+re.escape(selector)+r"\{([^{}]*)\}")
-    decl = re.compile(r"(?<![\w-])"+re.escape(prop)+r":([0-9]+)px(?=;|$)")
-    matches = [(b.start(1)+m.start(1), b.start(1)+m.end(1), m.group(1))
-               for b in pattern.finditer(source) for m in decl.finditer(b.group(1))]
-    if len(matches) != 1:
-        raise RuntimeError("CSS token is missing or ambiguous: "+selector+" "+prop)
-    return matches[0]
+    key = {".card":"card_padding", ".btn":"button_height", ".row":"row_gap"}[selector]
+    marker = "/*pla-rd:"+key+"*/"
+    if source.count(marker) != 1:
+        raise RuntimeError("CSS token marker missing or ambiguous: "+key)
+    match = re.search(re.escape(marker+prop+":")+r"([0-9]+)px(?=;|\})", source)
+    if not match:
+        raise RuntimeError("Invalid CSS token declaration: "+key)
+    return match.start(1), match.end(1), match.group(1)
 
 def verify_tokens(original, result):
     if original == result:
