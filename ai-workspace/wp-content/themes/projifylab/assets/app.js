@@ -420,8 +420,8 @@ function codeCapture(){
 function codeEditor(){
     const d=codeDraft;if(!d||d.project!==pid)return;
     show('Developer Studio · Mã nguồn',`<form id="code-form" class="stack">${field('Tên gói mã','title',d.title)}
-    <small>Phiên bản gốc v${d.base}. Các thay đổi chỉ nằm trong bản nháp đến khi lưu thành công. Không nhập mật khẩu hoặc API key.</small>
-    <div class="row wraprow">${d.files.map((f,i)=>btn(f.path,'code-select','file',i===d.selected?'primary':'outline',i)).join('')}</div>
+    <small>Phiên bản gốc v${d.base}${d.viewed&&d.viewed!==d.base?' · đang mở nội dung v'+d.viewed:''}. Lưu sẽ tạo phiên bản mới trên phiên bản gốc hiện tại. Không nhập mật khẩu hoặc API key.</small>
+    <div class="row wraprow code-file-list">${d.files.map((f,i)=>btn(f.path,'code-select','file',i===d.selected?'primary':'outline',i)).join('')}</div>
     <label class="field">Mã nguồn · ${esc(d.files[d.selected].path)}<textarea class="artifact-editor" spellcheck="false" name="content">${esc(d.files[d.selected].content)}</textarea></label>
     <label class="field">Đường dẫn file mới<input name="new_path" placeholder="assets/style.css"></label><div class="row wraprow">${btn('Thêm file','code-add','plus','outline')}${btn('Xóa file đang chọn','code-remove','trash','outline')}${btn('Xem HTML tĩnh','code-preview','file','outline')}</div>
     <div id="code-preview" class="artifact-preview-host"></div>
@@ -431,7 +431,7 @@ function codeEditor(){
 }
 async function codeOpen(id,version=0){
     const r=await api('code-bundles/'+id+'?project='+pid+'&version='+version);
-    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,versions:r.bundle.data.versions,files:r.files,selected:0,key:crypto.randomUUID()};
+    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,viewed:r.version,versions:r.bundle.data.versions,files:r.files,selected:0,key:crypto.randomUUID()};
     codeEditor();
 }
 function codePreview(){
@@ -446,7 +446,21 @@ function codePreview(){
         const css=d.files.find(f=>f.path===name&&f.path.endsWith('.css'));
         if(css)styles.push(css.content);
     }
-    const safe=artifactPreview(source);
+    // Keep HTML inert while sanitizing it; unlike parsing a standalone HTML document,
+    // template contents cannot initiate fetches. Remove navigation and active elements.
+    const tree=template.content;
+    tree.querySelectorAll('script,meta,base,link,iframe,frame,object,embed,form,foreignObject,animate,set,animateTransform,animateMotion,template,audio,video,source,track,portal').forEach(node=>node.remove());
+    tree.querySelectorAll('*').forEach(node=>{
+        for(const attribute of [...node.attributes]){
+            const name=attribute.name.toLowerCase(),value=attribute.value.trim();
+            if(name.startsWith('on')||['action','formaction','ping','srcset','poster','background','data','target','srcdoc','is'].includes(name)||
+                (['href','xlink:href','src'].includes(name)&&!value.startsWith('#')&&!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)))
+                node.removeAttributeNode(attribute);
+            // No external or data URL navigation through anchors, including SVG.
+            if(['href','xlink:href'].includes(name)&&!value.startsWith('#'))node.removeAttribute(name);
+        }
+    });
+    const safe='<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; form-action &apos;none&apos;; base-uri &apos;none&apos;">'+template.innerHTML;
     const frame=document.createElement('iframe');frame.className='artifact-frame';frame.title='Xem trước HTML/CSS tĩnh';frame.setAttribute('sandbox','');
     frame.srcdoc=safe+styles.map(css=>'<style>'+css.replace(/<\/style/gi,'<\\/style')+'</style>').join('');
     document.getElementById('code-preview').replaceChildren(frame);

@@ -43,3 +43,5 @@
 @media(max-width:420px){.svg-tools {grid-template-columns:1fr}}
 
 .artifact-preview-host{max-width:100%;min-width:0;overflow:auto;overscroll-behavior:contain}.artifact-preview-host .artifact-frame{display:block;max-width:none;height:420px}.artifact-preview-host:empty{display:none}
+
+.code-file-list .btn{max-width:100%;min-width:0;height:auto;text-align:left;white-space:normal}.code-file-list .btn span{min-width:0;overflow-wrap:anywhere}.code-file-list .ico{flex-shrink:0}

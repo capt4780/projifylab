@@ -18,6 +18,7 @@ final class PLA_Developer_Studio {
             return PLA_Core::err('Cần 1–20 tệp mã nguồn.',422);
         $seen=[];$total=0;$out=[];
         foreach($files as $file){
+            if(!is_array($file))return PLA_Core::err('Cấu trúc file không hợp lệ.',422);
             $path=$file['path']??null;$content=$file['content']??null;
             if(!is_string($path)||strlen($path)>180||!preg_match('~^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,7}$~D',$path)||
                 !is_string($content)||strlen($content)>self::MAX_FILE||!mb_check_encoding($content,'UTF-8')||str_contains($content,"\0"))
@@ -59,6 +60,7 @@ final class PLA_Developer_Studio {
     }
     static function load(array $n,int $version=0) {
         $v=null;$version=$version?:$n['data']['version'];
+        if($version<1)return PLA_Core::err('Chưa có phiên bản xác minh.',404);
         foreach($n['data']['versions']??[] as $entry)if($entry['version']===$version){$v=$entry;break;}
         if(!$v||!preg_match('/^[a-f0-9]{64}$/D',$v['sha256']??''))return PLA_Core::err('Phiên bản chưa được xác minh.',404);
         $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
@@ -88,6 +90,7 @@ final class PLA_Developer_Studio {
             if($id&&!$node)return PLA_Core::err('Sai phạm vi gói mã.',404);
             if(!$id){
                 $old=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$project,$key),ARRAY_A));
+                if($wpdb->last_error)return PLA_Workspace::write_error();
                 if($old){
                     if($old['kind']!=='code_bundle'||$old['state']!=='active')return PLA_Core::err('Mã yêu cầu đã được sử dụng.',409);
                     $node=$old;$id=$old['id'];
@@ -160,6 +163,7 @@ final class PLA_Developer_Studio {
         $n=self::target((int)$r['id'],(int)$r->get_param('project'));if(!$n)return PLA_Core::err('Không tìm thấy gói mã.',404);
         if(!class_exists('ZipArchive'))return PLA_Core::err('Hosting thiếu ZipArchive.',503);
         $loaded=self::load($n,(int)$r->get_param('version'));if(is_wp_error($loaded))return $loaded;
+        if(!function_exists('wp_tempnam'))require_once ABSPATH.'wp-admin/includes/file.php';
         $tmp=wp_tempnam('pla-source.zip');if(!$tmp)return PLA_Core::err('Không tạo được tệp tạm.',503);
         try{
             $zip=new ZipArchive();
