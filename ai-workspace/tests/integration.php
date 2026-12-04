@@ -716,6 +716,35 @@ try {
     verify($signed_release['state']==='staging_approved'&&$signed_release['data']['approval']['scope']==='staging_review_only','PLA-012 owner approves exact candidate for staging review only');
     verify(!array_filter($gh_calls,fn($call)=>$call[0]!=='GET'&&!str_contains($call[1],'/access_tokens')),'PLA-012 candidate never writes to GitHub source or dispatches deployment');
     remove_filter('pre_http_request',$gh_fixture,11);
+    // Shared requirements must not silently disappear through the bounded context window.
+    $coverage_project=PLA_Core::create('project',$enterprise,'Locked coverage audit');
+    $coverage_conversation=PLA_Core::create('conversation',$coverage_project,'Coverage chat');
+    $coverage_chain=PLA_Core::chain($coverage_conversation);
+    $full_lock=PLA_Core::create('requirement',$coverage_project,'Short lock',['locked'=>true,'share_ai'=>true,'content'=>'Exact requirement','version'=>1]);
+    $coverage_context=PLA_Advanced::context($coverage_chain[1],$coverage_chain[2],$coverage_chain[0],'Check');
+    $complete=PLA_Advanced::locked_coverage($coverage_project,$coverage_context['records']);
+    verify($complete['total']===1&&$complete['missing']===0&&!$complete['unreadable'],'PLA-007 full shared locked requirement included');
+    $long_lock=PLA_Core::create('requirement',$coverage_project,'Long lock',['locked'=>true,'share_ai'=>true,'content'=>str_repeat('x',2001),'version'=>1]);
+    $coverage_context=PLA_Advanced::context($coverage_chain[1],$coverage_chain[2],$coverage_chain[0],'Check');
+    $partial=PLA_Advanced::locked_coverage($coverage_project,$coverage_context['records']);
+    verify($partial['missing']===1&&$partial['total']===2,'PLA-007 truncated locked requirement detected despite citation');
+    for($i=0;$i<45;$i++)PLA_Core::create('requirement',$coverage_project,'Extra lock '.$i,['locked'=>true,'share_ai'=>true,'content'=>'Require '.$i,'version'=>1]);
+    $coverage_context=PLA_Advanced::context($coverage_chain[1],$coverage_chain[2],$coverage_chain[0],'Check');
+    $partial=PLA_Advanced::locked_coverage($coverage_project,$coverage_context['records']);
+    verify($partial['total']===47&&$partial['missing']>=31,'PLA-007 all locked requirements counted beyond candidate and context limits');
+    $gate_task=PLA_Core::create('task',$coverage_conversation,'Coverage gate fixture',['type'=>'chat'],'running');
+    PLA_Advanced::finish($gate_task,['locked_coverage'=>$partial,'locked_incomplete'=>true],$coverage_chain[0],'Draft fixture','ai_review_pass');
+    verify(PLA_Core::get($gate_task)['data']['gate']==='needs_review','PLA-007 omitted shared requirements cannot earn review pass');
+    $changed_project=PLA_Core::create('project',$enterprise,'Changed lock audit');
+    $changed_conv=PLA_Core::create('conversation',$changed_project,'Changed lock chat');
+    $changed_chain=PLA_Core::chain($changed_conv);
+    $changed_id=PLA_Core::create('requirement',$changed_project,'Original lock',['locked'=>true,'share_ai'=>true,'content'=>'First','version'=>1]);
+    $ctx=PLA_Advanced::context($changed_chain[1],$changed_chain[2],$changed_chain[0],'Check');
+    $before_lock=PLA_Advanced::locked_coverage($changed_project,$ctx['records']);
+    PLA_Core::update($changed_id,['locked'=>true,'share_ai'=>true,'content'=>'Second','version'=>2]);
+    $changed_task=PLA_Core::create('task',$changed_conv,'Changed gate fixture',['type'=>'chat'],'running');
+    PLA_Advanced::finish($changed_task,['locked_coverage'=>$before_lock],$changed_chain[0],'Draft fixture','ai_review_pass');
+    verify(PLA_Core::get($changed_task)['data']['locked_gate']['changed']===true&&PLA_Core::get($changed_task)['data']['gate']==='needs_review','PLA-007 changed locked revision invalidates final gate');
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);
