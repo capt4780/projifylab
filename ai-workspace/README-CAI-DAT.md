@@ -145,3 +145,8 @@ Hai phản hồi lưu riêng model, generation, usage và nhận xét. Chỉ ai_
 Kho kiến thức → Lịch sử lưu trên Drive: danh sách phân trang 20 đoạn, đọc trực tiếp đoạn đã xác minh (không ghi lại MySQL), hoặc khôi phục đầy đủ từng đoạn. Giải phóng bản sao là thao tác thủ công có xác nhận và SHA-256 cụ thể, không phải tác vụ Cron tự xóa. Chỉ thực hiện nếu Drive đang truy cập được, toàn bộ nội dung từ Drive khớp checksum/phạm vi, mọi hàng MySQL giống chính xác bản lưu, checkpoint đồng bộ đã đi qua đoạn đó và còn ít nhất 100 tin nhắn mới hơn. Xóa bản sao và ghi audit trong cùng giao dịch. Nếu Drive offline hoặc nội dung bị thay đổi, giữ nguyên MySQL. Phục hồi chèn đúng ID và byte nội dung, không ghi đè bản ghi khác. Sau khi giải phóng, cần Drive để đọc đoạn cũ; không coi checksum là bảo đảm Drive sẽ không bị mất/xóa về sau. Cần backup riêng trước khi dùng với dữ liệu thật.
 
 Phần này chuyển các đoạn hội thoại cũ được chủ sở hữu chọn sang lưu nội dung trên Drive; ngữ cảnh chat gần đây vẫn từ MySQL. Chưa tự động giải phóng, chưa đưa toàn bộ knowledge/task/agent sang Drive, chưa nghiệm thu Drive thật.
+
+
+## Professional Studio: chỉnh hình vector
+
+Trong sản phẩm SVG, mở Chỉnh lớp SVG để thêm hình chữ nhật, hình tròn, văn bản (element vector gốc). Nút Thuộc tính cho phép chỉnh các tọa độ/kích thước phù hợp loại phần tử, opacity, fill/stroke HEX và nội dung text đơn giản. Giá trị số theo hệ tọa độ SVG; thuộc tính có CSS hoặc transform phức tạp có thể cần sửa mã nguồn. Không tái tạo, nén hoặc thay đổi href của ảnh raster. Chỉnh sửa chỉ nằm trong bản nháp cho tới khi lưu phiên bản lên Drive; xem trước iframe sandbox không chạy script. Chưa có canvas kéo thả trực tiếp hay Media renderer.

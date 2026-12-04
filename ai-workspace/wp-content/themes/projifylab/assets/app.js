@@ -241,11 +241,18 @@ function renderSvgLayers(form){
     const controls=layers.map((layer,index)=>`<div class="card svg-layer" data-layer-row="${index}">
         <label class="field">Tên lớp <small>${esc(layer.localName)}</small><input maxlength="120" data-svg-name="${index}" value="${attr(svg.name(layer))}"></label>
         <div class="row wraprow">
-            ${btn(svg.hidden(layer)?'Hiện lớp':'Ẩn lớp','svg-toggle','','small',index)}
+            ${btn('Thuộc tính','svg-properties','','small',index)}${btn(svg.hidden(layer)?'Hiện lớp':'Ẩn lớp','svg-toggle','','small',index)}
             <button class="btn small" type="button" data-act="svg-front" data-id="${index}" ${index===layers.length-1?'disabled':''}>Đưa lên trên</button>
             <button class="btn small" type="button" data-act="svg-back" data-id="${index}" ${index===0?'disabled':''}>Đưa xuống dưới</button>
         </div></div>`).reverse().join('');
-    panel.innerHTML='<h3>Lớp SVG</h3>'+(controls||'<p>SVG chưa có đối tượng đồ họa ở cấp ngoài cùng.</p>');
+    panel.innerHTML='<h3>Lớp SVG</h3><div class="row wraprow">'+btn('Thêm chữ nhật','svg-add','','small','rect')+btn('Thêm hình tròn','svg-add','','small','circle')+btn('Thêm văn bản','svg-add','','small','text')+'</div><div id="svg-properties" hidden></div>'+(controls||'<p>SVG chưa có đối tượng đồ họa ở cấp ngoài cùng.</p>');
+}
+function showSvgProperties(form,index){
+    const svg=window.PLA_SVG_LAYERS,{layers}=svg.read(form.elements.content.value);
+    const layer=layers[index],panel=form.querySelector('#svg-properties');
+    if(!layer||!panel)return;
+    panel.hidden=false;panel.className='svg-properties stack';
+    panel.innerHTML='<h3>'+esc(svg.name(layer))+'</h3><small>Chỉnh từng thuộc tính bằng đơn vị SVG. Không thay đổi dữ liệu ảnh gốc; các hiệu ứng và transform hiện có được giữ.</small><div class="svg-tools">'+svg.properties(layer).map(f=>`<label class="field">${esc(f.key)}<input type="${f.type}" ${f.type==='number'?'step="any"':''} data-svg-property="${attr(f.key)}" value="${attr(f.value)}" autocomplete="off"></label>`).join('')+'</div>'+btn('Áp dụng thuộc tính','svg-apply-properties','check','primary',index);
 }
 function updateSvgLayer(form,index,action,value){
     const svg=window.PLA_SVG_LAYERS;
@@ -443,7 +450,30 @@ case 'artifact-compare':{
     return true;
 }
 case 'cloud-new':if(!cid){toast('Chọn hội thoại trước.');return true;}show('Giao tác vụ Cloud',`<form id="cloud-form" class="stack" data-key="${crypto.randomUUID()}" data-conversation="${cid}"><label class="field">Công cụ<select name="tool"><option value="search">Nghiên cứu web</option><option value="shell">Shell Sandbox (beta)</option></select></label>${area('Yêu cầu','prompt','')}<label class="checkline"><input type="checkbox" name="confirm" required> Tôi đồng ý gửi nội dung này tới OpenRouter và phát sinh chi phí công cụ.</label><small>Không truyền tự động file, khóa API hay toàn bộ bộ nhớ. Tác vụ chạy qua hàng đợi Cron, kết quả cần kiểm định.</small><button class="btn primary" type="submit">Thực thi</button></form>`);return true;case 'office-new':if(!pid){toast('Chọn dự án trước.');return true;}show('Tạo tài liệu Google',`<form id="office-form" class="stack" data-project="${pid}" data-key="${crypto.randomUUID()}">${field('Tên tài liệu','title')}<label class="field">Loại tài liệu<select name="kind"><option value="docs">Google Docs (văn bản)</option><option value="sheets">Google Sheets (JSON mảng dòng)</option><option value="slides">Google Slides (JSON title/body)</option></select></label>${area('Nội dung','content',messages.filter(m=>m.role==='assistant').at(-1)?.content||'')}<small>Sheets: [["Cột A","Cột B"],[1,2]]. Slides: [{"title":"Tiêu đề","body":"Nội dung"}]. Tối đa 100 dòng × 30 cột hoặc 30 slide. Bật API Google tương ứng. Kết quả được đọc lại để xác minh nội dung.</small><button class="btn primary" type="submit">Tạo file trên Drive</button></form>`);return true;case 'cloud-artifact':artifactForm(null,find('task',id)?.data.result||'');return true;case 'record-new':recordForm(id);return true;case 'record-edit':{let x=Object.keys(recNames).map(k=>find(k,id)).find(Boolean);if(x)recordForm(x.kind==='memory'&&x.parent===eid?'memory-enterprise':x.kind,x);return true;}case 'artifact-new':artifactForm(null,messages.filter(m=>m.role==='assistant').at(-1)?.content||'');return true;case 'artifact-edit':{let r=await api('artifact/'+id);artifactForm(r.artifact,r.content);return true;}case 'artifact-preview':renderArtifactPreview(document.getElementById('advanced-artifact'));return true;
-case 'svg-layers':renderSvgLayers(document.getElementById('advanced-artifact'));return true;
+case 'svg-layers':{
+    const form=document.getElementById('advanced-artifact');
+    if(!form.elements.content.value.trim())form.elements.content.value='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"/>';
+    renderSvgLayers(form);return true;
+}
+case 'svg-add':{
+    const form=document.getElementById('advanced-artifact'),svg=window.PLA_SVG_LAYERS;
+    if(form.elements.format.value!=='svg')return true;
+    form.elements.content.value=svg.addShape(form.elements.content.value,id);
+    renderSvgLayers(form);renderArtifactPreview(form);
+    showSvgProperties(form,svg.read(form.elements.content.value).layers.length-1);return true;
+}
+case 'svg-properties':showSvgProperties(document.getElementById('advanced-artifact'),Number(id));return true;
+case 'svg-apply-properties':{
+    const form=document.getElementById('advanced-artifact'),svg=window.PLA_SVG_LAYERS;
+    if(form.elements.format.value!=='svg')return true;
+    const {document:xml,layers}=svg.read(form.elements.content.value),layer=layers[Number(id)];
+    if(!layer)return true;
+    const originals=new Map(svg.properties(layer).map(f=>[f.key,f.value]));
+    for(const field of form.querySelectorAll('#svg-properties [data-svg-property]')){
+        if(field.value!==originals.get(field.dataset.svgProperty))svg.setProperty(layer,field.dataset.svgProperty,field.value);
+    }
+    form.elements.content.value=svg.serialize(xml);renderSvgLayers(form);renderArtifactPreview(form);showSvgProperties(form,Number(id));return true;
+}
 case 'svg-brand-insert':{
     const form=document.getElementById('advanced-artifact');
     const selected=form.querySelector('#svg-brand-image')?.value;

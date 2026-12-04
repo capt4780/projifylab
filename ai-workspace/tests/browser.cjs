@@ -347,6 +347,21 @@ async function checkLayout(page, label) {
             return { original:photo.getAttribute('href'), label:photo.getAttribute('data-pla-layer-name') };
         });
         assert.deepEqual(inserted, { original:file, label:'Ảnh thương hiệu thử nghiệm' });
+        await artifact.getByRole('button',{name:'Thêm hình tròn'}).click();
+        const properties=artifact.locator('#svg-properties');
+        await properties.locator('[data-svg-property="cx"]').fill('12');
+        await properties.locator('[data-svg-property="fill"]').fill('#ff8800');
+        await properties.locator('[data-svg-property="opacity"]').fill('0.6');
+        await properties.getByRole('button',{name:'Áp dụng thuộc tính'}).click();
+        const vector=await source.evaluate(el=>{
+            const xml=new DOMParser().parseFromString(el.value,'image/svg+xml'),circle=xml.documentElement.lastElementChild;
+            return {kind:circle.localName,cx:circle.getAttribute('cx'),fill:circle.style.fill,opacity:circle.style.opacity,photo:xml.getElementById('layer-photo').getAttribute('href')};
+        });
+        assert.deepEqual(vector,{kind:'circle',cx:'12',fill:'#ff8800',opacity:'0.6',photo:file});
+        await page.setViewportSize({width:320,height:640});
+        await checkLayout(page,'Vector properties mobile');
+        await page.setViewportSize({width:1440,height:900});
+        await checkLayout(page,'Vector properties desktop');
         await source.fill('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>');
         await artifact.getByRole('button', { name: 'Chỉnh lớp SVG' }).click();
         await page.getByRole('status').filter({ hasText: 'DOCTYPE' }).waitFor();
