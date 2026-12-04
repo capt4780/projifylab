@@ -408,6 +408,19 @@ async function openPreflight(report=null){
 
 let codeDraft=null;
 
+let sourceCandidateView=null;
+async function openSourceCandidates(project=pid){
+    if(!project||project!==pid)return;
+    const candidates=await api('source-candidates?project='+project);if(pid!==project)return;
+    sourceCandidateView={project,candidates};
+    show('Ứng viên mã nguồn',`<div class="stack"><small>Chỉ repository riêng tư độc lập có tên kết thúc -pla-sandbox. Phiên bản đã lưu, chỉ sửa file HTML/CSS/MD/TXT có sẵn. Không thêm/xóa file hoặc sửa workflow. Tạo Git object trước, chờ duyệt chính xác SHA mới tạo nhánh; nhánh mới có thể kích hoạt workflow push hiện có. Không có lệnh merge/deploy.</small>${btn('Làm mới','source-candidates','refresh','outline')}
+    ${candidates.map(n=>{const d=n.data;return `<article class="card"><strong>${esc(d.repo)}</strong>${detail('Phiên bản Drive','v'+d.version)}${detail('Trạng thái',n.state)}${detail('Checkpoint',d.stage)}${detail('Base SHA',d.base)}${d.commit?detail('Commit SHA',d.commit):''}${detail('Nhánh',d.branch)}${d.changed?detail('File sửa',d.changed.join(' · ')):''}${d.error?'<p>'+esc(d.error)+'</p>':''}
+    ${n.state==='awaiting_approval'?`<div class="row wraprow"><a href="https://github.com/${attr(d.repo)}/commit/${attr(d.commit)}" target="_blank" rel="noopener noreferrer">Xem commit ứng viên</a>${btn('Duyệt tạo nhánh','source-publish','shield-check','primary',n.id)}${btn('Từ chối','source-reject','close','outline',n.id)}</div>`:''}
+    ${n.state==='interrupted'&&d.stage==='ref'?btn('Đối soát nhánh','source-reconcile','history','outline',n.id):''}
+    ${n.state==='published'?`<a href="https://github.com/${attr(d.repo)}/tree/${attr(d.branch)}" target="_blank" rel="noopener noreferrer">Mở nhánh thử nghiệm</a>${btn('Kiểm tra build','github-builds','shield-check','outline',d.published_snapshot)}`:''}</article>`;}).join('')||'<p>Chưa có ứng viên.</p>'}</div>`);
+}
+
+
 let githubStudioView=null;
 async function openGitHubSnapshots(project=pid){
     if(!project||project!==pid){toast('Chọn dự án trước.');return;}
@@ -445,7 +458,7 @@ async function importGitHubSnapshot(id){
 async function codeBundles(){
     if(!pid){toast('Chọn dự án trước.');return;}
     const list=await api('code-bundles?project='+pid);
-    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small><div class="row wraprow">${btn('Tạo gói mã','code-new','plus','primary')}${btn('Nguồn GitHub & Build','github-snapshots','github','outline')}</div>${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
+    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small><div class="row wraprow">${btn('Tạo gói mã','code-new','plus','primary')}${btn('Nguồn GitHub & Build','github-snapshots','github','outline')}${btn('Ứng viên mã nguồn','source-candidates','git-branch','outline')}</div>${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
 }
 function codeCapture(){
     const f=document.getElementById('code-form');if(!f||!codeDraft)return;
@@ -461,7 +474,7 @@ function codeEditor(){
     <label class="field">Đường dẫn file mới<input name="new_path" placeholder="assets/style.css"></label><div class="row wraprow">${btn('Thêm file','code-add','plus','outline')}${btn('Xóa file đang chọn','code-remove','trash','outline')}${btn('Xem HTML tĩnh','code-preview','file','outline')}</div>
     <div id="code-preview" class="artifact-preview-host"></div>
     <button type="submit" class="btn primary">Lưu phiên bản mã nguồn</button>
-    ${d.id?`<label class="field">Phiên bản đã lưu<select id="code-version">${d.versions.slice().reverse().map(v=>`<option value="${v.version}">v${v.version}</option>`).join('')}</select></label><div class="row wraprow">${btn('Mở phiên bản cũ','code-version-open','history','outline')}${btn('Khôi phục phiên bản','code-restore','history','outline')}${btn('Xuất ZIP phiên bản đã lưu','code-zip','file','outline')}</div>`:''}
+    ${d.id?`<label class="field">Phiên bản đã lưu<select id="code-version">${d.versions.slice().reverse().map(v=>`<option value="${v.version}">v${v.version}</option>`).join('')}</select></label><div class="row wraprow">${btn('Mở phiên bản cũ','code-version-open','history','outline')}${btn('Khôi phục phiên bản','code-restore','history','outline')}${btn('Xuất ZIP phiên bản đã lưu','code-zip','file','outline')}${btn('Chuẩn bị commit sandbox','source-prepare','git-branch','outline')}</div>`:''}
     </form>`);
 }
 async function codeOpen(id,version=0){
@@ -502,6 +515,26 @@ function codePreview(){
 }
 let memoryArchiveView=null;
 async function advancedAction(a,id){switch(a){
+case 'source-candidates':await openSourceCandidates();return true;
+case 'source-prepare':{
+    const d=codeDraft,v=Number(document.getElementById('code-version').value);
+    if(!d||d.project!==pid)return true;
+    const origin=d.versions.find(x=>x.version===v)?.github_origin;
+    if(!origin||origin.exact_selected_files||!/-pla-sandbox$/i.test(origin.repo))throw Error('Cần bản lưu đã sửa từ repo -pla-sandbox; không dùng bản nháp chưa lưu.');
+    if(!confirm('Cho phép tạo Git tree/commit từ bản lưu v'+v+' trong '+origin.repo+'? Chỉ file tĩnh đã chọn; chưa tạo nhánh. Không có bí mật trong mã nguồn.'))return true;
+    await api('source-candidates','POST',{project:d.project,bundle:d.id,version:v,request_key:crypto.randomUUID(),confirm:true});await openSourceCandidates(d.project);return true;
+}
+case 'source-publish':case 'source-reject':{
+    const view=sourceCandidateView,n=view?.candidates.find(x=>x.id===Number(id));
+    if(!n||view.project!==pid)return true;
+    const publish=a==='source-publish';
+    if(!confirm(publish?'Xác nhận đúng SHA '+n.data.commit+'. Repo này là sandbox riêng biệt, không dữ liệu/secret/luồng Production. Cho phép tạo nhánh mới và workflow push hiện có chạy (có thể phát sinh chi phí).':'Từ chối ứng viên này?'))return true;
+    await api('source-candidates/'+n.id+'/review','POST',{project:view.project,digest:n.data.approval_digest,action:publish?'publish':'reject',confirm:true,sandbox_confirmed:publish});await openSourceCandidates(view.project);return true;
+}
+case 'source-reconcile':{
+    const view=sourceCandidateView;if(!view||view.project!==pid)return true;
+    await api('source-candidates/'+id+'/reconcile','POST',{project:view.project});await openSourceCandidates(view.project);return true;
+}
 case 'github-snapshots':await openGitHubSnapshots();return true;
 case 'github-import':await importGitHubSnapshot(id);return true;
 case 'github-builds':await openGitHubBuilds(Number(id));return true;

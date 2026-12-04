@@ -1026,7 +1026,7 @@ try {
     remove_filter('pre_http_request',$rd_reconcile_fixture,12);
     remove_filter('pre_http_request',$rd_fixture,11);
     // Exact commit import uses repository-restricted reads, validates every blob, never writes GitHub.
-    $git_repo='fixture-org/fixture-web';$git_repo_id=701;$git_commit=str_repeat('a',40);$git_tree=str_repeat('b',40);
+    $git_repo='fixture-org/fixture-web-pla-sandbox';$git_repo_id=701;$git_commit=str_repeat('a',40);$git_tree=str_repeat('b',40);
     $git_bytes='<h1>Verified source</h1>';$git_blob=PLA_GitHub_Studio::blob($git_bytes);
     $git_mode='valid';$git_requests=[];$git_permissions=[];
     $git_fixture=function($pre,$args,$url)use($git_repo,$git_repo_id,$git_commit,$git_tree,$git_bytes,$git_blob,&$git_mode,&$git_requests,&$git_permissions){
@@ -1107,6 +1107,56 @@ try {
     verify($edit_bundle['data']['versions'][1]['github_origin']['exact_selected_files']===false&&$edit_bundle['data']['versions'][0]['github_origin']===$origin1,'PLA-009 edited version cannot inherit exact source match');
     $import_restored=ok(request('POST',$import_path,['project'=>$project,'title'=>'Imported source fixture','base_version'=>2,'restore_version'=>1,'confirm'=>true,'request_key'=>wp_generate_uuid4()]));
     verify($import_restored['data']['versions'][2]['github_origin']===$origin1,'PLA-009 restored source revision retains original provenance');
+    // Controlled branch publication: private sandbox only, full tree comparison, exact approval.
+    verify(!PLA_Source_Control::permitted_repo(['repo'=>'capt4780/projifylab','repo_id'=>1466104401])&&!PLA_Source_Control::safe_path('.github/workflows/build.yml')&&!PLA_Source_Control::safe_path('app.php'),'PLA-012 protected repository and executable/config paths blocked');
+    $candidate_tree=str_repeat('c',40);$candidate_commit=str_repeat('e',40);$edited_blob=PLA_GitHub_Studio::blob('Edited');
+    $unchanged_blob=str_repeat('1',40);$publish_mode='private';$source_writes=[];$source_ref=null;
+    $source_fixture=function($pre,$args,$url)use($git_repo,$git_repo_id,$git_tree,$git_commit,$git_blob,$candidate_tree,$candidate_commit,$edited_blob,$unchanged_blob,&$publish_mode,&$source_writes,&$source_ref){
+        $prefix='https://api.github.com/repos/'.$git_repo;if(!str_starts_with($url,$prefix))return $pre;
+        $path=substr($url,strlen($prefix));$body=json_decode($args['body']??'',true);
+        $reply=fn($v)=>['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($v)];
+        if($args['method']==='POST')$source_writes[]=[$path,$body];
+        if($path==='')return $reply(['id'=>$git_repo_id,'full_name'=>$git_repo,'private'=>$publish_mode!=='public','visibility'=>$publish_mode==='public'?'public':'private','fork'=>false,'archived'=>false,'disabled'=>false]);
+        if($path==='/git/trees/'.$git_tree.'?recursive=1'||$path==='/git/trees/'.$candidate_tree.'?recursive=1'){
+            $base=str_contains($path,$git_tree);$extra=$publish_mode==='extra'&&!$base?str_repeat('2',40):$unchanged_blob;
+            return $reply(['sha'=>$base?$git_tree:$candidate_tree,'truncated'=>false,'tree'=>[
+                ['path'=>'index.html','type'=>'blob','mode'=>'100644','sha'=>$base?$git_blob:$edited_blob],
+                ['path'=>'README.md','type'=>'blob','mode'=>'100644','sha'=>$extra]]]);
+        }
+        if($path==='/git/trees')return $reply(['sha'=>$candidate_tree]);
+        if($path==='/git/commits')return $reply(['sha'=>$candidate_commit,'tree'=>['sha'=>$candidate_tree],'parents'=>[['sha'=>$git_commit]]]);
+        if($path==='/git/refs'){$source_ref=$body['ref'];return new WP_Error('http_request_failed','fixture timeout after ref created');}
+        if($source_ref&&$path==='/git/ref/'.substr($source_ref,5))return $reply(['ref'=>$source_ref,'object'=>['sha'=>$candidate_commit]]);
+        return $pre;
+    };
+    add_filter('pre_http_request',$source_fixture,12,3);
+    $sc_input=['project'=>$project,'bundle'=>$import_bundle['id'],'version'=>2,'request_key'=>wp_generate_uuid4(),'confirm'=>true];
+    verify(request('POST','/source-candidates',array_replace($sc_input,['confirm'=>false]))->get_status()===422&&count($source_writes)===0,'PLA-012 remote candidate preparation requires consent');
+    $publish_mode='public';$sc_public=ok(request('POST','/source-candidates',array_replace($sc_input,['request_key'=>wp_generate_uuid4()])));
+    PLA_Source_Control::step($sc_public['id']);
+    verify(PLA_Core::get($sc_public['id'])['state']==='interrupted'&&count($source_writes)===0,'PLA-012 public repo cannot receive Git objects');
+    $publish_mode='extra';$sc_extra=ok(request('POST','/source-candidates',array_replace($sc_input,['request_key'=>wp_generate_uuid4()])));
+    PLA_Source_Control::step($sc_extra['id']);PLA_Source_Control::step($sc_extra['id']);
+    verify(PLA_Core::get($sc_extra['id'])['state']==='failed'&&count($source_writes)===1,'PLA-012 whole-tree comparison rejects unrelated file modification');
+    $publish_mode='private';$source_writes=[];
+    $sc=ok(request('POST','/source-candidates',$sc_input));
+    verify(ok(request('POST','/source-candidates',$sc_input))['id']===$sc['id'],'PLA-012 source candidate request idempotent');
+    for($i=0;$i<3;$i++)PLA_Source_Control::step($sc['id']);
+    $ready=PLA_Source_Control::describe(PLA_Core::get($sc['id']));
+    verify($ready['state']==='awaiting_approval'&&$ready['data']['commit']===$candidate_commit&&array_column($source_writes,0)===['/git/trees','/git/commits'],'PLA-012 verified commit pauses before creating any branch');
+    verify($source_writes[0][1]['base_tree']===$git_tree&&$source_writes[0][1]['tree']===[['path'=>'index.html','mode'=>'100644','type'=>'blob','content'=>'Edited']],'PLA-012 writes only changed selected file, keeps base tree');
+    $sc_review=['project'=>$project,'action'=>'publish','digest'=>$ready['data']['approval_digest'],'confirm'=>true,'sandbox_confirmed'=>true];
+    $review_path='/source-candidates/'.$sc['id'].'/review';
+    verify(request('POST',$review_path,array_replace($sc_review,['project'=>$foreign_project]))->get_status()===409&&request('POST',$review_path,array_replace($sc_review,['digest'=>str_repeat('0',64)]))->get_status()===409,'PLA-012 exact project and digest required for ref approval');
+    verify(request('POST',$review_path,array_replace($sc_review,['sandbox_confirmed'=>false]))->get_status()===422,'PLA-012 explicit workflow side-effect consent required');
+    ok(request('POST',$review_path,$sc_review));
+    PLA_Source_Control::step($sc['id']);
+    verify(PLA_Core::get($sc['id'])['state']==='interrupted'&&array_column($source_writes,0)===['/git/trees','/git/commits','/git/refs'],'PLA-012 uncertain ref is not automatically replayed');
+    PLA_Source_Control::step($sc['id']);
+    $published=ok(request('POST','/source-candidates/'.$sc['id'].'/reconcile',['project'=>$project]));
+    $published_snapshot=PLA_GitHub_Studio::target($published['data']['published_snapshot'],$project);
+    verify($published['state']==='published'&&$published_snapshot['data']['commit']===$candidate_commit&&$published_snapshot['data']['files'][0]['blob']===$edited_blob&&count($source_writes)===3,'PLA-012 reconcile exact ref and link new commit snapshot for Actions monitoring');
+    remove_filter('pre_http_request',$source_fixture,12);
     remove_filter('pre_http_request',$source_id_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     remove_filter('pre_http_request',$git_fixture,11);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.

@@ -163,7 +163,9 @@ final class PLA_Source_Control {
             $n=PLA_Core::get($id);
             if(!$n||$n['kind']!=='source_candidate'||$n['state']!=='queued'||PLA_Advanced::cfg()['paused'])return;
             $d=$n['data'];$stage=$d['stage'];
-            if(!self::target($id,$d['project'])||!self::permitted_repo($d)||!preg_match('/^pla-candidate-[a-f0-9]{24}$/D',$d['branch'])||empty($d['consent_by']))return;
+            if(!self::target($id,$d['project'])||!self::permitted_repo($d)||!preg_match('/^pla-candidate-[a-f0-9]{24}$/D',$d['branch'])||empty($d['consent_by'])){
+                $d['error']='Phạm vi hoặc quyền đã mất hiệu lực.';PLA_Core::update($id,$d,'failed');return;
+            }
             if(!PLA_Core::update($id,$d,'running'))return;
             $state='queued';$result=true;
             try {
@@ -173,6 +175,7 @@ final class PLA_Source_Control {
                 else switch($stage){
                     case 'tree':
                         $patch=self::source($d);if(is_wp_error($patch)){$result=$patch;break;}
+                        if(!self::target($id,$d['project'])||PLA_Advanced::cfg()['paused']){$result=PLA_Core::err('Quyền thực thi đã đổi.',409);break;}
                         $r=self::api($d,$token,'/git/trees','POST',['base_tree'=>$d['base_tree'],'tree'=>$patch['patch']]);
                         if(is_wp_error($r)){$result=$r;break;}
                         if(!PLA_GitHub_Studio::sha($r['sha']??null)){$result=PLA_Core::err('Chưa xác nhận tree.',502);break;}
@@ -181,13 +184,14 @@ final class PLA_Source_Control {
                         $result=self::verify_tree($d,$token);
                         if(!is_wp_error($result))$d['stage']='commit';break;
                     case 'commit':
+                        if(!self::target($id,$d['project'])||PLA_Advanced::cfg()['paused']){$result=PLA_Core::err('Quyền thực thi đã đổi.',409);break;}
                         $r=self::api($d,$token,'/git/commits','POST',['message'=>'ProjifyLab: reviewed source candidate v'.$d['version'],'tree'=>$d['tree'],'parents'=>[$d['base']]]);
                         if(is_wp_error($r)){$result=$r;break;}
                         if(!PLA_GitHub_Studio::sha($r['sha']??null)||($r['tree']['sha']??null)!==$d['tree']||array_column($r['parents']??[],'sha')!==[$d['base']]){
                             $result=PLA_Core::err('Commit không khớp tree và parent.',409);break;}
                         $d['commit']=$r['sha'];$d['stage']='ref';$state='awaiting_approval';break;
                     case 'ref':
-                        if(empty($d['approval'])||!hash_equals(self::digest($d),$d['approval']['digest'])){
+                        if(($d['approval']['action']??null)!=='publish'||!hash_equals(self::digest($d),$d['approval']['digest']??'')){
                             $result=PLA_Core::err('Chưa duyệt đúng SHA ứng viên.',403);break;}
                         if(!self::target($id,$d['project'])||PLA_Advanced::cfg()['paused']){
                             $result=PLA_Core::err('Phạm vi hoặc quyền thực thi đã thay đổi.',409);break;}
