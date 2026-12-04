@@ -338,6 +338,41 @@ async function checkLayout(page, label) {
         await page.unroute('https://preview.invalid/**');
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI multi-file draft and isolated HTML/CSS preview');
+        // Browser fixture for GitHub import/build evidence; backend validation is covered by MariaDB integration.
+        const ghSnapshot=420010,ghCommit='a'.repeat(40),ghBlob='b'.repeat(40);
+        const githubRepo='fixture-org/web';
+        await page.route(url=>url.pathname.includes('/pla/v1/github-snapshots'),async route=>{
+            const u=new URL(route.request().url());
+            if(u.pathname.endsWith('/github-snapshots')){
+                assert.equal(u.searchParams.get('project'),String(started.projects[0]));
+                return route.fulfill({json:[{id:ghSnapshot,data:{repo:githubRepo,commit:ghCommit,files:[{path:'index.html',blob:ghBlob,size:30}]}}]});
+            }
+            if(u.pathname.endsWith('/file')){
+                assert.equal(u.searchParams.get('path'),'index.html');assert.equal(u.searchParams.get('project'),String(started.projects[0]));
+                return route.fulfill({json:{snapshot:ghSnapshot,commit:ghCommit,path:'index.html',blob:ghBlob,content:'<h1>Imported fixture</h1>'}});
+            }
+            if(u.pathname.endsWith('/builds'))return route.fulfill({json:[{id:420011,data:{repo:githubRepo,run_id:901,run_attempt:1,commit:ghCommit,workflow:'.github/workflows/build.yml',status:'completed',conclusion:'success',checked_at:'2026-12-04T08:00:00Z',artifact_listing:'complete',artifacts:[{name:'fixture.zip',bytes:100,expired:false,digest:'sha256:'+'c'.repeat(64),bytes_verified:false}]}}]});
+            return route.fulfill({status:404,json:{}});
+        });
+        await page.getByRole('button',{name:'Developer Studio',exact:true}).click();
+        await page.getByRole('button',{name:'Nguồn GitHub & Build',exact:true}).click();
+        const githubDialog=page.getByRole('dialog');
+        await githubDialog.getByText(githubRepo,{exact:true}).waitFor();
+        await page.setViewportSize({width:320,height:640});
+        await checkLayout(page,'GitHub source selection mobile');
+        await githubDialog.getByRole('button',{name:'Kiểm tra build',exact:true}).click();
+        await githubDialog.getByText('Run #901 · attempt 1',{exact:true}).waitFor();
+        await checkLayout(page,'GitHub build metadata mobile');
+        await githubDialog.getByRole('button',{name:'Quay lại nguồn GitHub',exact:true}).click();
+        await githubDialog.getByRole('button',{name:'Nhập vào bản nháp',exact:true}).click();
+        await githubDialog.getByLabel('Tên gói mã').waitFor();
+        assert.equal(await githubDialog.locator('[name="content"]').inputValue(),'<h1>Imported fixture</h1>');
+        await checkLayout(page,'GitHub imported draft mobile');
+        await page.setViewportSize({width:1440,height:900});
+        await checkLayout(page,'GitHub imported draft desktop');
+        await page.keyboard.press('Escape');
+        await page.unroute(url=>url.pathname.includes('/pla/v1/github-snapshots'));
+        console.log('PASS PLA-UI GitHub source import and build evidence on mobile and desktop');
         const brandId = 420000;
         const encodedPhoto = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9B0AsAAAAASUVORK5CYII=';
         const selectedProject = started.projects[0];

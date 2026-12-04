@@ -1079,11 +1079,35 @@ try {
     }
     $git_mode='valid';$observed=ok(request('POST',$snap_path.'/builds',$build_input));
     verify($observed['data']['conclusion']==='success'&&$observed['data']['local_build']==='not_executed'&&$observed['data']['production']==='blocked'&&$observed['data']['artifacts'][0]['bytes_verified']===false,'PLA-009 GitHub success metadata is not a local build or release');
+    $race_run_reads=0;
+    $git_race=function($pre,$args,$url)use(&$race_run_reads,$git_repo){
+        if($url==='https://api.github.com/repos/'.$git_repo.'/actions/runs/902'&&++$race_run_reads===2){
+            $data=json_decode($pre['body'],true);$data['run_attempt']=2;$data['status']='in_progress';$data['conclusion']=null;$pre['body']=wp_json_encode($data);
+        }
+        return $pre;
+    };
+    add_filter('pre_http_request',$git_race,12,3);
+    verify(request('POST',$snap_path.'/builds',$build_input)->get_status()===409&&PLA_Core::get($observed['id'])['data']['run_attempt']===1,'PLA-009 concurrent rerun cannot mix evidence from two attempts');
+    remove_filter('pre_http_request',$git_race,12);
     $git_mode='rerun';$rerun=ok(request('POST',$snap_path.'/builds',$build_input));
     verify($rerun['id']===$observed['id']&&$rerun['data']['run_attempt']===2&&$rerun['data']['conclusion']===null&&$rerun['data']['artifacts']===[],'PLA-009 rerun supersedes old success without duplicate build record');
     $git_mode='valid';
     verify(request('POST',$snap_path.'/builds',$build_input)->get_status()===409,'PLA-009 older run attempt cannot replace newer evidence');
     verify(!array_filter($git_requests,fn($r)=>$r[0]!=='GET')&&!array_filter($git_permissions,fn($v)=>!isset($v['repository_ids'])&&!isset($v['repositories'])||array_values($v['permissions']??[])!==['read']),'PLA-014 GitHub Studio uses only repository-scoped read permissions');
+    // Save imported source through the existing immutable Drive revision path.
+    set_transient('pla_google_access','fixture-drive-token',60);$drive_mode='online';
+    add_filter('pre_http_request',$drive,20,3);add_filter('pre_http_request',$source_id_fixture,21,3);
+    $import_input=['project'=>$project,'title'=>'Imported source fixture','base_version'=>0,'files'=>$origin_files,'source_snapshot'=>$snap['id'],'request_key'=>wp_generate_uuid4()];
+    $import_bundle=ok(request('POST','/code-bundles',$import_input));
+    $origin1=$import_bundle['data']['versions'][0]['github_origin'];
+    verify($origin1['commit']===$git_commit&&$origin1['exact_selected_files']===true,'PLA-009 saved source revision persists verified GitHub origin');
+    $import_path='/code-bundles/'.$import_bundle['id'];
+    $edit_import=['project'=>$project,'title'=>'Imported source fixture','base_version'=>1,'files'=>[['path'=>'index.html','content'=>'Edited']], 'source_snapshot'=>$snap['id'],'request_key'=>wp_generate_uuid4()];
+    $edit_bundle=ok(request('POST',$import_path,$edit_import));
+    verify($edit_bundle['data']['versions'][1]['github_origin']['exact_selected_files']===false&&$edit_bundle['data']['versions'][0]['github_origin']===$origin1,'PLA-009 edited version cannot inherit exact source match');
+    $import_restored=ok(request('POST',$import_path,['project'=>$project,'title'=>'Imported source fixture','base_version'=>2,'restore_version'=>1,'confirm'=>true,'request_key'=>wp_generate_uuid4()]));
+    verify($import_restored['data']['versions'][2]['github_origin']===$origin1,'PLA-009 restored source revision retains original provenance');
+    remove_filter('pre_http_request',$source_id_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     remove_filter('pre_http_request',$git_fixture,11);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);

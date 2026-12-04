@@ -127,12 +127,19 @@ final class PLA_GitHub_Studio {
             if(is_wp_error($token))return $token;
             $remote=self::get($token,$d['repo'],'/actions/runs/'.$run,262144);if(is_wp_error($remote))return $remote;
             $evidence=self::run_evidence($remote,$d,$run,$workflow);if(is_wp_error($evidence))return $evidence;
-            $evidence['artifacts']=[];$evidence['artifact_listing']='not_checked';
+            $evidence['artifacts']=[];$evidence['artifact_listing']='not_checked';$evidence['artifact_scope']='run_not_attempt';
             if($evidence['status']==='completed'){
                 $a=self::get($token,$d['repo'],'/actions/runs/'.$run.'/artifacts?per_page=30',524288);
                 if(is_wp_error($a))return $a;
                 $items=self::artifacts($a,$d,$run);
                 if(is_wp_error($items))return $items;
+                // A rerun can begin while listing artifacts; do not persist mixed observations.
+                $again=self::get($token,$d['repo'],'/actions/runs/'.$run,262144);
+                if(is_wp_error($again))return $again;
+                $latest=self::run_evidence($again,$d,$run,$workflow);
+                if(is_wp_error($latest))return $latest;
+                foreach(['run_attempt','status','conclusion'] as $field)if($latest[$field]!==$evidence[$field])
+                    return PLA_Core::err('Lần chạy thay đổi trong lúc đọc artifact. Kiểm tra lại.',409);
                 $evidence['artifacts']=$items;$evidence['artifact_listing']=$a['total_count']>count($items)?'partial':'complete';
             }
             return PLA_Workspace::transaction(function()use($snapshot,$project,$run,$evidence){
@@ -142,7 +149,7 @@ final class PLA_GitHub_Studio {
                 $old=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s FOR UPDATE",$snapshot['id'],$key),ARRAY_A));
                 if($wpdb->last_error)return PLA_Workspace::write_error();
                 if($old){
-                    if($old['kind']!=='github_build'||$old['data']['workflow']!==$evidence['workflow']||$old['data']['run_attempt']>$evidence['run_attempt'])
+                    if($old['kind']!=='github_build'||$old['data']['workflow']!==$evidence['workflow']||$old['data']['run_attempt']>$evidence['run_attempt']||($old['data']['run_attempt']===$evidence['run_attempt']&&$old['data']['status']==='completed'&&$evidence['status']!=='completed'))
                         return PLA_Core::err('Bằng chứng build không khớp lần chạy.',409);
                     $id=$old['id'];if(!PLA_Core::update($id,$evidence,'active'))return PLA_Workspace::write_error();
                 }else{$id=PLA_Core::create('github_build',$snapshot['id'],'Actions #'.$run,$evidence,'active',$key);}
