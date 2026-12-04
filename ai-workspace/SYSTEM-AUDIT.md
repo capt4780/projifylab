@@ -15,7 +15,7 @@
 | PLA-009 | Artifact Drive version/checksum, native Docs/Sheets/Slides readback, SVG layers, shape/thuộc tính vector, hoàn tác và preview theo chiều rộng | Canvas kéo thả, Media renderer, môi trường build cô lập, nghiệm thu API thật |
 | PLA-010 | Mô hình quỹ, nguồn và giả định | Customer simulation và independent customer advocate |
 | PLA-011 | Rà soát metadata theo Cron, tín hiệu E1/E2, đề xuất và phản biện E3 theo yêu cầu, E4 apply/rollback digest | Tiến hóa chuyên môn tự động, ủy nhiệm E3, toàn bộ các tầng và API thật |
-| PLA-012 | CI candidate SHA/digest, duyệt staging, phục hồi code/DB fixture | Agent tự lập trình, staging preview thật, deploy và rollback production |
+| PLA-012 | CI candidate SHA/digest, duyệt staging, phục hồi fixture, R&D 3 token CSS có checkpoint và nhánh riêng | Agent lập trình tổng quát, API thật, staging preview/deploy/rollback Production |
 | PLA-013 | Queue giới hạn, trang dữ liệu, CI PHP 128MB | Đo tải hosting yếu, routing capability/quota đầy đủ |
 | PLA-014 | Owner, nonce, tenant, consent, vault, budget, audit, backup rehearsal | Audit bảo mật độc lập, khôi phục site thật, kiểm định dữ liệu nhạy cảm |
 | PLA-UI | Chromium responsive 6 viewport sáng/tối, luồng Evolution và objective | Safari/iOS, bàn phím thật, zoom/safe area trên thiết bị thật |

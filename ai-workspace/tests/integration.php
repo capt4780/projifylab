@@ -931,6 +931,25 @@ try {
     verify(count($rd_scope_tokens)===5&&!array_filter($rd_scope_tokens,fn($x)=>($x['repositories']??[])!==['projifylab']||array_keys($x['permissions']??[])!==['contents']),'PLA-014 R&D uses repository restricted tokens');
     PLA_RD_Drafts::step($rd_job['id']);
     verify(count($rd_writes)===3,'PLA-012 published draft never replays remote writes');
+    $rd_ci_run=$release_run;$rd_ci_run['head_branch']=$rd_result['data']['branch'];$rd_ci_run['head_sha']=$rd_commit;
+    $rd_ci_artifact=$release_artifact;$rd_ci_artifact['name']='projifylab-ci-'.$rd_commit;
+    $rd_ci_artifact['workflow_run']['head_sha']=$rd_commit;$rd_ci_artifact['workflow_run']['head_branch']=$rd_result['data']['branch'];
+    verify(!is_wp_error(PLA_Self_Development::verify_run($rd_ci_run,[$rd_ci_artifact],$release_id,$rd_commit,time(),$rd_result['data']['branch']))&&
+        is_wp_error(PLA_Self_Development::verify_run($rd_ci_run,[$rd_ci_artifact],$release_id,$rd_commit,time())),
+        'PLA-012 isolated branch CI evidence must match exact authorized branch');
+    verify(request('POST','/release-candidates',['run_id'=>$release_id,'sha'=>str_repeat('9',40),'rd_draft'=>$rd_job['id'],'confirm'=>true])->get_status()===409,
+        'PLA-012 candidate cannot substitute a different R&D SHA');
+    $rd_interrupted=$rd_result['data'];$rd_interrupted['stage']='ref';
+    PLA_Core::update($rd_job['id'],$rd_interrupted,'interrupted');
+    $rd_branch=$rd_interrupted['branch'];
+    $rd_reconcile_fixture=function($pre,$args,$url)use($rd_branch,$rd_commit){
+        if($url!=='https://api.github.com/repos/capt4780/projifylab/git/ref/heads/'.$rd_branch)return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['ref'=>'refs/heads/'.$rd_branch,'object'=>['sha'=>$rd_commit]])];
+    };
+    add_filter('pre_http_request',$rd_reconcile_fixture,12,3);
+    verify(ok(request('POST','/rd-drafts/'.$rd_job['id'].'/reconcile'))['state']==='published'&&count($rd_writes)===3,
+        'PLA-012 interrupted branch write reconciles by exact ref read without replay');
+    remove_filter('pre_http_request',$rd_reconcile_fixture,12);
     remove_filter('pre_http_request',$rd_fixture,11);
 } finally {
     wp_set_current_user($owner);

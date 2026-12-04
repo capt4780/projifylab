@@ -92,8 +92,8 @@
       "id": "PLA-012",
       "name": "Self-Development",
       "status": "PARTIAL",
-      "implemented": "CI candidate SHA/digest, duyệt staging, phục hồi code/DB fixture",
-      "remaining": "Agent tự lập trình, staging preview thật, deploy và rollback production"
+      "implemented": "CI candidate SHA/digest, staging review approval, recovery fixture; R&D AI chọn 3 token CSS, checkpoint tạo tree/commit/nhánh riêng và CI boundary",
+      "remaining": "Agent lập trình chức năng tổng quát trong sandbox, preview staging thật, GitHub App/OpenRouter live, production deploy/rollback"
     },
     {
       "id": "PLA-013",

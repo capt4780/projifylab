@@ -170,8 +170,10 @@ final class PLA_RD_Drafts {
             if(is_wp_error($v))return $v;
             if(($v['ref']??null)!=='refs/heads/'.$d['branch']||($v['object']['sha']??null)!==$d['commit'])return PLA_Core::err('Nhánh không khớp SHA. Không ghi đè.',409);
             $d['stage']='published';$d['published_at']=gmdate('c');unset($d['error'],$d['failed_stage']);
-            if(!PLA_Core::update($id,$d,'published'))return PLA_Workspace::write_error();
-            return self::describe(PLA_Core::get($id));
+            return PLA_Workspace::transaction(function()use($id,$d){
+                if(!PLA_Core::update($id,$d,'published')||!PLA_Workspace::audit('rd.reconciled',$id,['branch'=>$d['branch'],'commit'=>$d['commit']]))return PLA_Workspace::write_error();
+                return self::describe(PLA_Core::get($id));
+            });
         });
     }
 }
