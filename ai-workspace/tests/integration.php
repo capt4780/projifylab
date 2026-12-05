@@ -789,6 +789,46 @@ try {
     add_filter('pre_http_request',$revoke_during_call,11,3);PLA_Core::run($inflight_recipient);remove_filter('pre_http_request',$revoke_during_call,11);
     $inflight=PLA_Core::get($inflight_recipient);
     verify($inflight['state']==='failed'&&empty($inflight['data']['draft'])&&!empty($inflight['data']['handoff_refs']),'PLA-014 revocation during provider call rejects result and preserves dispatch provenance');
+    // File handoff is independently opted in, exact-version pinned and verified before sending AI.
+    $artifact_source=ok(request('POST','/task-plan',array_replace($plan,['title'=>'File handoff source','require_signoff'=>true])))['id'];
+    $artifact_verified=ok(request('POST','/task-plan/'.$artifact_source.'/verify',['source'=>'PRIVATE_ARTIFACT_EVIDENCE','evidence'=>['failures'=>0]]));
+    $artifact_pin=['artifact'=>$artifact_id,'version'=>2,'sha256'=>hash('sha256','{"unit":"updated"}')];
+    $artifact_sign=['digest'=>$artifact_verified['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Reviewed exact version','share_artifact'=>true,'artifact_handoff'=>$artifact_pin];
+    verify(request('POST','/task-plan/'.$artifact_source.'/signoff',array_replace($artifact_sign,['artifact_handoff'=>array_replace($artifact_pin,['sha256'=>str_repeat('0',64)])]))->get_status()===409,'PLA-009 stale artifact digest blocks source signoff');
+    verify(is_wp_error(PLA_Objective_Artifacts::pin($foreign_project,$artifact_pin)),'PLA-014 artifact pin rejects cross-project access');
+    $artifact_signed=ok(request('POST','/task-plan/'.$artifact_source.'/signoff',$artifact_sign));
+    verify($artifact_signed['state']==='done'&&$artifact_signed['data']['artifact_handoff']['pin']['version']===2&&!isset($artifact_signed['data']['artifact_handoff']['content']),'PLA-009 artifact handoff stores metadata only');
+    $file_plan=array_replace($auto_plan,['title'=>'File handoff recipient','depends_on'=>[$artifact_source],'receive_artifacts'=>true]);
+    $file_recipient=ok(request('POST','/task-plan',$file_plan))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    set_transient('pla_google_access','fixture-drive-token',60);$drive_mode='online';
+    add_filter('pre_http_request',$drive,20,3);
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($file_recipient);remove_filter('pre_http_request',$auto_mock,11);
+    $file_result=PLA_Core::get($file_recipient);
+    $sent=json_decode(json_decode($auto_body,true)['messages'][1]['content'],true);
+    verify($file_result['state']==='needs_review'&&$sent['dependencies'][0]['artifact_handoff']['content']==='{"unit":"updated"}'&&!str_contains($auto_body,'PRIVATE_ARTIFACT_EVIDENCE')&&$file_result['data']['artifact_handoff_refs'][0]['version']===2,'PLA-009 receives historical pinned Drive bytes not latest head or private evidence');
+    $file_off=ok(request('POST','/task-plan',array_replace($file_plan,['receive_artifacts'=>false])))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($file_off);remove_filter('pre_http_request',$auto_mock,11);
+    verify(empty(PLA_Core::get($file_off)['data']['artifact_handoff_refs'])&&!str_contains($auto_body,'artifact_handoff'),'PLA-014 no file transfer without independent recipient consent');
+    $file_bad=ok(request('POST','/task-plan',$file_plan))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    $pinned_id=$artifact_signed['data']['artifact_handoff']['pin']['drive_id'];$original_bytes=$drive_files[$pinned_id];
+    $drive_files[$pinned_id]='tampered content';$calls_before=$auto_calls;
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($file_bad);remove_filter('pre_http_request',$auto_mock,11);
+    verify(PLA_Core::get($file_bad)['state']==='failed'&&$auto_calls===$calls_before,'PLA-009 tampered file fails before any AI call');
+    $drive_files[$pinned_id]=$original_bytes;
+    $file_pending=ok(request('POST','/task-plan',$file_plan))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    $revoke_file_during_read=function($pre,$args,$url)use($artifact_source,$pinned_id){
+        if(str_contains($url,'/drive/v3/files/'.rawurlencode($pinned_id).'?alt=media'))
+            ok(request('POST','/task-plan/'.$artifact_source.'/revoke-artifact-handoff',['confirm'=>true]));
+        return $pre;
+    };
+    add_filter('pre_http_request',$revoke_file_during_read,21,3);add_filter('pre_http_request',$auto_mock,11,3);
+    PLA_Core::run($file_pending);remove_filter('pre_http_request',$revoke_file_during_read,21);remove_filter('pre_http_request',$auto_mock,11);
+    verify(PLA_Core::get($file_pending)['state']==='failed'&&$auto_calls===$calls_before&&!empty(PLA_Core::get($artifact_source)['data']['artifact_handoff']['revoked_at']),'PLA-014 revocation during Drive read prevents AI dispatch');
+    remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];
     verify(request('POST','/objective-plan',array_replace($plan_request,['share_planning'=>false]))->get_status()===403,'PLA-008 AI planner requires explicit sharing consent');
@@ -809,7 +849,7 @@ try {
     add_filter('pre_http_request',$planner_mock,11,3);PLA_Core::run($plan_job);remove_filter('pre_http_request',$planner_mock,11);
     $proposed=PLA_Core::get($plan_job);
     verify($proposed['state']==='needs_review'&&count($proposed['data']['steps'])===2&&empty($proposed['data']['children']),'PLA-008 AI plan remains proposal, no executable children before approval');
-    $approve_plan=['digest'=>$proposed['data']['approval_digest'],'share_execution'=>true,'receive_handoffs'=>true];
+    $approve_plan=['digest'=>$proposed['data']['approval_digest'],'share_execution'=>true,'receive_handoffs'=>true,'receive_artifacts'=>true];
     verify(request('POST','/objective-plan/'.$plan_job.'/approve',array_replace($approve_plan,['digest'=>str_repeat('0',64)]))->get_status()===409,'PLA-008 stale AI proposal approval rejected');
     verify(request('POST','/objective-plan/'.$plan_job.'/approve',array_replace($approve_plan,['share_execution'=>false]))->get_status()===403,'PLA-008 planning consent does not authorize child execution');
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>false]));
@@ -817,7 +857,7 @@ try {
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
     $approved=ok(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan));
     $children=$approved['data']['children'];$first_child=PLA_Core::get($children['T1']);$second_child=PLA_Core::get($children['T2']);
-    verify($approved['state']==='done'&&$first_child['state']==='waiting'&&$second_child['data']['depends_on']===[$children['T1']]&&$second_child['data']['require_signoff']&&$second_child['data']['origin_plan']===$plan_job&&$second_child['data']['receive_handoffs']===true,'PLA-008 approved DAG atomically creates correctly linked objective tasks');
+    verify($approved['state']==='done'&&$first_child['state']==='waiting'&&$second_child['data']['depends_on']===[$children['T1']]&&$second_child['data']['require_signoff']&&$second_child['data']['origin_plan']===$plan_job&&$second_child['data']['receive_handoffs']===true&&$second_child['data']['receive_artifacts']===true,'PLA-008 approved DAG atomically creates correctly linked objective tasks');
     verify(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan)->get_status()===409,'PLA-008 repeated approval cannot duplicate children');
     // Isolate later existing worker tests from the new fixture queue.
     ok(request('PATCH','/task/'.$children['T1'],['action'=>'cancel']));

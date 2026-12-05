@@ -163,8 +163,20 @@ function retrievalDetails(value){
     };
     return detail('Truy xuất ngữ cảnh','Từ khóa')+`<small>${esc(reasons[value.reason]||'')} ${value.remote_status?'(HTTP '+esc(value.remote_status)+')':''}</small>`;
 }
+function artifactHandoffField(project){
+    const options=(db.artifact||[]).filter(a=>a.parent===project&&a.state==='active').flatMap(a=>
+        [a.data,...(a.data.versions||[]).slice().reverse()].filter(v=>['md','txt','csv','json'].includes(v.format)&&/^[a-f0-9]{64}$/.test(v.sha256||'')).map(v=>
+            `<option value="${attr(JSON.stringify({artifact:a.id,version:v.version,sha256:v.sha256}))}">${esc(a.title+' · v'+v.version+' · '+v.format+' · '+v.sha256.slice(0,12))}</option>`));
+    return `<label class="checkline"><input type="checkbox" name="share_artifact"> Tôi đã kiểm tra đúng phiên bản file bên dưới và đồng ý bàn giao nội dung tới các bên nhận có cấp quyền, qua OpenRouter.</label>
+        <label class="field">File Drive bàn giao<select name="artifact_handoff"><option value="">Không chọn file</option>${options.join('')}</select></label><small>Chỉ MD/TXT/CSV/JSON UTF-8 tối đa 16.000 byte. Kiểm tra nội dung trong Artifact Workspace trước khi chọn đúng phiên bản.</small>`;
+}
 function handoffDetails(d,id){
     return (d.auto_execute?detail('Nhận bàn giao',d.receive_handoffs?'Đã cấp quyền nhận nội dung được công bố':'Chỉ nhận tiêu đề tiền đề'):'')+
+        (d.auto_execute?detail('Nhận file Drive',d.receive_artifacts?'Đã cấp quyền':'Không cấp quyền'):'')+
+        (d.artifact_handoff_refs||[]).map(r=>detail('Tham chiếu file bàn giao',r.ref)).join('')+
+        (d.artifact_handoff?detail('File nguồn đã cấp quyền',d.artifact_handoff.revoked_at?'Đã thu hồi':'Đang cấp quyền')+
+        detail('Sản phẩm / phiên bản',d.artifact_handoff.pin.artifact+' / v'+d.artifact_handoff.pin.version)+detail('SHA-256',d.artifact_handoff.pin.sha256)+
+        (!d.artifact_handoff.revoked_at?btn('Thu hồi quyền file','objective-revoke-artifact','','outline',id):''):'')+
         (d.handoff_refs||[]).map(r=>detail('Nguồn bàn giao',r.ref+' · '+r.characters+' ký tự')).join('')+
         (d.handoff?detail('Bàn giao đã công bố',d.handoff.revoked_at?'Đã thu hồi':'Đang cho phép các tác vụ phụ thuộc nhận')+
         `<pre class="artifact-pre">${esc(d.handoff.content)}</pre>`+detail('Mã kiểm tra',d.handoff.digest)+(!d.handoff.revoked_at?btn('Thu hồi quyền bàn giao','objective-revoke-handoff','','outline',id):''):'');
@@ -193,6 +205,7 @@ function objectivePlanDetail(t){
             ${d.children?.[step.key]?btn('Mở tác vụ con','task-detail','file','outline',d.children[step.key]):''}</section>`).join('')}
         ${t.state==='needs_review'&&d.approval_digest?`<form id="objective-plan-approve" class="stack" data-id="${attr(t.id)}" data-digest="${attr(d.approval_digest)}">
             <label class="checkline"><input type="checkbox" name="receive_handoffs"> Cho phép các tác vụ con nhận nội dung bàn giao đã được chủ sở hữu công bố từ tiền đề trực tiếp, gửi tới OpenRouter. Không tự gửi bằng chứng.</label>
+            <label class="checkline"><input type="checkbox" name="receive_artifacts"> Cho phép nhận file văn bản Drive đã được duyệt từ tiền đề trực tiếp và gửi nội dung tới OpenRouter (tối đa 2 file, 16 KB/file).</label>
             <label class="checkline"><input type="checkbox" name="share_execution" required> Tôi đã kiểm tra kế hoạch này và đồng ý tạo các tác vụ theo đúng nội dung trên, gửi chỉ dẫn, phân vai R, tiêu chí và tiêu đề tiền đề tới OpenRouter khi chúng đủ điều kiện. Có chi phí AI; mọi tác vụ vẫn cần nghiệm thu.</label>
             <button type="submit" class="btn primary">Duyệt và kích hoạt kế hoạch</button></form>`:''}
         ${['queued','running','needs_review','failed','interrupted'].includes(t.state)?btn('Hủy kế hoạch','cancel-task','','outline',t.id):''}
@@ -216,6 +229,7 @@ function objectiveForm(){
         <label class="checkline"><input type="checkbox" name="auto_execute"> AI tự tạo bản kết quả khi tiền đề đã hoàn tất (chỉ một nhân sự R)</label>
         ${area('Chỉ dẫn thực thi AI','instructions','','Mô tả đầu ra cụ thể cần tạo')}
         <label class="checkline"><input type="checkbox" name="receive_handoffs"> Cho phép nhận nội dung bàn giao đã công bố của các tiền đề trực tiếp và gửi tới OpenRouter. Không tự gửi bằng chứng.</label>
+        <label class="checkline"><input type="checkbox" name="receive_artifacts"> Cho phép nhận file văn bản Drive đã duyệt từ tiền đề trực tiếp và gửi tới OpenRouter (tối đa 2 file, 16 KB/file).</label>
         <label class="checkline"><input type="checkbox" name="share_execution"> Tôi đồng ý gửi tiêu đề, chỉ dẫn, chức danh R, tiêu chí và tiêu đề tiền đề đến OpenRouter; phát sinh chi phí AI. Không gửi bằng chứng tiền đề, không ghi lên dịch vụ ngoài. Luôn cần nghiệm thu.</label>
         ${area('Tiêu chí JSON','criteria','','[{"field":"failures","op":"equals","value":0}]')}
         <small>Phép kiểm định gồm exists, equals, min và max.</small>
@@ -728,13 +742,17 @@ case 'objective-review':{
     if(!confirm('Gửi bằng chứng đã nộp đến OpenRouter để kiểm định AI? Có thể phát sinh chi phí. Nếu lần trước bị gián đoạn, hãy đối soát trước khi gửi lại.'))return true;
     await api('task-plan/'+id+'/review','POST',{digest:task.data.evidence_digest,share_evidence:true,acknowledge_uncertain:task.state==='interrupted'});await refresh();taskDetail(id);return true;
 }
+case 'objective-revoke-artifact':{
+    if(!confirm('Thu hồi quyền đọc file cho tác vụ kế tiếp? Không thể thu hồi dữ liệu đã gửi tới AI.'))return true;
+    await api('task-plan/'+id+'/revoke-artifact-handoff','POST',{confirm:true});await refresh();taskDetail(id);return true;
+}
 case 'objective-revoke-handoff':{
     if(!confirm('Thu hồi cho các lượt thực thi sau? Không thể thu hồi dữ liệu đã gửi tới AI.'))return true;
     await api('task-plan/'+id+'/revoke-handoff','POST',{confirm:true});await refresh();taskDetail(id);return true;
 }
 case 'objective-signoff':{
     const task=find('task',id);if(!task)return true;
-    show('Nghiệm thu tác vụ',`<form id="objective-signoff" class="stack" data-id="${attr(id)}" data-digest="${attr(task.data.signoff_digest)}"><small>Kiểm định AI và kiểm tra số liệu không thay thế bằng chứng thực tế. Chỉ xác nhận sau khi bạn đã đối chiếu.</small>${area('Lý do nghiệm thu','reason','')}<label class="checkline"><input type="checkbox" name="verified_evidence" required> Tôi đã kiểm tra bằng chứng và chấp nhận kết quả.</label><label class="checkline"><input type="checkbox" name="share_handoff"> Công bố nội dung bên dưới cho tác vụ phụ thuộc trực tiếp cùng dự án đã cấp quyền nhận (gửi tới OpenRouter). Không tự chia sẻ bằng chứng.</label>${area('Nội dung bàn giao (tối đa 8.000 ký tự)','handoff_content',Array.from(task.data.draft||'').length<=8000?(task.data.draft||''):'')}<small>Kiểm tra và sửa nội dung cần bàn giao. Bỏ chọn nếu không muốn chia sẻ.</small><button class="btn primary" type="submit">Xác nhận nghiệm thu</button></form>`);return true;
+    show('Nghiệm thu tác vụ',`<form id="objective-signoff" class="stack" data-id="${attr(id)}" data-digest="${attr(task.data.signoff_digest)}"><small>Kiểm định AI và kiểm tra số liệu không thay thế bằng chứng thực tế. Chỉ xác nhận sau khi bạn đã đối chiếu.</small>${area('Lý do nghiệm thu','reason','')}<label class="checkline"><input type="checkbox" name="verified_evidence" required> Tôi đã kiểm tra bằng chứng và chấp nhận kết quả.</label><label class="checkline"><input type="checkbox" name="share_handoff"> Công bố nội dung bên dưới cho tác vụ phụ thuộc trực tiếp cùng dự án đã cấp quyền nhận (gửi tới OpenRouter). Không tự chia sẻ bằng chứng.</label>${area('Nội dung bàn giao (tối đa 8.000 ký tự)','handoff_content',Array.from(task.data.draft||'').length<=8000?(task.data.draft||''):'')}<small>Kiểm tra và sửa nội dung cần bàn giao. Bỏ chọn nếu không muốn chia sẻ.</small>${artifactHandoffField(task.data.project)}<button class="btn primary" type="submit">Xác nhận nghiệm thu</button></form>`);return true;
 }
 case 'artifact-download':{
     const version=document.getElementById('artifact-version')?.value;
@@ -848,18 +866,18 @@ case 'objective-plan-create':{
     await refresh();taskDetail(task.id);return true;
 }
 case 'objective-plan-approve':{
-    await api('objective-plan/'+f.dataset.id+'/approve','POST',{digest:f.dataset.digest,share_execution:!!d.share_execution,receive_handoffs:!!d.receive_handoffs});
+    await api('objective-plan/'+f.dataset.id+'/approve','POST',{digest:f.dataset.digest,share_execution:!!d.share_execution,receive_handoffs:!!d.receive_handoffs,receive_artifacts:!!d.receive_artifacts});
     await refresh();taskDetail(f.dataset.id);return true;
 }
 case 'objective-form':{
     const form=new FormData(f);
-    const payload={conversation:cid,title:d.title,critical:!!d.critical,require_signoff:!!d.require_signoff,auto_execute:!!d.auto_execute,share_execution:!!d.share_execution,receive_handoffs:!!d.receive_handoffs,instructions:d.instructions,criteria:readJson(d.criteria,'Tiêu chí'),depends_on:form.getAll('depends_on').map(Number),
+    const payload={conversation:cid,title:d.title,critical:!!d.critical,require_signoff:!!d.require_signoff,auto_execute:!!d.auto_execute,share_execution:!!d.share_execution,receive_handoffs:!!d.receive_handoffs,receive_artifacts:!!d.receive_artifacts,instructions:d.instructions,criteria:readJson(d.criteria,'Tiêu chí'),depends_on:form.getAll('depends_on').map(Number),
         raci:{R:form.getAll('R').map(Number),A:[Number(d.A)],V:d.V?[Number(d.V)]:[],C:form.getAll('C').map(Number),I:form.getAll('I').map(Number),S:form.getAll('S').map(Number)}};
     const task=await api('task-plan','POST',payload);
     await refresh();taskDetail(task.id);return true;
 }
 case 'objective-signoff':{
-    await api('task-plan/'+f.dataset.id+'/signoff','POST',{digest:f.dataset.digest,reason:d.reason,verified_evidence:!!d.verified_evidence,share_handoff:!!d.share_handoff,handoff_content:d.handoff_content});await refresh();taskDetail(f.dataset.id);return true;
+    await api('task-plan/'+f.dataset.id+'/signoff','POST',{digest:f.dataset.digest,reason:d.reason,verified_evidence:!!d.verified_evidence,share_handoff:!!d.share_handoff,handoff_content:d.handoff_content,share_artifact:!!d.share_artifact,artifact_handoff:d.share_artifact?readJson(d.artifact_handoff,'Phiên bản file'):null});await refresh();taskDetail(f.dataset.id);return true;
 }
 case 'objective-verify':{
     await api('task-plan/'+f.dataset.id+'/verify','POST',{source:d.source,evidence:readJson(d.evidence,'Bằng chứng')});

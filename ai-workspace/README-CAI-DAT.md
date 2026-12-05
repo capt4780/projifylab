@@ -231,3 +231,9 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Khi nghiệm thu tác vụ nguồn, chủ sở hữu có thể chọn công bố nội dung chính xác trong ô bàn giao (1–8.000 ký tự, giữ nguyên văn bản/code). Nội dung được gắn digest với người nghiệm thu và phiên bản signoff. Không tự công bố toàn bộ bản nháp.
 - Tác vụ nhận tải nội dung đã được cấp quyền, kiểm tra scope, digest, signoff và trạng thái done trước mỗi lượt AI; ghi audit và mã ref nguồn. Tối đa 30.000 ký tự tổng bàn giao, không tự cắt nội dung. Nếu nguồn bị thu hồi trước lượt chạy, chỉ nhận tiêu đề; nếu quyền thay đổi trong lượt chạy, không lưu bản kết quả. Thu hồi không xóa dữ liệu đã gửi tới nhà cung cấp.
 - Bàn giao hiện là văn bản checkpoint, chưa tự đồng bộ artifact Drive hoặc ghi vào công cụ bên ngoài.
+
+### Bàn giao file Artifact Drive theo phiên bản
+
+- Tác vụ nguồn khi nghiệm thu có thể cấp quyền một file MD/TXT/CSV/JSON đúng phiên bản, ID và SHA-256 đã kiểm chứng trong Artifact Workspace. Tác vụ nhận cần đồng ý riêng quyền nhận file, mặc định tắt. Áp dụng cho tiền đề trực tiếp cùng dự án, tối đa hai file UTF-8 16.000 byte/file.
+- Worker tải bytes từ Drive qua token hiện có, kiểm tra checksum, kích thước, UTF-8 và scope; không tự lấy phiên bản mới, không cắt file. Nếu không xác minh được, dừng trước yêu cầu AI. Kiểm tra quyền lại sau tải và sau AI call. Thu hồi không xóa dữ liệu đã gửi.
+- Chỉ lưu pin, digest, grant, ref và audit trong WordPress; không nhân bản file Drive thành bản ghi MySQL. Bản kết quả AI vẫn là checkpoint hiện có. Chưa hỗ trợ file nhị phân, Google Docs native, tự viết vào Drive hoặc bàn giao file lớn.

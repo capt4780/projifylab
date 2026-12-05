@@ -115,15 +115,15 @@ final class PLA_Objective_Planner {
                     'type'=>'objective','project'=>$chain[1]['id'],'enterprise'=>$chain[2]['id'],
                     'depends_on'=>array_map(fn($dep)=>$ids[$dep],$step['depends_on']),
                     'raci'=>$step['raci'],'critical'=>$step['critical'],'checks'=>$step['criteria'],
-                    'attempts'=>[],'require_signoff'=>true,'auto_execute'=>true,'receive_handoffs'=>($input['receive_handoffs']??null)===true,'instructions'=>$step['instructions'],
+                    'attempts'=>[],'require_signoff'=>true,'auto_execute'=>true,'receive_handoffs'=>($input['receive_handoffs']??null)===true,'receive_artifacts'=>($input['receive_artifacts']??null)===true,'instructions'=>$step['instructions'],
                     'stage'=>'waiting_dependencies','origin_plan'=>$id,'plan_key'=>$step['key'],
                 ],'waiting');
                 if(!$child||!PLA_Workspace::audit('objective.plan_child_created',$child,['plan'=>$id]))return PLA_Workspace::write_error();
                 $ids[$step['key']]=$child;
             }
-            $data['children']=$ids;$data['receive_handoffs']=($input['receive_handoffs']??null)===true;$data['approved_by']=get_current_user_id();$data['approved_at']=gmdate('c');
+            $data['children']=$ids;$data['receive_artifacts']=($input['receive_artifacts']??null)===true;$data['receive_handoffs']=($input['receive_handoffs']??null)===true;$data['approved_by']=get_current_user_id();$data['approved_at']=gmdate('c');
             $data['stage']='objective_plan_approved';$data['gate']='plan_approved';
-            if(!PLA_Core::update($id,$data,'done')||!PLA_Workspace::audit('objective.plan_approved',$id,['children'=>$ids,'digest'=>$input['digest'],'receive_handoffs'=>$data['receive_handoffs']]))return PLA_Workspace::write_error();
+            if(!PLA_Core::update($id,$data,'done')||!PLA_Workspace::audit('objective.plan_approved',$id,['children'=>$ids,'digest'=>$input['digest'],'receive_handoffs'=>$data['receive_handoffs'],'receive_artifacts'=>$data['receive_artifacts']]))return PLA_Workspace::write_error();
             return PLA_Core::get($id);
         }));
         if(!is_wp_error($result))PLA_Workspace::wake();
