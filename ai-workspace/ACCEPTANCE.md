@@ -56,3 +56,8 @@ Kiểm thử 320x640, 360x800, 390x844, 768x1024, 1024x768, 1440x900; nội dung
 - Lưu tham chiếu và checksum vào task thay vì nội dung file. Xác minh phạm vi, quyền, phiên bản và toàn bộ byte trên Drive ở mỗi checkpoint; không gửi AI nếu lỗi hoặc nếu ngữ cảnh quá giới hạn; không tự rút gọn.
 - Phản hồi lưu ID tin nhắn và digest gắn kết quả kiểm định. Chủ sở hữu ghi nhận/bác bỏ bằng lý do, kiểm tra đúng nội dung hiện tại; không biến ghi nhận thành nghiệm thu hoặc thực thi.
 - Kế hoạch, biên bản cuộc họp và tác vụ chờ duyệt có lối vào các luồng phê duyệt tương ứng ngay trong chat. Mock provider, WordPress/MariaDB và Chromium; chưa nghiệm thu API thật.
+
+### PLA-004 — Mở rộng tệp Office, PDF và hình ảnh
+- DOCX/XLSX/PPTX tải lên tối đa 1 MB; đọc ZIP/XML tại WordPress (extension zip/dom), không chạy macro/công thức/liên kết ngoài, giới hạn 512 entry/8 MB tổng giải nén/16 KB văn bản. Xem trước văn bản trích xuất và xác nhận cả hash tệp gốc lẫn hash văn bản. Không cam kết tái hiện bố cục, biểu đồ, nội dung hình ảnh, tên sheet hoặc thứ tự presentation phức tạp.
+- PDF/PNG/JPEG/WebP tối đa 1 MB/tệp: xem ảnh hoặc tải PDF đúng bytes đã xác minh, xác nhận gửi nguyên tệp; chỉ model OpenAI/Google cụ thể thông qua OpenRouter khi catalog công bố input modality phù hợp; PDF yêu cầu parser native, không tự bật OCR. Các bước review có tệp gốc dùng tuần tự thay vì transport song song chỉ hỗ trợ văn bản. Tệp không được lưu lại trong task.
+- Kiểm thử fixture OOXML/ảnh/PDF và mock catalog/payload; chưa xác nhận chất lượng giải thích hay khả năng thực tế của model trên staging.

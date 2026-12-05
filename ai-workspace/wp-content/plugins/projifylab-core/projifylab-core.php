@@ -400,7 +400,7 @@ final class PLA_Core {
         }
         return true;
     }
-    static function ai($messages,$json=false,$override=null) {
+    static function ai($messages,$json=false,$override=null,bool $native_pdf=false) {
         $key = self::secret('openrouter_key');
         if (!$key) return self::err('Cần cấu hình OpenRouter trong Cài đặt.');
         $guard = self::ai_budget($key);
@@ -409,6 +409,7 @@ final class PLA_Core {
         if (is_wp_error($budget)) return $budget;
         $model = $override ?: (self::config()['model'] ?? 'openrouter/auto');
         $payload = ['model'=>$model ?: 'openrouter/auto','messages'=>$messages,'max_tokens'=>$json?6500:3500];
+        if($native_pdf)$payload['plugins']=[['id'=>'file-parser','pdf'=>['engine'=>'native']]];
         if ($json) $payload['response_format'] = ['type'=>'json_object'];
         $start = hrtime(true);
         $response = self::request('https://openrouter.ai/api/v1/chat/completions','POST',[
@@ -584,6 +585,7 @@ require_once __DIR__.'/model-trials.php';
 require_once __DIR__.'/model-guardrails.php';
 require_once __DIR__.'/customer-simulation.php';
 require_once __DIR__.'/meetings.php';
+require_once __DIR__.'/chat-office.php';
 require_once __DIR__.'/chat-context.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {

@@ -1935,7 +1935,7 @@ try {
     $acmeta=['size'=>strlen($acbody),'drive_id'=>'chat-file-fixture','category'=>'knowledge','mime'=>'text/plain','sha256'=>hash('sha256',$acbody)];
     $acf=PLA_Core::create('file',$acp,'Attached note.txt',$acmeta);
     $acalien=PLA_Core::create('file',$foreign_project,'Foreign note.txt',$acmeta);
-    $acpdf=PLA_Core::create('file',$acp,'Unsupported PDF',array_replace($acmeta,['mime'=>'application/pdf']));
+    $acpdf=PLA_Core::create('file',$acp,'Unsupported archive',array_replace($acmeta,['mime'=>'application/zip']));
     $acartifact=PLA_Core::create('artifact',$acp,'Readme',['size'=>strlen($acbody),'drive_id'=>'chat-file-fixture','format'=>'md','version'=>1,'sha256'=>hash('sha256',$acbody)]);
     $acremote=$acbody;$acreads=0;$accalls=[];
     $ac_mock=function($pre,$args,$url)use(&$acremote,&$acreads,&$accalls,$agent,$other_agent){
@@ -1954,7 +1954,7 @@ try {
     $acpreview=ok(request('GET','/chat-attachment/'.$acf,[],['conversation'=>$acc]));
     $acap=ok(request('GET','/chat-attachment/'.$acartifact,[],['conversation'=>$acc]));
     verify($acpreview['content']===$acbody&&$acpreview['reference']['sha256']===hash('sha256',$acbody)&&$acap['reference']['version']===1&&$acreads===2&&count($accalls)===0,'PLA-004 exact text preview, artifact version and no model call');
-    verify(request('GET','/chat-attachment/'.$acalien,[],['conversation'=>$acc])->get_status()===404&&request('GET','/chat-attachment/'.$acpdf,[],['conversation'=>$acc])->get_status()===422&&$acreads===2,'PLA-004 foreign and binary file attachments rejected before download');
+    verify(request('GET','/chat-attachment/'.$acalien,[],['conversation'=>$acc])->get_status()===404&&request('GET','/chat-attachment/'.$acpdf,[],['conversation'=>$acc])->get_status()===422&&$acreads===2,'PLA-004 foreign and unsupported file attachments rejected before download');
     $acr=$acpreview['reference']+['confirm'=>true];$acr2=$acap['reference']+['confirm'=>true];
     $aci=['conversation'=>$acc,'text'=>'Review attachment','request_key'=>wp_generate_uuid4(),'attachment_refs'=>[$acr,$acr2]];
     verify(request('POST','/chat',array_replace($aci,['attachment_refs'=>[array_replace($acr,['confirm'=>false])]]))->get_status()===422&&request('POST','/chat',array_replace($aci,['attachment_refs'=>[$acr,$acr,$acr2]]))->get_status()===422&&request('POST','/chat',array_replace($aci,['attachment_refs'=>[array_replace($acr,['sha256'=>str_repeat('0',64)])]]))->get_status()===409&&count($accalls)===0,'PLA-004 strict per-file confirmation, bounds and checksum');
@@ -1983,6 +1983,58 @@ try {
     verify(PLA_Core::get($acchanged)['state']==='failed'&&count($accalls)===4,'PLA-004 artifact version changes between AI checkpoints stop execution');
     wp_set_current_user($other);verify(request('GET','/chat-attachment/'.$acf,[],['conversation'=>$acc])->get_status()===403&&request('POST','/chat-review/'.$act,$acreview)->get_status()===403,'PLA-004 attachment and review restricted to owner');wp_set_current_user($owner);
     remove_filter('pre_http_request',$ac_mock,15);delete_transient('pla_google_access');
+    // Office extraction and native multimodal dispatch: no binaries in stored task payload.
+    $make_ooxml=function(string $format,array $parts){
+        $main=['docx'=>'word/document.xml','xlsx'=>'xl/workbook.xml','pptx'=>'ppt/presentation.xml'][$format];
+        $type=['docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml','pptx'=>'application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml'][$format];
+        $path=tempnam(sys_get_temp_dir(),'pla-test-office-');$z=new ZipArchive();
+        if($z->open($path,ZipArchive::CREATE|ZipArchive::OVERWRITE)!==true)throw new RuntimeException('zip fixture');
+        $z->addFromString('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/'.$main.'" ContentType="'.$type.'"/></Types>');
+        foreach($parts as $name=>$data)$z->addFromString($name,$data);
+        $z->close();$bytes=file_get_contents($path);unlink($path);return $bytes;
+    };
+    $doc=$make_ooxml('docx',['word/document.xml'=>'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>OFFICE_DOC_MARKER</w:t></w:r></w:p></w:body></w:document>']);
+    $xlsx=$make_ooxml('xlsx',['xl/workbook.xml'=>'<workbook/>','xl/sharedStrings.xml'=>'<sst><si><t>OFFICE_CELL_MARKER</t></si></sst>','xl/worksheets/sheet1.xml'=>'<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1"><f>1+2</f><v>3</v></c></row></sheetData></worksheet>']);
+    $ppt=$make_ooxml('pptx',['ppt/presentation.xml'=>'<presentation/>','ppt/slides/slide1.xml'=>'<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>OFFICE_SLIDE_MARKER</a:t></a:r></a:p></p:sld>']);
+    $exdoc=PLA_Chat_Office::extract($doc,'docx');$exsheet=PLA_Chat_Office::extract($xlsx,'xlsx');$exslide=PLA_Chat_Office::extract($ppt,'pptx');
+    verify(is_string($exdoc)&&str_contains($exdoc,'OFFICE_DOC_MARKER')&&str_contains($exsheet,'A1: OFFICE_CELL_MARKER')&&str_contains($exsheet,'B1: 3 [formula: 1+2; cached value only]')&&str_contains($exslide,'OFFICE_SLIDE_MARKER'),'PLA-004 real OOXML ZIP extraction preserves text, cells, cached formula and slide order');
+    $xxe=$make_ooxml('docx',['word/document.xml'=>'<!DOCTYPE doc [<!ENTITY x SYSTEM "file:///etc/passwd">]><doc><p><t>&x;</t></p></doc>']);
+    $huge=$make_ooxml('docx',['word/document.xml'=>'<doc><p><t>'.str_repeat('x',16001).'</t></p></doc>']);
+    $macro=$make_ooxml('docx',['word/document.xml'=>'<doc><p><t>Example</t></p></doc>','word/vbaProject.bin'=>'macro fixture']);
+    verify(is_wp_error(PLA_Chat_Office::extract($xxe,'docx'))&&is_wp_error(PLA_Chat_Office::extract($huge,'docx'))&&is_wp_error(PLA_Chat_Office::extract($macro,'docx'))&&is_wp_error(PLA_Chat_Office::extract($doc,'xlsx')),'PLA-004 rejects XXE, oversized text, macro package and format mismatch');
+    update_option('pla_advanced',array_replace($ac_cfg,['mode'=>'quick','models'=>'openai/gpt-4.1-mini','embedding_model'=>'','cross_review'=>false,'parallel_review'=>false]),false);
+    $np=PLA_Core::create('project',$enterprise,'Multimodal fixture');$nc=PLA_Core::create('conversation',$np,'Office and native');
+    $pdf="%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF";
+    $files=['fixture-doc'=>$doc,'fixture-pdf'=>$pdf,'fixture-img'=>$raster];
+    $make_file=fn($key,$mime)=>PLA_Core::create('file',$np,$key,['size'=>strlen($files[$key]),'drive_id'=>$key,'category'=>'knowledge','mime'=>$mime,'sha256'=>hash('sha256',$files[$key])]);
+    $officeid=$make_file('fixture-doc','application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    $pdfid=$make_file('fixture-pdf','application/pdf');$imgid=$make_file('fixture-img','image/png');
+    $native_calls=[];$native_modes=['text','image','file'];
+    $native_mock=function($pre,$args,$url)use(&$files,&$native_calls,&$native_modes){
+        if(preg_match('~^https://www.googleapis.com/drive/v3/files/([^?]+)\?alt=media$~',$url,$m)&&isset($files[$m[1]]))return ['response'=>['code'=>200],'headers'=>[],'body'=>$files[$m[1]]];
+        if($url==='https://openrouter.ai/api/v1/models')return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['data'=>[['id'=>'openai/gpt-4.1-mini','architecture'=>['input_modalities'=>$native_modes]]]])];
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$native_calls[]=$payload;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$payload['model'],'id'=>'native-gen-'.count($native_calls),'usage'=>['total_tokens'=>20],'choices'=>[['message'=>['content'=>'Synthetic interpretation only']]]])];
+    };
+    add_filter('pre_http_request',$native_mock,16,3);set_transient('pla_google_access','native-fixture-token',60);
+    $op=ok(request('GET','/chat-attachment/'.$officeid,[],['conversation'=>$nc]));$pp=ok(request('GET','/chat-attachment/'.$pdfid,[],['conversation'=>$nc]));$ip=ok(request('GET','/chat-attachment/'.$imgid,[],['conversation'=>$nc]));
+    verify($op['content']===$exdoc&&$op['reference']['view_sha256']===hash('sha256',$exdoc)&&$pp['data_uri']==='data:application/pdf;base64,'.base64_encode($pdf)&&$ip['data_uri']==='data:image/png;base64,'.base64_encode($raster)&&count($native_calls)===0,'PLA-004 preview shows exact extracted text or exact native bytes before consent');
+    $or=$op['reference']+['confirm'=>true];$pr=$pp['reference']+['confirm'=>true,'native_confirm'=>true];$ir=$ip['reference']+['confirm'=>true,'native_confirm'=>true];
+    $base=['conversation'=>$nc,'text'=>'Review fixture','request_key'=>wp_generate_uuid4()];
+    verify(request('POST','/chat',$base+['attachment_refs'=>[$pp['reference']+['confirm'=>true]]])->get_status()===422&&request('POST','/chat',$base+['attachment_refs'=>[array_diff_key($or,['view_sha256'=>true])]])->get_status()===422,'PLA-004 exact derived view and native-byte consent required');
+    $ot=ok(request('POST','/chat',$base+['attachment_refs'=>[$or]]))['task'];PLA_Core::run($ot);
+    $octx=json_decode($native_calls[0]['messages'][1]['content'],true)['context']['attachments'][0];
+    verify(PLA_Core::get($ot)['state']==='done'&&$octx['content']===$exdoc&&$octx['basis']==='owner_selected_ooxml_text_only'&&!str_contains(wp_json_encode($native_calls[0]),base64_encode($doc)),'PLA-004 Office sends only confirmed extracted text');
+    $nt=ok(request('POST','/chat',array_replace($base,['request_key'=>wp_generate_uuid4(),'attachment_refs'=>[$pr,$ir]])))['task'];PLA_Core::run($nt);
+    $payload=$native_calls[1];$parts=$payload['messages'][1]['content'];
+    verify(PLA_Core::get($nt)['state']==='done'&&array_column($parts,'type')===['text','text','file','text','image_url']&&$parts[2]['file']['file_data']===$pp['data_uri']&&$parts[4]['image_url']['url']===$ip['data_uri']&&$payload['plugins']===[['id'=>'file-parser','pdf'=>['engine'=>'native']]],'PLA-004 sends exact PDF/image in native content parts, explicit native parser');
+    verify(!str_contains(wp_json_encode(PLA_Core::get($nt)),'data:application/pdf')&&!str_contains(wp_json_encode(PLA_Core::get($nt)),'data:image/png'),'PLA-004 binary contents not persisted in task');
+    $native_modes=['text'];$blocked=ok(request('POST','/chat',array_replace($base,['request_key'=>wp_generate_uuid4(),'attachment_refs'=>[$ir]])))['task'];PLA_Core::run($blocked);
+    verify(PLA_Core::get($blocked)['state']==='failed'&&count($native_calls)===2,'PLA-004 incompatible model fails before generation without fallback');
+    $badview=ok(request('POST','/chat',array_replace($base,['request_key'=>wp_generate_uuid4(),'attachment_refs'=>[array_replace($or,['view_sha256'=>str_repeat('0',64)])]])))['task'];PLA_Core::run($badview);
+    verify(PLA_Core::get($badview)['state']==='failed'&&count($native_calls)===2,'PLA-004 wrong extracted-view digest blocks AI');
+    remove_filter('pre_http_request',$native_mock,16);delete_transient('pla_google_access');
     update_option('pla_advanced',$ac_cfg,false);
     update_option('pla_advanced',$optimization_old,false);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.

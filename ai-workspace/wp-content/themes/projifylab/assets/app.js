@@ -42,16 +42,25 @@ function chatApprovalCards(){
 }
 function attachmentList(){
     if(!cid){toast('Mở hội thoại trước khi đính kèm tài liệu.');return;}
-    const selected=attachedFiles(),files=[...active('file').filter(x=>x.parent===pid&&x.data.category==='knowledge'&&['text/plain','text/csv'].includes(x.data.mime)),...active('artifact').filter(x=>x.parent===pid&&['md','txt','csv','json'].includes(x.data.format))].filter(x=>x.data.size>0&&x.data.size<=16000);
-    show('Đính kèm tài liệu vào chat',`<div class="stack"><small>Chọn tối đa hai tệp UTF-8, mỗi tệp tối đa 16 KB. Xem toàn bộ nội dung trước khi xác nhận chia sẻ cho yêu cầu chat tiếp theo. Không tự đọc PDF, Office hoặc ảnh.</small>
-    ${files.map(x=>`<section class="card stack"><strong>${esc(x.title)}</strong><small>${esc(x.data.format||x.data.mime)} · ${esc(x.data.size)} byte</small>${selected.some(a=>a.reference.id===x.id)?'<small>Đã chọn</small>':btn('Xem nội dung','attachment-preview','file','outline',x.id)}</section>`).join('')||'<p>Chưa có tệp văn bản phù hợp trong dự án. Tải TXT/CSV lên hoặc tạo sản phẩm văn bản trước.</p>'}
+    const office=['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.presentationml.presentation'];
+    const raster=['image/png','image/jpeg','image/webp'],text=['text/plain','text/csv'];
+    const selected=attachedFiles(),files=[...active('file').filter(x=>x.parent===pid&&x.data.size>0&&((x.data.category==='knowledge'&&(text.includes(x.data.mime)?x.data.size<=16000:[...office,'application/pdf',...raster].includes(x.data.mime)&&x.data.size<=1048576))||(x.data.category==='brand'&&raster.includes(x.data.mime)&&x.data.size<=1048576))),...active('artifact').filter(x=>x.parent===pid&&['md','txt','csv','json'].includes(x.data.format)&&x.data.size>0&&x.data.size<=16000)];
+    show('Đính kèm tài liệu vào chat',`<div class="stack"><small>Tối đa hai tệp: văn bản 16 KB, Office/PDF/ảnh 1 MB mỗi tệp. Office trích văn bản có giới hạn 16 KB; PDF/ảnh gửi nguyên tệp tới ChatGPT hoặc Gemini có hỗ trợ. Xem trước và xác nhận cho yêu cầu tiếp theo.</small>
+    ${files.map(x=>`<section class="card stack"><strong>${esc(x.title)}</strong><small>${esc(x.data.format||x.data.mime)} · ${esc(x.data.size)} byte</small>${selected.some(a=>a.reference.id===x.id)?'<small>Đã chọn</small>':btn('Xem nội dung','attachment-preview','file','outline',x.id)}</section>`).join('')||'<p>Chưa có tệp phù hợp trong dự án. Tải tệp lên Drive trước.</p>'}
     ${btn('Tải tệp lên Drive','upload','plus','outline')}</div>`);
 }
 async function previewAttachment(id){
     const scope={conversation:cid,project:pid},p=await api('chat-attachment/'+Number(id)+'?conversation='+cid);
     if(cid!==scope.conversation||pid!==scope.project||p.conversation!==cid)return;
     attachmentPreview={...p,project:pid};
-    show('Kiểm tra nội dung tệp',`<div class="stack">${detail('Tệp',p.title)}${detail('Phiên bản',p.reference.version||'Tệp tải lên')}${detail('SHA-256',p.reference.sha256)}<pre class="artifact-pre">${esc(p.content)}</pre><form id="attachment-confirm" class="stack"><label class="checkline"><input type="checkbox" name="confirm" required> Tôi đồng ý gửi toàn bộ nội dung này đến model AI cho yêu cầu chat tiếp theo. Phản hồi có thể trích nội dung vào lịch sử chat.</label><button type="submit" class="btn primary">Đính kèm vào yêu cầu</button></form></div>`);
+    const native=p.mode==='native',office=p.mode==='office',isPdf=p.format==='pdf';
+    let preview=`<pre class="artifact-pre">${esc(p.content)}</pre>`;
+    if(native){
+        const prefix=isPdf?'data:application/pdf;base64,':{png:'data:image/png;base64,',jpg:'data:image/jpeg;base64,',webp:'data:image/webp;base64,'}[p.format];
+        if(!prefix||!p.data_uri?.startsWith(prefix)||!/^[A-Za-z0-9+/=]+$/.test(p.data_uri.slice(prefix.length)))throw Error('Không thể xác minh dữ liệu xem trước.');
+        preview=isPdf?`<p>Tải đúng file PDF đã xác minh để tự xem trước khi đồng ý.</p><a class="btn outline" href="${attr(p.data_uri)}" download="attachment.pdf">Tải PDF gốc</a>`:`<img alt="Ảnh gốc đã xác minh" src="${attr(p.data_uri)}" style="max-width:100%;height:auto;object-fit:contain">`;
+    }
+    show('Kiểm tra nội dung tệp',`<div class="stack">${detail('Tệp',p.title)}${detail('Phiên bản',p.reference.version||'Tệp tải lên')}${detail('SHA-256',p.reference.sha256)}${office?'<small>Chỉ gửi văn bản trích xuất có hiển thị dưới đây, không gửi file Office gốc. Không tái hiện bố cục, ảnh, biểu đồ hoặc tính lại công thức.</small>':''}${preview}<form id="attachment-confirm" class="stack"><label class="checkline"><input type="checkbox" name="confirm" required> ${native?'Tôi đã xem tệp và đồng ý gửi toàn bộ tệp gốc đến model ChatGPT/Gemini tương thích, có thể phát sinh phí AI.':'Tôi đồng ý gửi toàn bộ văn bản đang hiển thị đến model AI cho yêu cầu chat tiếp theo.'} Phản hồi có thể trích nội dung vào lịch sử chat.</label><button type="submit" class="btn primary">Đính kèm vào yêu cầu</button></form></div>`);
 }
 function chatReview(id){
     const t=find('task',id),d=t?.data;
@@ -1115,7 +1124,7 @@ case 'attachment-confirm':{
     const x=attachmentPreview;if(!x||!d.confirm||x.conversation!==cid||x.project!==pid)throw Error('Phạm vi đã đổi.');
     if(attachedFiles().length>=2&&!attachedFiles().some(a=>a.reference.id===x.reference.id))throw Error('Chỉ đính kèm tối đa hai tệp.');
     attachmentSelection=attachmentSelection.filter(a=>a.conversation===cid&&a.project===pid&&a.reference.id!==x.reference.id);
-    attachmentSelection.push({conversation:cid,project:pid,reference:x.reference,title:x.title});attachmentPreview=null;close();render();return true;
+    attachmentSelection.push({conversation:cid,project:pid,reference:{...x.reference,...(x.mode==='native'?{native_confirm:true}:{})},title:x.title});attachmentPreview=null;close();render();return true;
 }
 case 'chat-review-form':{
     if(Number(f.dataset.conversation)!==cid)throw Error('Hội thoại đã đổi.');

@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "34295c1168857cc794a50b24c861c2bee3c4a93d",
+  "reviewed_baseline": "5d14a4caace2791920091be18240695b2e6f9939",
   "last_verified_ci": {
-    "run_id": 47527544274,
-    "commit": "34295c1168857cc794a50b24c861c2bee3c4a93d",
+    "run_id": 47528388234,
+    "commit": "5d14a4caace2791920091be18240695b2e6f9939",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47527544274",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47528388234",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -102,8 +102,8 @@
       "id": "PLA-004",
       "name": "Chat-first",
       "status": "PARTIAL",
-      "implemented": "Chat, @agent, checkpoint, họp đa nhân sự; đính kèm toàn văn UTF-8 được xác minh SHA-256 và ghi nhận/bác bỏ bản tư vấn trong chat (candidate)",
-      "remaining": "Trích xuất tài liệu PDF/Office/ảnh và mở rộng ngữ cảnh tệp ngoài định dạng văn bản được hỗ trợ",
+      "implemented": "Chat, @agent, checkpoint, họp đa nhân sự, phê duyệt trong chat; toàn văn UTF-8, OOXML text extraction, PDF/ảnh nguyên tệp đối soát và capability gate",
+      "remaining": "Nghiệm thu model đa phương thức thực tế; giới hạn trích xuất Office (không ảnh/bố cục/biểu đồ), file lớn, OCR và định dạng cũ chưa hỗ trợ",
       "checkpoints": [
         {
           "name": "Chat-first scoped conversation and @agent",
@@ -124,8 +124,8 @@
         },
         {
           "name": "Complete file context and inline approvals in chat",
-          "status": "OPEN",
-          "verification": "candidate: exact UTF-8 file context and inline advisory decisions; binary document extraction and broader format coverage remain open"
+          "status": "IMPLEMENTED",
+          "verification": "candidate: bounded supported files and inline approval, integration and browser tests; live provider and complex formatting not certified"
         }
       ]
     },
