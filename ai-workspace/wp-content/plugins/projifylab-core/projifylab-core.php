@@ -565,6 +565,7 @@ require_once __DIR__.'/preflight.php';
 require_once __DIR__.'/developer-studio.php';
 require_once __DIR__.'/github-studio.php';
 require_once __DIR__.'/source-control.php';
+require_once __DIR__.'/self-fix.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

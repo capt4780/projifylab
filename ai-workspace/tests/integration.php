@@ -1567,6 +1567,60 @@ try {
     $discovery_mode='wrong_branch';verify(request('GET',$runs_path,[],['project'=>$project])->get_status()===409,'PLA-012 wrong branch run rejected');
     $discovery_mode='wrong_sha';verify(request('GET',$runs_path,[],['project'=>$project])->get_status()===409,'PLA-012 wrong commit run rejected');
     remove_filter('pre_http_request',$discovery_fixture,13);
+    // Self-Fix uses exact failed attempt metadata, explicitly reviewed by the owner, not raw log downloads.
+    $failure_mode='valid';$failure_reads=0;$failure_job_reads=0;
+    $failure_fixture=function($pre,$args,$url)use($git_repo,$git_repo_id,$candidate_commit,$run_branch,&$failure_mode,&$failure_reads,&$failure_job_reads){
+        $prefix='https://api.github.com/repos/'.$git_repo.'/actions/runs/982';
+        if(!str_starts_with($url,$prefix))return $pre;
+        verify($args['method']==='GET','PLA-012 failure diagnostic only reads GitHub');
+        $path=substr($url,strlen($prefix));$reply=fn($v)=>['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode($v)];
+        if($path===''){
+            $failure_reads++;
+            $rerun=$failure_mode==='rerun'||($failure_mode==='race'&&$failure_reads%2===0);
+            return $reply(['id'=>982,'repository'=>['id'=>$git_repo_id,'full_name'=>$git_repo],'head_repository'=>['id'=>$git_repo_id],
+                'head_sha'=>$candidate_commit,'head_branch'=>$run_branch,'event'=>'push','path'=>'.github/workflows/build.yml','run_attempt'=>$rerun?2:1,
+                'status'=>$rerun?'in_progress':'completed','conclusion'=>$rerun?null:'failure']);
+        }
+        if($path==='/artifacts?per_page=30')return $reply(['total_count'=>0,'artifacts'=>[]]);
+        if($path==='/attempts/1/jobs?per_page=30'){
+            $failure_job_reads++;
+            return $reply(['total_count'=>1,'jobs'=>[['id'=>998,'name'=>$failure_mode==='different'?'Changed job':'Validation','run_id'=>982,
+                'run_attempt'=>$failure_mode==='wrong_attempt'?2:1,'head_sha'=>$candidate_commit,'status'=>'completed','conclusion'=>'failure',
+                'steps'=>[['number'=>1,'name'=>'Checkout','conclusion'=>'success'],['number'=>2,'name'=>'HTML check','conclusion'=>'failure']]]]]);
+        }
+        return new WP_Error('unexpected_request','Raw log or unexpected endpoint blocked by fixture');
+    };
+    add_filter('pre_http_request',$failure_fixture,13,3);
+    $failed_build=ok(request('POST','/github-snapshots/'.$published_snapshot['id'].'/builds',['project'=>$project,'run_id'=>982,'workflow'=>'.github/workflows/build.yml','confirm'=>true]));
+    $diag_path='/github-build/'.$failed_build['id'].'/diagnostics';$repair_path='/github-build/'.$failed_build['id'].'/repair';
+    verify(request('GET',$diag_path,[],['project'=>$foreign_project])->get_status()===409,'PLA-014 diagnosis requires exact project');
+    $diag=ok(request('GET',$diag_path,[],['project'=>$project]));
+    verify($diag['report']['jobs'][0]['steps']===[['number'=>2,'name'=>'HTML check','conclusion'=>'failure']]&&$diag['report']['depth']===1,'PLA-012 report exposes only failed job and step metadata');
+    $failure_mode='wrong_attempt';verify(request('GET',$diag_path,[],['project'=>$project])->get_status()===409,'PLA-012 wrong attempt job metadata rejected');
+    $failure_mode='rerun';verify(request('GET',$diag_path,[],['project'=>$project])->get_status()===409,'PLA-012 rerun invalidates old failure');
+    $failure_mode='valid';
+    $repair_input=['project'=>$project,'digest'=>$diag['digest'],'excerpt'=>'Fixture excerpt after redaction','share_diagnostics'=>true,'share_code'=>true];
+    verify(request('POST',$repair_path,array_replace($repair_input,['share_diagnostics'=>false]))->get_status()===403,'PLA-014 failure metadata sharing requires consent');
+    $failure_mode='different';verify(request('POST',$repair_path,$repair_input)->get_status()===409,'PLA-012 changed report digest rejects stale consent');
+    $failure_mode='valid';$repair_task=ok(request('POST',$repair_path,$repair_input));
+    verify(ok(request('POST',$repair_path,$repair_input))['id']===$repair_task['id']&&request('POST',$repair_path,array_replace($repair_input,['excerpt'=>'Changed excerpt']))->get_status()===409,'PLA-012 one remediation task per candidate, retry idempotent');
+    $repair_ai_calls=0;$repair_mock=function($pre,$args,$url)use(&$repair_ai_calls,$candidate_commit){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $repair_ai_calls++;$data=json_decode(json_decode($args['body'],true)['messages'][1]['content'],true);
+        verify($data['failure_evidence']['report']['commit']===$candidate_commit&&$data['failure_evidence']['report']['attempt']===1&&$data['failure_evidence']['excerpt']==='Fixture excerpt after redaction'&&$data['selected_source']['files'][0]['content']==='Edited','PLA-014 exact reviewed diagnostics and source sent to AI');
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'repair-fixture','model'=>'test/source','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['diagnosis'=>'Hypothesis: HTML validation. Metadata alone is not definitive.','draft'=>wp_json_encode([['path'=>'index.html','content'=>'<h1>Fixed candidate</h1>']]),'tool'=>['name'=>'developer.revise_code_bundle','title'=>'Proposed fix','format'=>'bundle']])]]]])];
+    };
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    add_filter('pre_http_request',$repair_mock,14,3);PLA_Core::run($repair_task['id']);remove_filter('pre_http_request',$repair_mock,14);
+    $repair_proposal=PLA_Core::get($repair_task['id']);
+    verify($repair_ai_calls===1&&$repair_proposal['state']==='needs_review'&&$repair_proposal['data']['stage']==='tool_proposed'&&!empty($repair_proposal['data']['repair_diagnosis'])&&count($source_writes)===3,'PLA-012 AI proposes repair and diagnosis without publishing or rerunning');
+    $approve_native($repair_proposal);PLA_Core::run($repair_task['id']);
+    $repair_done=PLA_Core::get($repair_task['id']);
+    verify($repair_done['state']==='needs_review'&&$repair_done['data']['tool_result']['version']===5&&count($source_writes)===3,'PLA-012 approved repair saves new immutable version only');
+    $repair_checked=ok(request('POST','/task-plan/'.$repair_task['id'].'/verify',['source'=>'Owner patch review, not a successful build','evidence'=>['reviewed_patch'=>true]]));
+    $repair_signed=ok(request('POST','/task-plan/'.$repair_task['id'].'/signoff',['digest'=>$repair_checked['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Reviewed patch, subsequent build not yet run']));
+    verify(PLA_Source_Control::task_origin($repair_signed)['repair_depth']===1&&PLA_Self_Fix::MAX_DEPTH===3,'PLA-012 lineage carries bounded repair depth');
+    remove_filter('pre_http_request',$failure_fixture,13);
     remove_filter('pre_http_request',$source_fixture,12);
     remove_filter('pre_http_request',$source_id_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     remove_filter('pre_http_request',$git_fixture,11);

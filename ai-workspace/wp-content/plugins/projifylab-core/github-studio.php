@@ -139,6 +139,39 @@ final class PLA_GitHub_Studio {
         if(!self::target($snapshot['id'],$snapshot['parent']))return PLA_Core::err('Phạm vi đã thay đổi.',409);
         return ['snapshot'=>$snapshot['id'],'branch'=>$candidate['branch'],'runs'=>$runs,'listing'=>$remote['total_count']>count($runs)?'partial':'complete'];
     }
+    // Read job metadata for the exact failed attempt; never fetch raw log archives or follow redirects.
+    static function failure_jobs(array $snap,array $b) {
+        $d=$snap['data'];$run=$b['run_id'];$attempt=$b['run_attempt'];
+        $token=self::token(['repository_ids'=>[$d['repo_id']],'permissions'=>['actions'=>'read']]);if(is_wp_error($token))return $token;
+        $check=static function()use($token,$d,$b,$run,$attempt){
+            $r=self::get($token,$d['repo'],'/actions/runs/'.$run);if(is_wp_error($r))return $r;
+            $e=self::run_evidence($r,$d,$run,$b['workflow']);
+            return !is_wp_error($e)&&$e['run_attempt']===$attempt&&$e['status']==='completed'&&$e['conclusion']==='failure'?true:PLA_Core::err('Lần chạy lỗi đã thay đổi; cập nhật bằng chứng.',409);
+        };
+        $before=$check();if(is_wp_error($before))return $before;
+        $j=self::get($token,$d['repo'],'/actions/runs/'.$run.'/attempts/'.$attempt.'/jobs?per_page=30',524288);
+        if(is_wp_error($j))return $j;
+        if(!is_array($j)||!is_int($j['total_count']??null)||!is_array($j['jobs']??null)||count($j['jobs'])>30||$j['total_count']<count($j['jobs']))
+            return PLA_Core::err('Metadata job không hợp lệ.',502);
+        $out=[];$seen=[];$allowed=['failure','timed_out','cancelled','action_required','startup_failure'];
+        foreach($j['jobs'] as $job){
+            $id=$job['id']??null;
+            if(!is_int($id)||$id<1||isset($seen[$id])||($job['run_id']??null)!==$run||($job['run_attempt']??null)!==$attempt||($job['head_sha']??null)!==$d['commit']||
+                ($job['status']??null)!=='completed'||!is_string($job['name']??null)||!is_array($job['steps']??null)||count($job['steps'])>100)
+                return PLA_Core::err('Job không khớp lần chạy lỗi.',409);
+            $seen[$id]=true;
+            if(!in_array($job['conclusion']??null,$allowed,true))continue;
+            $steps=[];
+            foreach($job['steps'] as $step)if(in_array($step['conclusion']??null,$allowed,true)){
+                if(!is_int($step['number']??null)||!is_string($step['name']??null))return PLA_Core::err('Step lỗi không hợp lệ.',502);
+                $steps[]=['number'=>$step['number'],'name'=>PLA_Core::text($step['name'],120),'conclusion'=>$step['conclusion']];
+            }
+            $out[]=['id'=>$id,'name'=>PLA_Core::text($job['name'],120),'conclusion'=>$job['conclusion'],'steps'=>$steps];
+        }
+        $after=$check();if(is_wp_error($after))return $after;
+        if(strlen(wp_json_encode($out))>12000)return PLA_Core::err('Báo cáo lỗi lớn hơn giới hạn; chọn đoạn log thủ công.',422);
+        return ['jobs'=>$out,'listing'=>$j['total_count']>count($j['jobs'])?'partial':'complete'];
+    }
     static function builds($r) {
         $x=$r->get_json_params()??[];$project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
         $snapshot=self::target((int)$r['id'],$project);

@@ -100,6 +100,7 @@ final class PLA_Objective_Tools {
     }
     static function validate(array $task,bool $require_approval=true) {
         $data=$task['data'];$chain=PLA_Objective_Tasks::validate_execution($task);
+        if(!PLA_Self_Fix::valid($data))return PLA_Core::err('Báo cáo lỗi đã cũ hoặc phạm vi sửa thay đổi.',409);
         if(is_wp_error($chain))return $chain;
         $name=$data['tool_proposal']['name']??'';
         $enabled=$name===self::NAME?!empty($data['allow_drive_tool']):($name===self::OFFICE?!empty($data['allow_office_tool']):($name===self::CODE?!empty($data['allow_code_tool']):($name===self::EDIT&&self::pin_valid($data,$require_approval))));
@@ -288,6 +289,7 @@ final class PLA_Objective_Tools {
         if(!$read_only&&!PLA_Workspace::audit('objective.code_write_dispatched',$id,['key'=>$intent['request_key'],'digest'=>$intent['digest']])){
             self::fail($id,$data,'Không ghi được nhật ký công cụ.');return;
         }
+        if(!PLA_Self_Fix::current($data)){self::fail($id,$data,'Lần chạy lỗi đã đổi hoặc không thể kiểm tra lại.',true);return;}
         $target=$p['target']??null;$base=$target['version']??0;
         if($p['name']===self::EDIT){
             $files=self::read_pin($data,true);

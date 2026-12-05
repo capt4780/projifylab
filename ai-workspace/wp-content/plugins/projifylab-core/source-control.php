@@ -112,7 +112,9 @@ final class PLA_Source_Control {
             empty($d['signoff']['actor'])||!hash_equals(PLA_Objective_Tasks::signoff_digest($task['id'],$d),$d['signoff']['digest']??'')||
             !hash_equals(PLA_Objective_Tools::digest($task['id'],$d),$d['tool_approval']['digest']??'')||
             is_wp_error(PLA_Objective_Tasks::validate_execution($task)))return null;
-        return ['task'=>$task['id'],'signoff'=>$d['signoff']['digest'],'tool_approval'=>$d['tool_approval']['digest']];
+        $origin=['task'=>$task['id'],'signoff'=>$d['signoff']['digest'],'tool_approval'=>$d['tool_approval']['digest']];
+        if(!empty($d['repair']))$origin['repair_depth']=$d['repair']['report']['depth'];
+        return $origin;
     }
     static function task_valid(array $d):bool {
         if(!isset($d['task_origin']))return true;
