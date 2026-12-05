@@ -64,7 +64,7 @@
       "id": "PLA-008",
       "name": "Execution",
       "status": "PARTIAL",
-      "implemented": "Queue, RACI-VS objective, AI lập DAG từ mục tiêu có duyệt phiên bản, tự điều phối draft và bàn giao văn bản/file Drive phiên bản cố định có quyền hai chiều theo tiền đề đã nghiệm thu, owner signoff, Cloud queue, backoff",
+      "implemented": "Queue, RACI-VS objective, AI lập DAG từ mục tiêu có duyệt phiên bản, tự điều phối draft và bàn giao văn bản/file Drive phiên bản cố định có quyền hai chiều theo tiền đề đã nghiệm thu, owner signoff, AI đề xuất và tạo file Drive có quyền nhân sự/duyệt digest/đối soát chỉ đọc, Cloud queue, backoff",
       "remaining": "DAG tích hợp mọi tool và bàn giao file dung lượng lớn/định dạng khác, concurrency và tải thực tế, tự động hóa toàn diện"
     },
     {

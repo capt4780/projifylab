@@ -237,3 +237,10 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Tác vụ nguồn khi nghiệm thu có thể cấp quyền một file MD/TXT/CSV/JSON đúng phiên bản, ID và SHA-256 đã kiểm chứng trong Artifact Workspace. Tác vụ nhận cần đồng ý riêng quyền nhận file, mặc định tắt. Áp dụng cho tiền đề trực tiếp cùng dự án, tối đa hai file UTF-8 16.000 byte/file.
 - Worker tải bytes từ Drive qua token hiện có, kiểm tra checksum, kích thước, UTF-8 và scope; không tự lấy phiên bản mới, không cắt file. Nếu không xác minh được, dừng trước yêu cầu AI. Kiểm tra quyền lại sau tải và sau AI call. Thu hồi không xóa dữ liệu đã gửi.
 - Chỉ lưu pin, digest, grant, ref và audit trong WordPress; không nhân bản file Drive thành bản ghi MySQL. Bản kết quả AI vẫn là checkpoint hiện có. Chưa hỗ trợ file nhị phân, Google Docs native, tự viết vào Drive hoặc bàn giao file lớn.
+
+### AI Tool Execution — tạo file văn bản Drive
+
+- Hồ sơ nhân sự > Công cụ: cấp quyền tạo file Drive (mặc định tắt). Khi lập tác vụ tự động, chọn cho R đề xuất công cụ. AI chỉ đề xuất tạo file mới MD/TXT/CSV/JSON tối đa 16.000 byte từ chính bản nháp; không tự ghi, không ghi đè.
+- Chủ sở hữu xem chính xác nội dung, định dạng và checksum rồi duyệt hoặc bỏ qua; duyệt được gắn digest, task, dự án, R và byte nội dung. Kiểm tra lại quyền nhân sự, tiền đề, bàn giao và phạm vi trước khi ghi.
+- Worker cấp ID Drive trước, lưu intent rồi thực thi ghi file mới và đọc lại kiểm tra SHA-256. Nếu mất phản hồi, đối soát bằng cùng ID chỉ đọc, không phát lại POST. Sản phẩm chỉ đăng ký khi đã xác minh; tác vụ vẫn cần bằng chứng và nghiệm thu. Quá trình bị gián đoạn có thể cần đối soát thủ công; thu hồi không xóa dữ liệu đã ghi.
+- Chưa tự cấp quyền cho kế hoạch AI, chưa thực thi GitHub/Google Workspace native qua engine, chưa có kiểm thử API thật.

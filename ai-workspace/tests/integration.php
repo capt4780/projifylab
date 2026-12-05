@@ -829,6 +829,65 @@ try {
     PLA_Core::run($file_pending);remove_filter('pre_http_request',$revoke_file_during_read,21);remove_filter('pre_http_request',$auto_mock,11);
     verify(PLA_Core::get($file_pending)['state']==='failed'&&$auto_calls===$calls_before&&!empty(PLA_Core::get($artifact_source)['data']['artifact_handoff']['revoked_at']),'PLA-014 revocation during Drive read prevents AI dispatch');
     remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
+    // Tool execution proposes an exact new file; permission alone cannot authorize a write.
+    $tool_plan=array_replace($auto_plan,['title'=>'Tool execution fixture','depends_on'=>[],'allow_drive_tool'=>true]);
+    verify(request('POST','/task-plan',$tool_plan)->get_status()===403,'PLA-008 tool proposal requires explicit personnel capability');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true]));
+    $tool_draft='{"result":"tool fixture"}';
+    $tool_mock=function($pre,$args,$url)use($tool_draft){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'tool-proposal-fixture','model'=>'test/tool','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['draft'=>$tool_draft,'tool'=>['name'=>'drive.create_text_artifact','title'=>'Tool fixture','format'=>'json']])]]]])];
+    };
+    $make_tool=function()use($tool_plan,$tool_mock){
+        $id=ok(request('POST','/task-plan',$tool_plan))['id'];
+        update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+        add_filter('pre_http_request',$tool_mock,11,3);PLA_Core::run($id);remove_filter('pre_http_request',$tool_mock,11);
+        return PLA_Core::get($id);
+    };
+    $tool=$make_tool();$tool_id=$tool['id'];
+    verify($tool['state']==='needs_review'&&$tool['data']['stage']==='tool_proposed'&&$tool['data']['tool_proposal']['sha256']===hash('sha256',$tool_draft)&&empty($tool['data']['tool_intent']),'PLA-008 AI proposes exact bytes without external write');
+    verify(request('POST','/task-plan/'.$tool_id.'/verify',['source'=>'Premature','evidence'=>['failures'=>0]])->get_status()===409,'PLA-008 unresolved tool proposal blocks evidence verification');
+    $tool_approval=['digest'=>$tool['data']['tool_digest'],'decision'=>'approve','confirm_write'=>true];
+    verify(request('POST','/task-plan/'.$tool_id.'/tool-decision',array_replace($tool_approval,['digest'=>str_repeat('0',64)]))->get_status()===409,'PLA-008 stale tool proposal digest rejected');
+    verify(request('POST','/task-plan/'.$tool_id.'/tool-decision',array_replace($tool_approval,['confirm_write'=>false]))->get_status()===403,'PLA-008 separate confirmation required for external write');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false]));
+    verify(request('POST','/task-plan/'.$tool_id.'/tool-decision',$tool_approval)->get_status()===403,'PLA-014 revoked personnel tool grant blocks approval');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true]));
+    ok(request('POST','/task-plan/'.$tool_id.'/tool-decision',$tool_approval));
+    verify(request('POST','/task-plan/'.$tool_id.'/tool-decision',$tool_approval)->get_status()===409,'PLA-008 repeated tool approval cannot queue duplicate work');
+    $tool_ids=0;$tool_read_fail=false;$tool_remote_id='';
+    $tool_drive_fixture=function($pre,$args,$url)use(&$tool_ids,&$tool_remote_id,&$tool_read_fail,&$drive_files){
+        if(str_contains($url,'/drive/v3/files/generateIds')){
+            $tool_remote_id='tool-fixture-'.(++$tool_ids);
+            return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['ids'=>[$tool_remote_id]])];
+        }
+        if($tool_read_fail&&str_contains($url,'/drive/v3/files/'.$tool_remote_id.'?alt=media')&&isset($drive_files[$tool_remote_id]))
+            return new WP_Error('http_request_failed','Synthetic readback outage after upload');
+        return $pre;
+    };
+    set_transient('pla_google_access','fixture-drive-token',60);$drive_mode='online';
+    add_filter('pre_http_request',$drive,20,3);add_filter('pre_http_request',$tool_drive_fixture,21,3);
+    $writes_before=$upload_attempts;
+    PLA_Core::run($tool_id);$prepared_tool=PLA_Core::get($tool_id);
+    verify($prepared_tool['state']==='queued'&&$prepared_tool['data']['stage']==='tool_execute'&&$prepared_tool['data']['tool_intent']['drive_id']==='tool-fixture-1'&&$upload_attempts===$writes_before,'PLA-008 tool intent is durable before write');
+    PLA_Core::run($tool_id);PLA_Core::run($tool_id);$tool_complete=PLA_Core::get($tool_id);
+    $tool_artifact=PLA_Core::get($tool_complete['data']['tool_result']['artifact']??0);
+    verify($tool_complete['state']==='needs_review'&&$tool_artifact&&$tool_artifact['data']['origin_task']===$tool_id&&$tool_artifact['data']['sha256']===hash('sha256',$tool_draft)&&$drive_files['tool-fixture-1']===$tool_draft&&$upload_attempts===$writes_before+1,'PLA-009 approved tool creates exactly one verified artifact after ambiguous upload');
+    $uncertain_tool=$make_tool();$uncertain_id=$uncertain_tool['id'];
+    ok(request('POST','/task-plan/'.$uncertain_id.'/tool-decision',['digest'=>$uncertain_tool['data']['tool_digest'],'decision'=>'approve','confirm_write'=>true]));
+    PLA_Core::run($uncertain_id);$tool_read_fail=true;PLA_Core::run($uncertain_id);
+    verify(PLA_Core::get($uncertain_id)['state']==='interrupted'&&$upload_attempts===$writes_before+2,'PLA-008 uncertain tool readback blocks further writes');
+    $tool_read_fail=false;
+    ok(request('POST','/task-plan/'.$uncertain_id.'/tool-reconcile',['confirm_read_only'=>true]));
+    PLA_Core::run($uncertain_id);
+    verify(PLA_Core::get($uncertain_id)['state']==='needs_review'&&$upload_attempts===$writes_before+2,'PLA-009 read-only reconciliation registers exact file without another upload');
+    $denied_tool=$make_tool();$denied_id=$denied_tool['id'];
+    ok(request('POST','/task-plan/'.$denied_id.'/tool-decision',['digest'=>$denied_tool['data']['tool_digest'],'decision'=>'approve','confirm_write'=>true]));
+    PLA_Core::run($denied_id);
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false]));
+    PLA_Core::run($denied_id);
+    verify(PLA_Core::get($denied_id)['state']==='interrupted'&&$upload_attempts===$writes_before+2,'PLA-014 revoked capability after allocation blocks external write');
+    remove_filter('pre_http_request',$tool_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];
     verify(request('POST','/objective-plan',array_replace($plan_request,['share_planning'=>false]))->get_status()===403,'PLA-008 AI planner requires explicit sharing consent');
