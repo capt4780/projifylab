@@ -9,6 +9,8 @@ final class PLA_Source_Control {
     const PROTECTED_ID=1466104401;
     static function register():void {
         PLA_Core::route('/source-candidates','GET,POST',[self::class,'endpoint']);
+        PLA_Core::route('/task-plan/(?P<id>\d+)/source-candidate','POST',[self::class,'from_task']);
+        PLA_Core::route('/source-candidates/(?P<id>\d+)/runs','GET',[self::class,'runs']);
         PLA_Core::route('/source-candidates/(?P<id>\d+)/review','POST',[self::class,'review']);
         PLA_Core::route('/source-candidates/(?P<id>\d+)/reconcile','POST',[self::class,'reconcile']);
     }
@@ -49,8 +51,10 @@ final class PLA_Source_Control {
         return $n;
     }
     static function digest(array $d):string {
-        return hash('sha256',wp_json_encode([$d['project'],$d['bundle'],$d['version'],$d['bundle_sha'],$d['snapshot'],$d['repo'],$d['repo_id'],
-            $d['base'],$d['base_tree'],$d['tree'],$d['commit'],$d['branch'],$d['expected']]));
+        $parts=[$d['project'],$d['bundle'],$d['version'],$d['bundle_sha'],$d['snapshot'],$d['repo'],$d['repo_id'],
+            $d['base'],$d['base_tree'],$d['tree'],$d['commit'],$d['branch'],$d['expected']];
+        if(isset($d['task_origin']))$parts[]=$d['task_origin'];
+        return hash('sha256',wp_json_encode($parts));
     }
     static function endpoint($r) {
         $x=$r->get_json_params()??[];$project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
@@ -59,6 +63,9 @@ final class PLA_Source_Control {
         $bundle=$x['bundle']??null;$version=$x['version']??null;$key=$x['request_key']??null;
         if(($x['confirm']??null)!==true||!is_int($bundle)||!is_int($version)||$version<1||!is_string($key)||!wp_is_uuid($key,4))
             return PLA_Core::err('Cần phiên bản đã lưu và xác nhận tạo Git object trên sandbox riêng tư.',422);
+        return self::prepare($project,$bundle,$version,$key);
+    }
+    static function prepare(int $project,int $bundle,int $version,string $key,?array $origin_task=null) {
         if(PLA_Advanced::cfg()['paused'])return PLA_Core::err('Đang dừng thực thi.',409);
         $node=PLA_Developer_Studio::target($bundle,$project);$v=null;
         foreach($node['data']['versions']??[] as $entry)if($entry['version']===$version){$v=$entry;break;}
@@ -69,12 +76,12 @@ final class PLA_Source_Control {
         $s=$snapshot['data'];
         foreach($s['files'] as $f)if(!self::safe_path($f['path'])||($f['mode']??null)!=='100644')
             return PLA_Core::err('Nguồn phải là file HTML/CSS/MD/TXT thường, không workflow. Chọn lại snapshot.',422);
-        return PLA_Workspace::locked('source-queue:'.$project,fn()=>PLA_Workspace::transaction(function()use($project,$bundle,$version,$key,$v,$snapshot,$s){
+        return PLA_Workspace::locked('source-queue:'.$project,fn()=>PLA_Workspace::transaction(function()use($project,$bundle,$version,$key,$v,$snapshot,$s,$origin_task){
             global $wpdb;$table=PLA_Core::table();
             $old=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$project,$key),ARRAY_A));
             if($wpdb->last_error)return PLA_Workspace::write_error();
             if($old){
-                if($old['kind']!=='source_candidate'||$old['data']['bundle']!==$bundle||$old['data']['version']!==$version||$old['data']['bundle_sha']!==$v['sha256'])
+                if($old['kind']!=='source_candidate'||$old['data']['bundle']!==$bundle||$old['data']['version']!==$version||$old['data']['bundle_sha']!==$v['sha256']||($old['data']['task_origin']??null)!==$origin_task)
                     return PLA_Core::err('Mã yêu cầu đã dùng cho phiên bản khác.',409);
                 return self::describe($old);
             }
@@ -84,10 +91,55 @@ final class PLA_Source_Control {
                 'repo'=>$s['repo'],'repo_id'=>$s['repo_id'],'base'=>$s['commit'],'base_tree'=>$s['tree'],
                 'branch'=>'pla-candidate-'.substr(hash('sha256',get_option('pla_install_uuid').':'.$project.':'.$key),0,24),
                 'stage'=>'tree','consent_by'=>get_current_user_id(),'consent_at'=>gmdate('c'),'production'=>'blocked'];
+            if($origin_task){
+                $d['task_origin']=$origin_task;
+                if(!self::task_valid($d))return PLA_Core::err('Nghiệm thu hoặc kết quả mã nguồn không còn khớp.',409);
+            }
             $id=PLA_Core::create('source_candidate',$project,'Source candidate v'.$version,$d,'queued',$key);
             if(!$id||!PLA_Workspace::audit('source.queued',$id,['bundle'=>$bundle,'version'=>$version,'sha256'=>$v['sha256']]))return PLA_Workspace::write_error();
             PLA_Workspace::wake();return PLA_Core::get($id);
         }));
+    }
+    // The owner can prepare only the exact verified, signed-off AI output, never an arbitrary revision.
+    static function task_origin(array $task):?array {
+        $d=$task['data'];$result=$d['tool_result']??[];
+        if($task['kind']!=='task'||($d['type']??'')!=='objective'||$task['state']!=='done'||($d['stage']??'')!=='complete'||
+            ($d['gate']??'')!=='passed_objective_checks'||($d['tool_proposal']['name']??'')!==PLA_Objective_Tools::EDIT||
+            !is_int($result['bundle']??null)||!is_int($result['version']??null)||!preg_match('/^[a-f0-9]{64}$/D',$result['sha256']??'')||
+            ($result['sha256']??null)!==($d['tool_proposal']['content_sha256']??'')||
+            ($result['bundle']??null)!==($d['tool_proposal']['target']['bundle']??0)||
+            ($result['version']??0)!==($d['tool_proposal']['target']['version']??0)+1||
+            empty($d['signoff']['actor'])||!hash_equals(PLA_Objective_Tasks::signoff_digest($task['id'],$d),$d['signoff']['digest']??'')||
+            !hash_equals(PLA_Objective_Tools::digest($task['id'],$d),$d['tool_approval']['digest']??'')||
+            is_wp_error(PLA_Objective_Tasks::validate_execution($task)))return null;
+        return ['task'=>$task['id'],'signoff'=>$d['signoff']['digest'],'tool_approval'=>$d['tool_approval']['digest']];
+    }
+    static function task_valid(array $d):bool {
+        if(!isset($d['task_origin']))return true;
+        $task=PLA_Core::get($d['task_origin']['task']);
+        if(!$task||self::task_origin($task)!==$d['task_origin'])return false;
+        $r=$task['data']['tool_result'];
+        return $task['data']['project']===$d['project']&&$r['bundle']===$d['bundle']&&$r['version']===$d['version']&&$r['sha256']===$d['bundle_sha'];
+    }
+    static function from_task($r) {
+        $x=$r->get_json_params()??[];$id=(int)$r['id'];
+        if(($x['confirm']??null)!==true)return PLA_Core::err('Cần xác nhận tạo Git object riêng, chưa tạo nhánh.',422);
+        $task=PLA_Core::get($id);$origin=$task?self::task_origin($task):null;
+        if(!$origin||($x['project']??null)!==$task['data']['project']||($x['signoff']??null)!==$origin['signoff'])
+            return PLA_Core::err('Cần kết quả sửa mã đã nghiệm thu đúng dự án.',409);
+        $out=$task['data']['tool_result'];
+        // Deterministic UUID per signed output: retries cannot prepare duplicate candidates.
+        $h=hash('sha256','pla-task-source:'.get_option('pla_install_uuid').':'.$id.':'.$origin['signoff'].':'.$origin['tool_approval']);
+        $key=substr($h,0,8).'-'.substr($h,8,4).'-4'.substr($h,13,3).'-a'.substr($h,17,3).'-'.substr($h,20,12);
+        return self::prepare($task['data']['project'],$out['bundle'],$out['version'],$key,$origin);
+    }
+    static function runs($r) {
+        $id=(int)$r['id'];$project=(int)$r->get_param('project');$n=self::target($id,$project);
+        if(!$n||$n['state']!=='published'||!self::permitted_repo($n['data']))return PLA_Core::err('Chưa có nhánh sandbox xác minh.',409);
+        $d=$n['data'];$snapshot=PLA_GitHub_Studio::target($d['published_snapshot'],$project);
+        if(!$snapshot||$snapshot['data']['commit']!==$d['commit']||$snapshot['data']['repo_id']!==$d['repo_id']||
+            ($snapshot['data']['source_candidate']??null)!==$id)return PLA_Core::err('Snapshot không khớp ứng viên.',409);
+        return PLA_GitHub_Studio::discover_candidate_runs($snapshot,$d);
     }
     static function api(array $d,string $token,string $path='',string $method='GET',?array $body=null,int $limit=262144) {
         if(!self::permitted_repo($d))return PLA_Core::err('Repository không được phép.',403);
@@ -149,7 +201,7 @@ final class PLA_Source_Control {
             if(!self::target($id,$d['project']))return PLA_Core::err('Dự án không còn hiệu lực.',409);
             $snapshot=PLA_Core::create('github_snapshot',$d['project'],$d['repo'].' @ '.substr($d['commit'],0,12),
                 ['repo'=>$d['repo'],'repo_id'=>$d['repo_id'],'commit'=>$d['commit'],'tree'=>$d['tree'],'files'=>$d['expected'],
-                 'verified_at'=>gmdate('c'),'scope'=>'selected_source_files','source_candidate'=>$id,'owner'=>$d['consent_by']]);
+                 'verified_at'=>gmdate('c'),'scope'=>'selected_source_files','source_candidate'=>$id,'source_branch'=>$d['branch'],'source_event'=>'push','owner'=>$d['consent_by']]);
             if(!$snapshot)return PLA_Workspace::write_error();
             $d['published_snapshot']=$snapshot;$d['stage']='published';$d['published_at']=gmdate('c');
             unset($d['error']);
@@ -163,7 +215,7 @@ final class PLA_Source_Control {
             $n=PLA_Core::get($id);
             if(!$n||$n['kind']!=='source_candidate'||$n['state']!=='queued'||PLA_Advanced::cfg()['paused'])return;
             $d=$n['data'];$stage=$d['stage'];
-            if(!self::target($id,$d['project'])||!self::permitted_repo($d)||!preg_match('/^pla-candidate-[a-f0-9]{24}$/D',$d['branch'])||empty($d['consent_by'])){
+            if(!self::target($id,$d['project'])||!self::task_valid($d)||!self::permitted_repo($d)||!preg_match('/^pla-candidate-[a-f0-9]{24}$/D',$d['branch'])||empty($d['consent_by'])){
                 $d['error']='Phạm vi hoặc quyền đã mất hiệu lực.';PLA_Core::update($id,$d,'failed');return;
             }
             if(!PLA_Core::update($id,$d,'running'))return;
@@ -175,7 +227,7 @@ final class PLA_Source_Control {
                 else switch($stage){
                     case 'tree':
                         $patch=self::source($d);if(is_wp_error($patch)){$result=$patch;break;}
-                        if(!self::target($id,$d['project'])||PLA_Advanced::cfg()['paused']){$result=PLA_Core::err('Quyền thực thi đã đổi.',409);break;}
+                        if(!self::target($id,$d['project'])||!self::task_valid($d)||PLA_Advanced::cfg()['paused']){$result=PLA_Core::err('Quyền thực thi đã đổi.',409);break;}
                         $r=self::api($d,$token,'/git/trees','POST',['base_tree'=>$d['base_tree'],'tree'=>$patch['patch']]);
                         if(is_wp_error($r)){$result=$r;break;}
                         if(!PLA_GitHub_Studio::sha($r['sha']??null)){$result=PLA_Core::err('Chưa xác nhận tree.',502);break;}
@@ -184,7 +236,7 @@ final class PLA_Source_Control {
                         $result=self::verify_tree($d,$token);
                         if(!is_wp_error($result))$d['stage']='commit';break;
                     case 'commit':
-                        if(!self::target($id,$d['project'])||PLA_Advanced::cfg()['paused']){$result=PLA_Core::err('Quyền thực thi đã đổi.',409);break;}
+                        if(!self::target($id,$d['project'])||!self::task_valid($d)||PLA_Advanced::cfg()['paused']){$result=PLA_Core::err('Quyền thực thi đã đổi.',409);break;}
                         $r=self::api($d,$token,'/git/commits','POST',['message'=>'ProjifyLab: reviewed source candidate v'.$d['version'],'tree'=>$d['tree'],'parents'=>[$d['base']]]);
                         if(is_wp_error($r)){$result=$r;break;}
                         if(!PLA_GitHub_Studio::sha($r['sha']??null)||($r['tree']['sha']??null)!==$d['tree']||array_column($r['parents']??[],'sha')!==[$d['base']]){
@@ -193,7 +245,7 @@ final class PLA_Source_Control {
                     case 'ref':
                         if(($d['approval']['action']??null)!=='publish'||!hash_equals(self::digest($d),$d['approval']['digest']??'')){
                             $result=PLA_Core::err('Chưa duyệt đúng SHA ứng viên.',403);break;}
-                        if(!self::target($id,$d['project'])||PLA_Advanced::cfg()['paused']){
+                        if(!self::target($id,$d['project'])||!self::task_valid($d)||PLA_Advanced::cfg()['paused']){
                             $result=PLA_Core::err('Phạm vi hoặc quyền thực thi đã thay đổi.',409);break;}
                         $r=self::api($d,$token,'/git/refs','POST',['ref'=>'refs/heads/'.$d['branch'],'sha'=>$d['commit']]);
                         if(is_wp_error($r)){$result=$r;break;}
@@ -221,7 +273,7 @@ final class PLA_Source_Control {
             $d=$n['data'];$action=$x['action']??null;
             if(($x['confirm']??null)!==true||!is_string($x['digest']??null)||!hash_equals(self::digest($d),$x['digest'])||!in_array($action,['publish','reject'],true))
                 return PLA_Core::err('Cần xác nhận đúng digest ứng viên.',409);
-            if($action==='publish'&&(($x['sandbox_confirmed']??null)!==true||PLA_Advanced::cfg()['paused']))
+            if($action==='publish'&&(($x['sandbox_confirmed']??null)!==true||PLA_Advanced::cfg()['paused']||!self::task_valid($d)))
                 return PLA_Core::err('Xác nhận sandbox không có dữ liệu, secret hay luồng Production và cho phép workflow push hiện có chạy.',422);
             $d['approval']=['action'=>$action,'digest'=>$x['digest'],'actor'=>get_current_user_id(),'at'=>gmdate('c')];
             $state=$action==='publish'?'queued':'rejected';

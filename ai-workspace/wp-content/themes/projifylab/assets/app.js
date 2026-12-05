@@ -178,6 +178,7 @@ function objectiveToolDetails(t){
         ${p.target?detail('Gói mã gốc','#'+p.target.bundle+' · v'+p.target.version+' · '+p.target.sha256)+detail('Tệp thay đổi',p.changes.map(c=>c.path).join(', '))+btn('So sánh mã trước / sau','objective-code-compare','code','outline',t.id):''}
         ${d.tool_rejected?detail('Quyết định','Đã bỏ qua công cụ'):''}
         ${d.tool_result?detail('File đã đọc lại và xác minh',d.tool_result.bundle?'Gói mã #'+d.tool_result.bundle+' · v'+d.tool_result.version:d.tool_result.file?'Google '+d.tool_result.kind+' · File #'+d.tool_result.file:'Artifact #'+d.tool_result.artifact+' · v'+d.tool_result.version):''}
+        ${t.state==='done'&&p.name==='developer.revise_code_bundle'&&p.target?.snapshot&&d.tool_result?.bundle&&d.signoff?.digest?btn('Chuẩn bị commit sandbox từ kết quả AI','source-from-task','git-branch','outline',t.id):''}
         ${d.tool_intent&&!d.tool_result&&['failed','interrupted'].includes(t.state)?btn('Đối soát chỉ đọc','objective-tool-reconcile','history','outline',t.id):''}`;
 }
 function handoffDetails(d,id){
@@ -484,10 +485,10 @@ async function openSourceCandidates(project=pid){
     const candidates=await api('source-candidates?project='+project);if(pid!==project)return;
     sourceCandidateView={project,candidates};
     show('Ứng viên mã nguồn',`<div class="stack"><small>Chỉ repository riêng tư độc lập có tên kết thúc -pla-sandbox. Phiên bản đã lưu, chỉ sửa file HTML/CSS/MD/TXT có sẵn. Không thêm/xóa file hoặc sửa workflow. Tạo Git object trước, chờ duyệt chính xác SHA mới tạo nhánh; nhánh mới có thể kích hoạt workflow push hiện có. Không có lệnh merge/deploy.</small>${btn('Làm mới','source-candidates','refresh','outline')}
-    ${candidates.map(n=>{const d=n.data;return `<article class="card"><strong>${esc(d.repo)}</strong>${detail('Phiên bản Drive','v'+d.version)}${detail('Trạng thái',n.state)}${detail('Checkpoint',d.stage)}${detail('Base SHA',d.base)}${d.commit?detail('Commit SHA',d.commit):''}${detail('Nhánh',d.branch)}${d.changed?detail('File sửa',d.changed.join(' · ')):''}${d.error?'<p>'+esc(d.error)+'</p>':''}
+    ${candidates.map(n=>{const d=n.data;return `<article class="card"><strong>${esc(d.repo)}</strong>${detail('Phiên bản Drive','v'+d.version)}${d.task_origin?detail('Tác vụ AI đã nghiệm thu','#'+d.task_origin.task):''}${detail('Trạng thái',n.state)}${detail('Checkpoint',d.stage)}${detail('Base SHA',d.base)}${d.commit?detail('Commit SHA',d.commit):''}${detail('Nhánh',d.branch)}${d.changed?detail('File sửa',d.changed.join(' · ')):''}${d.error?'<p>'+esc(d.error)+'</p>':''}
     ${n.state==='awaiting_approval'?`<div class="row wraprow"><a href="https://github.com/${attr(d.repo)}/commit/${attr(d.commit)}" target="_blank" rel="noopener noreferrer">Xem commit ứng viên</a>${btn('Duyệt tạo nhánh','source-publish','shield-check','primary',n.id)}${btn('Từ chối','source-reject','close','outline',n.id)}</div>`:''}
     ${n.state==='interrupted'&&d.stage==='ref'?btn('Đối soát nhánh','source-reconcile','history','outline',n.id):''}
-    ${n.state==='published'?`<a href="https://github.com/${attr(d.repo)}/tree/${attr(d.branch)}" target="_blank" rel="noopener noreferrer">Mở nhánh thử nghiệm</a>${btn('Kiểm tra build','github-builds','shield-check','outline',d.published_snapshot)}`:''}</article>`;}).join('')||'<p>Chưa có ứng viên.</p>'}</div>`);
+    ${n.state==='published'?`<a href="https://github.com/${attr(d.repo)}/tree/${attr(d.branch)}" target="_blank" rel="noopener noreferrer">Mở nhánh thử nghiệm</a>${btn('Tìm run đúng nhánh & SHA','source-runs','shield-check','outline',n.id)}${btn('Kiểm tra build','github-builds','shield-check','outline',d.published_snapshot)}`:''}</article>`;}).join('')||'<p>Chưa có ứng viên.</p>'}</div>`);
 }
 
 
@@ -500,6 +501,16 @@ async function openGitHubSnapshots(project=pid){
     show('Nguồn GitHub & Build',`<div class="stack"><small>Chỉ đọc GitHub App. Chọn chính xác commit SHA và 1–20 đường dẫn file. Không tự push, không chạy workflow, không gửi mã nguồn tới AI. Nguồn nhập không đồng nghĩa toàn repository.</small>
     <form id="github-snapshot-form" class="stack" data-project="${project}" data-key="${crypto.randomUUID()}">${field('Repository (owner/repo)','repo')}${field('Commit SHA đầy đủ','commit')}${area('Đường dẫn file, mỗi dòng một file','paths','index.html\nassets/style.css')}<label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận đọc file từ repository và commit này.</label><button class="btn primary" type="submit">Xác minh nguồn GitHub</button></form>
     <h3>Nguồn đã xác minh</h3>${snapshots.map(n=>`<article class="card"><strong>${esc(n.data.repo)}</strong><small>${esc(n.data.commit)} · ${n.data.files.length} file</small><div class="row wraprow">${btn('Nhập vào bản nháp','github-import','file','primary',n.id)}${btn('Kiểm tra build','github-builds','shield-check','outline',n.id)}</div><a href="https://github.com/${attr(n.data.repo)}/commit/${attr(n.data.commit)}" target="_blank" rel="noopener noreferrer">Xem commit</a></article>`).join('')||'<p>Chưa có nguồn GitHub.</p>'}</div>`);
+}
+let candidateRunsView=null;
+async function openCandidateRuns(id){
+    const project=pid,r=await api('source-candidates/'+id+'/runs?project='+project);
+    if(pid!==project)return;
+    candidateRunsView={id,project,snapshot:r.snapshot,runs:r.runs};
+    show('Build sandbox · GitHub Actions',`<div class="stack"><small>${esc(r.branch)} · Chỉ chạy push đúng SHA. ${r.listing==='partial'?'Tối đa 20 run gần nhất.':''} Không kích hoạt workflow, không chạy mã trên hosting.</small>
+    ${btn('Làm mới','source-runs','refresh','outline',id)}
+    ${r.runs.map(v=>`<article class="card"><strong>Run #${v.run_id} · attempt ${v.run_attempt}</strong>${detail('Workflow',v.workflow)}${detail('Trạng thái',v.status)}${detail('Kết luận',v.conclusion||'Chưa có')}${detail('Commit',v.commit)}${btn('Xác minh metadata & artifact','source-run-observe','shield-check','outline',v.run_id)}</article>`).join('')||'<p>Chưa tìm thấy run push đúng nhánh và commit. Có thể repository không cấu hình workflow cho nhánh này.</p>'}
+    ${btn('Quay lại ứng viên','source-candidates','history','outline')}</div>`);
 }
 async function openGitHubBuilds(snapshot,project=pid){
     if(project!==pid)return;
@@ -602,6 +613,21 @@ function openMediaStudio(saved=null){
 async function advancedAction(a,id){switch(a){
 case 'media-studio':openMediaStudio();return true;
 case 'source-candidates':await openSourceCandidates();return true;
+case 'source-from-task':{
+    const task=find('task',id);
+    if(!task||task.data.project!==pid||!task.data.signoff?.digest)return true;
+    if(!confirm('Tạo Git object từ đúng kết quả AI đã nghiệm thu trên repository sandbox? Chưa tạo nhánh; cần duyệt SHA riêng.'))return true;
+    await api('task-plan/'+id+'/source-candidate','POST',{project:pid,signoff:task.data.signoff.digest,confirm:true});
+    await openSourceCandidates();return true;
+}
+case 'source-runs':await openCandidateRuns(Number(id));return true;
+case 'source-run-observe':{
+    const view=candidateRunsView,v=view?.runs.find(x=>x.run_id===Number(id));
+    if(!v||view.project!==pid)return true;
+    if(!confirm('Xác minh metadata của đúng run và artifact hiện có? Chỉ đọc GitHub.'))return true;
+    await api('github-snapshots/'+view.snapshot+'/builds','POST',{project:view.project,run_id:v.run_id,workflow:v.workflow,confirm:true});
+    await openGitHubBuilds(view.snapshot,view.project);return true;
+}
 case 'source-prepare':{
     const d=codeDraft,v=Number(document.getElementById('code-version').value);
     if(!d||d.project!==pid)return true;

@@ -1511,8 +1511,29 @@ try {
     PLA_Source_Control::step($sc_extra['id']);PLA_Source_Control::step($sc_extra['id']);
     verify(PLA_Core::get($sc_extra['id'])['state']==='failed'&&count($source_writes)===1,'PLA-012 whole-tree comparison rejects unrelated file modification');
     $publish_mode='private';$source_writes=[];
-    $sc=ok(request('POST','/source-candidates',$sc_input));
-    verify(ok(request('POST','/source-candidates',$sc_input))['id']===$sc['id'],'PLA-012 source candidate request idempotent');
+    // Real AI revision of the GitHub-origin bundle, then owner evidence and signoff.
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true,'tool'=>'developer.revise_code_bundle']));
+    $git_edit_plan=array_replace($auto_plan,['title'=>'GitHub linked AI revision','depends_on'=>[],'share_code'=>true,'code_target'=>['bundle'=>$import_bundle['id'],'version'=>3]]);
+    $git_edit=ok(request('POST','/task-plan',$git_edit_plan));$git_edit_id=$git_edit['id'];
+    $git_edit_mock=function($pre,$args,$url){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'linked-source-fixture','model'=>'test/source','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['draft'=>wp_json_encode([['path'=>'index.html','content'=>'Edited']]),'tool'=>['name'=>'developer.revise_code_bundle','title'=>'Edit fixture','format'=>'bundle']])]]]])];
+    };
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    add_filter('pre_http_request',$git_edit_mock,13,3);PLA_Core::run($git_edit_id);remove_filter('pre_http_request',$git_edit_mock,13);
+    $git_edit=PLA_Core::get($git_edit_id);
+    $linked_path='/task-plan/'.$git_edit_id.'/source-candidate';
+    $linked_input=['project'=>$project,'signoff'=>str_repeat('0',64),'confirm'=>true];
+    verify(request('POST',$linked_path,$linked_input)->get_status()===409&&count($source_writes)===0,'PLA-012 task cannot prepare Git commit before signoff');
+    $approve_native($git_edit);PLA_Core::run($git_edit_id);
+    $git_edit_done=PLA_Core::get($git_edit_id);
+    verify($git_edit_done['data']['tool_result']['version']===4,'PLA-009 AI revision retains GitHub origin');
+    $checked=ok(request('POST','/task-plan/'.$git_edit_id.'/verify',['source'=>'Fixture owner evidence','evidence'=>['failures'=>0]]));
+    $signed_edit=ok(request('POST','/task-plan/'.$git_edit_id.'/signoff',['digest'=>$checked['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Checked exact output']));
+    $linked_input['signoff']=$signed_edit['data']['signoff']['digest'];
+    verify(request('POST',$linked_path,array_replace($linked_input,['confirm'=>false]))->get_status()===422&&request('POST',$linked_path,array_replace($linked_input,['project'=>$foreign_project]))->get_status()===409&&request('POST',$linked_path,array_replace($linked_input,['signoff'=>str_repeat('0',64)]))->get_status()===409,'PLA-012 consent, exact signoff and scope required');
+    $sc=ok(request('POST',$linked_path,$linked_input));
+    verify(ok(request('POST',$linked_path,$linked_input))['id']===$sc['id']&&$sc['data']['version']===4&&$sc['data']['task_origin']['task']===$git_edit_id&&count($source_writes)===0,'PLA-012 linked task queues exact signed output once, no remote write yet');
     for($i=0;$i<3;$i++)PLA_Source_Control::step($sc['id']);
     $ready=PLA_Source_Control::describe(PLA_Core::get($sc['id']));
     verify($ready['state']==='awaiting_approval'&&$ready['data']['commit']===$candidate_commit&&array_column($source_writes,0)===['/git/trees','/git/commits'],'PLA-012 verified commit pauses before creating any branch');
@@ -1528,6 +1549,24 @@ try {
     $published=ok(request('POST','/source-candidates/'.$sc['id'].'/reconcile',['project'=>$project]));
     $published_snapshot=PLA_GitHub_Studio::target($published['data']['published_snapshot'],$project);
     verify($published['state']==='published'&&$published_snapshot['data']['commit']===$candidate_commit&&$published_snapshot['data']['files'][0]['blob']===$edited_blob&&count($source_writes)===3,'PLA-012 reconcile exact ref and link new commit snapshot for Actions monitoring');
+    $run_branch=$published['data']['branch'];$discovery_mode='valid';$discovery_calls=0;
+    $discovery_fixture=function($pre,$args,$url)use($git_repo,$git_repo_id,$candidate_commit,$run_branch,&$discovery_mode,&$discovery_calls){
+        if(!str_starts_with($url,'https://api.github.com/repos/'.$git_repo.'/actions/runs?'))return $pre;
+        $discovery_calls++;
+        parse_str(parse_url($url,PHP_URL_QUERY),$q);
+        verify($args['method']==='GET'&&$q['head_sha']===$candidate_commit&&$q['branch']===$run_branch&&$q['event']==='push'&&$q['per_page']==='20','PLA-012 Actions discovery filtered by exact candidate branch and SHA');
+        $run=['id'=>982,'repository'=>['id'=>$git_repo_id,'full_name'=>$git_repo],'head_repository'=>['id'=>$git_repo_id],'head_sha'=>$discovery_mode==='wrong_sha'?str_repeat('f',40):$candidate_commit,
+            'head_branch'=>$discovery_mode==='wrong_branch'?'other':$run_branch,'event'=>'push','path'=>'.github/workflows/build.yml','run_attempt'=>1,'status'=>'completed','conclusion'=>'failure'];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['total_count'=>1,'workflow_runs'=>[$run]])];
+    };
+    add_filter('pre_http_request',$discovery_fixture,13,3);
+    $runs_path='/source-candidates/'.$published['id'].'/runs';
+    verify(request('GET',$runs_path,[],['project'=>$foreign_project])->get_status()===409&&$discovery_calls===0,'PLA-014 build discovery is project scoped');
+    $discovered=ok(request('GET',$runs_path,[],['project'=>$project]));
+    verify($discovered['runs'][0]['run_id']===982&&$discovered['runs'][0]['conclusion']==='failure'&&$discovered['snapshot']===$published_snapshot['id']&&count($source_writes)===3,'PLA-012 discover failed run without triggering new workflow');
+    $discovery_mode='wrong_branch';verify(request('GET',$runs_path,[],['project'=>$project])->get_status()===409,'PLA-012 wrong branch run rejected');
+    $discovery_mode='wrong_sha';verify(request('GET',$runs_path,[],['project'=>$project])->get_status()===409,'PLA-012 wrong commit run rejected');
+    remove_filter('pre_http_request',$discovery_fixture,13);
     remove_filter('pre_http_request',$source_fixture,12);
     remove_filter('pre_http_request',$source_id_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     remove_filter('pre_http_request',$git_fixture,11);

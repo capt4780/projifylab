@@ -114,6 +114,31 @@ final class PLA_GitHub_Studio {
         return ['snapshot'=>$snapshot,'repo'=>$n['data']['repo'],'repo_id'=>$n['data']['repo_id'],'commit'=>$n['data']['commit'],
             'exact_selected_files'=>$exact,'scope'=>'selected_files_not_entire_repository'];
     }
+    // Discover only push runs belonging to this exact published candidate branch and SHA.
+    static function discover_candidate_runs(array $snapshot,array $candidate) {
+        $d=$snapshot['data'];
+        if(!PLA_Source_Control::permitted_repo($candidate)||!preg_match('/^pla-candidate-[a-f0-9]{24}$/D',$candidate['branch']??'')||
+            $d['repo']!==$candidate['repo']||$d['repo_id']!==$candidate['repo_id']||$d['commit']!==$candidate['commit'])
+            return PLA_Core::err('Ứng viên không khớp nguồn build.',409);
+        $token=self::token(['repository_ids'=>[$d['repo_id']],'permissions'=>['actions'=>'read']]);
+        if(is_wp_error($token))return $token;
+        $query=http_build_query(['head_sha'=>$d['commit'],'branch'=>$candidate['branch'],'event'=>'push','per_page'=>20],'','&',PHP_QUERY_RFC3986);
+        $remote=self::get($token,$d['repo'],'/actions/runs?'.$query,524288);
+        if(is_wp_error($remote))return $remote;
+        if(!is_array($remote)||!is_int($remote['total_count']??null)||!is_array($remote['workflow_runs']??null)||
+            count($remote['workflow_runs'])>20||$remote['total_count']<count($remote['workflow_runs']))return PLA_Core::err('Danh sách run không hợp lệ.',502);
+        $runs=[];$seen=[];
+        foreach($remote['workflow_runs'] as $run){
+            $id=$run['id']??null;$path=$run['path']??null;
+            if(!is_int($id)||$id<1||isset($seen[$id])||!is_string($path)||!preg_match('~^\.github/workflows/[A-Za-z0-9_.-]{1,120}\.ya?ml$~D',$path)||
+                ($run['event']??null)!=='push'||($run['head_branch']??null)!==$candidate['branch'])
+                return PLA_Core::err('Run không khớp nhánh hoặc workflow.',409);
+            $e=self::run_evidence($run,$d,$id,$path);if(is_wp_error($e))return $e;
+            $seen[$id]=true;$runs[]=$e;
+        }
+        if(!self::target($snapshot['id'],$snapshot['parent']))return PLA_Core::err('Phạm vi đã thay đổi.',409);
+        return ['snapshot'=>$snapshot['id'],'branch'=>$candidate['branch'],'runs'=>$runs,'listing'=>$remote['total_count']>count($runs)?'partial':'complete'];
+    }
     static function builds($r) {
         $x=$r->get_json_params()??[];$project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
         $snapshot=self::target((int)$r['id'],$project);
@@ -162,6 +187,7 @@ final class PLA_GitHub_Studio {
         if(!is_array($remote)||($remote['id']??null)!==$run||($remote['repository']['id']??null)!==$source['repo_id']||
             ($remote['head_repository']['id']??null)!==$source['repo_id']||($remote['repository']['full_name']??null)!==$source['repo']||
             ($remote['head_sha']??null)!==$source['commit']||($remote['path']??null)!==$workflow||
+            (isset($source['source_branch'])&&(($remote['head_branch']??null)!==$source['source_branch']||($remote['event']??null)!==($source['source_event']??'push')))||
             !is_int($remote['run_attempt']??null)||$remote['run_attempt']<1||
             !in_array($remote['status']??null,['queued','in_progress','completed','requested','waiting','pending'],true))
             return PLA_Core::err('Lần chạy không khớp repository, commit hoặc workflow đã chọn.',409);
