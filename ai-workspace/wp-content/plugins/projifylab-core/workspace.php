@@ -124,7 +124,9 @@ final class PLA_Workspace {
                 if(is_wp_error($ref))return $ref;
             }
             if ($previous) {
-                if (($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent ||
+                if (($previous['data']['type']??'chat')!==($extra['type']??'chat')||
+                    ($previous['data']['meeting_digest']??null)!==($extra['meeting_digest']??null)||
+                    ($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent ||
                     ($previous['data']['archive_reference']??null)!==($extra['archive_reference']??null)) {
                     return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.', 409);
                 }
@@ -193,7 +195,7 @@ final class PLA_Workspace {
         $node = PLA_Core::get($id);
         if (!$node || $node['kind'] !== 'task' || !self::scope($node)) return PLA_Core::err('Không tìm thấy tác vụ.', 404);
         if ($r->get_method() === 'GET') return $node;
-        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || !in_array($node['data']['type'] ?? '', ['chat','objective','objective_plan','cloud'],true)) {
+        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || !in_array($node['data']['type'] ?? '', ['chat','objective','objective_plan','cloud','meeting'],true)) {
             return PLA_Core::err('Tác vụ không hỗ trợ thao tác này.', 409);
         }
         return self::locked('task:' . $id, fn() => self::transaction(function () use ($id) {

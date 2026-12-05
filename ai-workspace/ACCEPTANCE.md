@@ -41,3 +41,11 @@ Kiểm thử 320x640, 360x800, 390x844, 768x1024, 1024x768, 1440x900; nội dung
 - Kiểm thử end-to-end tự phát triển và phục hồi trên staging; không tự deploy production.
 - Chỉ gắn v1.0.0 và phát hành khi tất cả điều kiện đạt, có bằng chứng gắn đúng commit. Không gửi bản trung gian cho người dùng như bộ hoàn chỉnh.
 - ZIP cuối gồm đúng 1 theme + 1 plugin, hướng dẫn setup và báo cáo kiểm thử; không đụng APK/Utilities, không có secret.
+
+### PLA-004 — Cuộc họp đa nhân sự AI
+
+- Mở từ chat; chọn 2–3 người phát biểu, một điều phối viên riêng và hai model OpenAI/Gemini khác nhà cung cấp.
+- Xem yêu cầu khóa và xác nhận chia sẻ; khóa thiếu hoặc riêng tư sẽ chặn cuộc họp. Không gửi lịch sử chat hoặc hồ sơ khác.
+- Hai vòng có checkpoint (ý kiến độc lập, phản biện), sau đó tổng hợp. Tối đa 5–7 lượt; không tự gọi lại khi gián đoạn.
+- Biên bản cuối xuất hiện trong chat; ghi nhận hoặc bác bỏ bằng digest và lý do của chủ sở hữu. Không tự tạo tác vụ hoặc thực thi kết luận.
+- Kiểm thử mock provider và Chromium; chưa nghiệm thu API thật hoặc hosting production.

@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "39c4a3381d4861580966f56b5ef17b3910b8700f",
+  "reviewed_baseline": "9d1b4e95a2cac14feb10da202fa4f785e2e78eaa",
   "last_verified_ci": {
-    "run_id": 47524122947,
-    "commit": "39c4a3381d4861580966f56b5ef17b3910b8700f",
+    "run_id": 47524969166,
+    "commit": "9d1b4e95a2cac14feb10da202fa4f785e2e78eaa",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47524122947",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47524969166",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -102,8 +102,8 @@
       "id": "PLA-004",
       "name": "Chat-first",
       "status": "PARTIAL",
-      "implemented": "Chat, @agent, tiến trình checkpoint",
-      "remaining": "Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat",
+      "implemented": "Chat, @agent, tiến trình checkpoint, họp đa nhân sự với điều phối độc lập và quyết định owner",
+      "remaining": "File đính kèm đầy đủ vào ngữ cảnh và phê duyệt chung trong chat",
       "checkpoints": [
         {
           "name": "Chat-first scoped conversation and @agent",
@@ -119,7 +119,8 @@
         },
         {
           "name": "Multi-agent meeting workflow",
-          "status": "OPEN"
+          "status": "IMPLEMENTED",
+          "verification": "candidate: integration/browser tests included; verify against this candidate CI run"
         },
         {
           "name": "Complete file context and inline approvals in chat",
@@ -290,12 +291,12 @@
         {
           "name": "Scoped synthetic customer scenarios",
           "status": "IMPLEMENTED",
-          "verification": "candidate: integration/browser tests included; verify against this candidate CI run"
+          "verification": "CI #71 success (47524969166)"
         },
         {
           "name": "Independent customer advocate review",
           "status": "IMPLEMENTED",
-          "verification": "candidate: integration/browser tests included; verify against this candidate CI run"
+          "verification": "CI #71 success (47524969166)"
         },
         {
           "name": "Real customer validation and calibrated forecasting",

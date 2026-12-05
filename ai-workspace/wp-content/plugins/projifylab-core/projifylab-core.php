@@ -277,7 +277,7 @@ final class PLA_Core {
         if (PLA_Advanced::cfg()['paused']) return;
         $task = PLA_Workspace::locked('task:' . $id, function () use ($id) {
             $node = self::get($id);
-            if (!$node || $node['kind'] !== 'task' || $node['state'] !== 'queued' || !in_array($node['data']['type'] ?? '', ['chat','benchmark','objective','objective_plan','cloud'], true) || !empty($node['data']['not_before']) && (int)$node['data']['not_before']>time()) return null;
+            if (!$node || $node['kind'] !== 'task' || $node['state'] !== 'queued' || !in_array($node['data']['type'] ?? '', ['chat','benchmark','objective','objective_plan','cloud','meeting'], true) || !empty($node['data']['not_before']) && (int)$node['data']['not_before']>time()) return null;
             return self::update($id, $node['data'], 'running') ? $node : null;
         });
         if (!$task || is_wp_error($task)) return;
@@ -289,6 +289,11 @@ final class PLA_Core {
             } catch (Throwable $error) {
                 PLA_Advanced::fail($id,$data,'Lỗi benchmark: ' . get_class($error));
             }
+            return;
+        }
+        if (($data['type']??'')==='meeting') {
+            try { PLA_Meetings::run($id,$task,$data); }
+            catch(Throwable $error){PLA_Meetings::fail($id,$data,'Không xác nhận được checkpoint cuộc họp.',true);}
             return;
         }
         if (($data['type']??'')==='cloud') {
@@ -572,6 +577,7 @@ require_once __DIR__.'/performance-optimization.php';
 require_once __DIR__.'/model-trials.php';
 require_once __DIR__.'/model-guardrails.php';
 require_once __DIR__.'/customer-simulation.php';
+require_once __DIR__.'/meetings.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

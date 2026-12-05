@@ -293,6 +293,14 @@ async function checkLayout(page, label) {
         await checkLayout(page,'Customer simulation mobile');
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI customer simulation read-only entrypoint');
+        await page.reload();
+        await page.locator('.composer').waitFor();
+        await page.getByRole('button',{name:'Họp nhân sự AI',exact:true}).click();
+        await page.getByRole('dialog').getByText('Họp đa nhân sự AI',{exact:true}).waitFor();
+        await page.getByRole('dialog').getByText('Yêu cầu khóa gửi đến AI',{exact:true}).waitFor();
+        await checkLayout(page,'AI meeting mobile preview');
+        await page.keyboard.press('Escape');
+        console.log('PASS PLA-UI meeting preview from chat');
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);

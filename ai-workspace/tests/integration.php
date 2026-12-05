@@ -1884,6 +1884,48 @@ try {
     wp_set_current_user($other);verify(request('GET','/customer-simulations',[],$sim_scope)->get_status()===403,'PLA-010 owner-only simulation');wp_set_current_user($owner);
     verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'PLA-010 simulation does not change global policy');
     remove_filter('pre_http_request',$sim_mock,15);
+    // Meeting: independent first-round opinions, bounded rebuttals, separate moderator, recorded owner decision.
+    $mp_project=PLA_Core::create('project',$enterprise,'Meeting fixture');
+    $mp_conv=PLA_Core::create('conversation',$mp_project,'Meeting conversation');
+    PLA_Core::message($mp_conv,'user','DO_NOT_SEND_HISTORY');
+    $ml=ok(request('POST','/records',['project'=>$mp_project,'kind'=>'requirement','title'=>'Meeting lock','content'=>'Synthetic locked requirement','locked'=>true,'share_ai'=>true]));
+    $mp=ok(request('GET','/meetings',[],['conversation'=>$mp_conv]));
+    $mi=array_column($mp['roster'],'id');
+    verify(count($mi)>=3&&!$mp['blocked']&&$mp['coverage']['total']===1,'PLA-004 scoped meeting roster and exact locked requirements');
+    $meeting_input=['conversation'=>$mp_conv,'digest'=>$mp['digest'],'agenda'=>'Evaluate synthetic plan','speakers'=>array_slice($mi,0,2),'moderator'=>$mi[2],'speaker_model'=>'openai/gpt-4.1-mini','moderator_model'=>'google/gemini-2.5-flash','confirm'=>true,'request_key'=>wp_generate_uuid4()];
+    $meeting_calls=[];$meeting_mode='valid';
+    $meeting_mock=function($pre,$args,$url)use(&$meeting_calls,&$meeting_mode){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$in=json_decode($payload['messages'][1]['content'],true);
+        $meeting_calls[]=['model'=>$payload['model'],'input'=>$in];
+        if($meeting_mode==='timeout')return new WP_Error('http_request_failed','Synthetic meeting timeout');
+        $out=$in['phase']==='moderate'?['summary'=>'Synthetic conclusion','agreements'=>'Shared opinion','disagreements'=>'Different hypotheses','questions'=>'Need evidence','recommendations'=>'Collect evidence']:['position'=>'Synthetic opinion','reasoning'=>'Role-based hypothesis','risks'=>'Limited evidence','questions'=>'Collect evidence'];
+        $out['refs']=array_column($in['locked_requirements'],'ref');
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$payload['model'],'id'=>'meeting-gen-'.count($meeting_calls),'usage'=>['total_tokens'=>20],'choices'=>[['message'=>['content'=>wp_json_encode($out)]]]])];
+    };
+    add_filter('pre_http_request',$meeting_mock,15,3);
+    verify(request('POST','/meetings',array_replace($meeting_input,['confirm'=>false]))->get_status()===403&&request('POST','/meetings',array_replace($meeting_input,['moderator'=>$mi[0]]))->get_status()===422&&request('POST','/meetings',array_replace($meeting_input,['moderator'=>$foreign_agent['id']]))->get_status()===404&&request('POST','/meetings',array_replace($meeting_input,['moderator_model'=>'openai/gpt-4.1-mini']))->get_status()===422&&count($meeting_calls)===0,'PLA-004 reject unconsented, foreign or non-independent meeting');
+    $mt=ok(request('POST','/meetings',$meeting_input))['task'];
+    verify(ok(request('POST','/meetings',$meeting_input))['task']===$mt&&request('POST','/meetings',array_replace($meeting_input,['agenda'=>'Different']))->get_status()===409&&count($meeting_calls)===0,'PLA-004 exact meeting request idempotency');
+    for($i=0;$i<5;$i++){PLA_Core::run($mt);$task=PLA_Core::get($mt);verify(count($task['data']['turns'])===$i+1&&$task['state']===($i===4?'needs_review':'queued'),'PLA-004 checkpointed meeting turn '.($i+1));}
+    verify(array_map(fn($r)=>$r['input']['phase'],$meeting_calls)===['statement','statement','rebuttal','rebuttal','moderate']&&array_map(fn($r)=>count($r['input']['previous_turns']),$meeting_calls)===[0,0,2,2,4]&&$meeting_calls[4]['model']==='google/gemini-2.5-flash'&&!str_contains(wp_json_encode($meeting_calls),'DO_NOT_SEND_HISTORY'),'PLA-004 independent rounds and independent-model moderator; no unrelated history');
+    $mtd=ok(request('GET','/meetings/'.$mt));
+    $review=['conversation'=>$mp_conv,'digest'=>$mtd['digest'],'decision'=>'acknowledge','reason'=>'Record advisory minutes only','confirm'=>true];
+    verify(request('POST','/meetings/'.$mt.'/review',array_replace($review,['digest'=>str_repeat('0',64)]))->get_status()===409&&request('POST','/meetings/'.$mt.'/review',array_replace($review,['conversation'=>$foreign_conversation]))->get_status()===404,'PLA-004 meeting review exact digest and scope');
+    $signed=ok(request('POST','/meetings/'.$mt.'/review',$review));$meeting_history=PLA_Core::hist($mp_conv);
+    verify($signed['state']==='done'&&$signed['data']['decision']['effect']==='record_only_no_execution'&&count(PLA_Core::rows('task',$mp_conv))===1&&str_contains(end($meeting_history)['content'],'Biên bản họp AI')&&count(PLA_Core::hist($mp_conv))===3,'PLA-004 one chat summary and owner decision without executing recommendations');
+    $mc=ok(request('POST','/meetings',array_replace($meeting_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    ok(request('PATCH','/task/'.$mc,['action'=>'cancel']));PLA_Core::run($mc);
+    verify(PLA_Core::get($mc)['state']==='cancelled'&&count($meeting_calls)===5,'PLA-004 cancelled meeting does not dispatch');
+    $mi_timeout=array_replace($meeting_input,['request_key'=>wp_generate_uuid4()]);$mt2=ok(request('POST','/meetings',$mi_timeout))['task'];
+    $meeting_mode='timeout';PLA_Core::run($mt2);PLA_Core::run($mt2);
+    verify(PLA_Core::get($mt2)['state']==='interrupted'&&ok(request('POST','/meetings',$mi_timeout))['task']===$mt2&&count($meeting_calls)===6,'PLA-004 unknown meeting result never automatically replayed');
+    $mt3=ok(request('POST','/meetings',array_replace($meeting_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    ok(request('POST','/records',['project'=>$mp_project,'kind'=>'requirement','title'=>'Private lock','content'=>'PRIVATE_LOCK_SENTINEL','locked'=>true,'share_ai'=>false]));
+    PLA_Core::run($mt3);$mp2=ok(request('GET','/meetings',[],['conversation'=>$mp_conv]));
+    verify(PLA_Core::get($mt3)['state']==='failed'&&$mp2['blocked']&&request('POST','/meetings',array_replace($meeting_input,['digest'=>$mp2['digest'],'request_key'=>wp_generate_uuid4()]))->get_status()===409&&count($meeting_calls)===6&&!str_contains(wp_json_encode($mp2),'PRIVATE_LOCK_SENTINEL'),'PLA-004 changed or private locks stop before provider dispatch');
+    wp_set_current_user($other);verify(request('GET','/meetings/'.$mt)->get_status()===403,'PLA-004 meeting owner-only access');wp_set_current_user($owner);
+    remove_filter('pre_http_request',$meeting_mock,15);
     update_option('pla_advanced',$optimization_old,false);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);

@@ -106,7 +106,7 @@ final class PLA_System_Health {
                 if(!isset($models[$model]))$models[$model]=['model'=>$model]+self::counters();
                 self::call_metrics($models[$model],$log);
                 $stage=$log['step']??'other';
-                if(!in_array($stage,['plan','quick','draft','revise','review','cross_review','objective_planning','objective_draft','objective_review','parallel_review','context_embedding'],true))$stage='other';
+                if(!in_array($stage,['plan','quick','draft','revise','review','cross_review','objective_planning','objective_draft','objective_review','parallel_review','context_embedding','meeting_statement','meeting_rebuttal','meeting_moderate'],true))$stage='other';
                 $stage_key=$stage.'|'.$model;
                 if(!isset($stages[$stage_key]))$stages[$stage_key]=['stage'=>$stage,'model'=>$model]+self::counters();
                 self::call_metrics($stages[$stage_key],$log);
