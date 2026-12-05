@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "dc78451f57de4b49e6d0eddb721ae08b5860d86f",
+  "reviewed_baseline": "39c4a3381d4861580966f56b5ef17b3910b8700f",
   "last_verified_ci": {
-    "run_id": 47277018132,
-    "commit": "dc78451f57de4b49e6d0eddb721ae08b5860d86f",
+    "run_id": 47524122947,
+    "commit": "39c4a3381d4861580966f56b5ef17b3910b8700f",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47277018132",
-    "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. Not production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47524122947",
+    "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
     {
@@ -16,105 +16,437 @@
       "name": "Account / Enterprise / Project",
       "status": "PARTIAL",
       "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con",
-      "remaining": "Vòng đời tác vụ và mọi kiểu đối tượng"
+      "remaining": "Vòng đời tác vụ và mọi kiểu đối tượng",
+      "checkpoints": [
+        {
+          "name": "Owner/account boundary",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Enterprise/project hierarchy and scoped REST",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Conversation/task isolation",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Soft-delete/restore parent with descendants",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Complete lifecycle across every object kind",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-002",
       "name": "Intelligent Setup",
       "status": "PARTIAL",
       "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt",
-      "remaining": "Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng"
+      "remaining": "Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng",
+      "checkpoints": [
+        {
+          "name": "Question-based wizard and persisted draft",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Authorized website/document source ingestion",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Editable project/workforce proposal",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Owner approval before activation",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Verified multi-industry role library and full source coverage",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-003",
       "name": "AI Workforce",
       "status": "PARTIAL",
       "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ",
-      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn"
+      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn",
+      "checkpoints": [
+        {
+          "name": "Immutable staff code and UUID",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Eight profile tabs, no creation date",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Project team assignment and scope",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Profile JD/SOP/skills and versioned evolution",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Complete role-specific permissions, knowledge and expertise evaluation",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-004",
       "name": "Chat-first",
       "status": "PARTIAL",
       "implemented": "Chat, @agent, tiến trình checkpoint",
-      "remaining": "Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat"
+      "remaining": "Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat",
+      "checkpoints": [
+        {
+          "name": "Chat-first scoped conversation and @agent",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Adaptive quick/team workflows and checkpoint progress",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "History, verified Drive excerpt context and task review",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Multi-agent meeting workflow",
+          "status": "OPEN"
+        },
+        {
+          "name": "Complete file context and inline approvals in chat",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-005",
       "name": "Adaptive AI",
       "status": "PARTIAL",
-      "implemented": "Benchmark JSON, routing, đối chứng và cURL multi cho hai model kiểm định",
-      "remaining": "Song song thực thi/nhiều tác vụ khác, benchmark chuyên ngành, nghiệm thu transport và API thật"
+      "implemented": "Benchmark JSON, routing/fallback, cURL multi independent reviews; scoped planner A/B, approved policies, runtime guardrails and audit feedback",
+      "remaining": "Benchmark chuyên ngành, điều phối song song tổng quát, API thật",
+      "checkpoints": [
+        {
+          "name": "Model catalog and structured benchmark",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Sequential/fallback and independent parallel review",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Paired synthetic trials and scoped policy activation",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Runtime telemetry and automatic guardrails",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Domain-quality and general parallel execution verification",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-006",
       "name": "Unified Context",
       "status": "PARTIAL",
       "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, đồng bộ Drive, đọc archive phân trang, giải phóng bản sao cũ có xác minh và restore; trích đoạn Drive theo yêu cầu chat có consent, checksum, cache tạm và ref",
-      "remaining": "Drive primary cho tất cả tầng bộ nhớ, retrieval tự động toàn kho và nghiệm thu Drive/backup thật"
+      "remaining": "Drive primary cho tất cả tầng bộ nhớ, retrieval tự động toàn kho và nghiệm thu Drive/backup thật",
+      "checkpoints": [
+        {
+          "name": "Scoped keyword and optional semantic context",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Verified Drive conversation sync and archive/restore",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Owner-selected Drive excerpts with bounded cache and references",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Drive primary long-term memory for all layers",
+          "status": "OPEN"
+        },
+        {
+          "name": "Automatic whole-store retrieval and real restore",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-007",
       "name": "Knowledge / Skills / Brand",
       "status": "PARTIAL",
       "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc",
-      "remaining": "Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ"
+      "remaining": "Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ",
+      "checkpoints": [
+        {
+          "name": "Versioned scoped knowledge/skills and sources",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Decision ledger, requirement lock and coverage checks",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Original raster brand assets with checksum",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Executable tested skills",
+          "status": "OPEN"
+        },
+        {
+          "name": "Conflict detection and full versioned brand catalog",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-008",
       "name": "Execution",
       "status": "PARTIAL",
-      "implemented": "Queue, RACI-VS objective, AI lập DAG từ mục tiêu có duyệt phiên bản, tự điều phối draft và bàn giao văn bản/file Drive phiên bản cố định có quyền hai chiều theo tiền đề đã nghiệm thu, owner signoff, AI đề xuất và tạo file Drive/Docs/Sheets/Slides có quyền nhân sự/duyệt digest/đối soát chỉ đọc, Cloud queue, backoff",
-      "remaining": "DAG tích hợp mọi tool và bàn giao file dung lượng lớn/định dạng khác, concurrency và tải thực tế, tự động hóa toàn diện"
+      "implemented": "Objective DAG, signed handoffs, pinned Drive versions, approved AI Drive/Office/code creation/revision, checkpoint, backoff",
+      "remaining": "Tích hợp mọi tool, tự động hóa lịch đầy đủ, concurrency và tải thật",
+      "checkpoints": [
+        {
+          "name": "Durable queue, retry/backoff and pause/cancel",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Objective DAG with RACI-VS, checks, signoff",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Signed dependency handoff of text and pinned Drive files",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Approved Drive/Office/code tool execution and reconciliation",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Full tool DAG, schedules and concurrency across all task types",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-009",
       "name": "Artifacts",
       "status": "PARTIAL",
-      "implemented": "Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers; tạo shape vector, chỉnh thuộc tính, undo/redo và viewport preview; gói mã nguồn nhiều file trên Drive, lưu/restore revision, ZIP và xem trước HTML/CSS tĩnh; nhập file GitHub theo SHA/blob, nguồn gốc bản lưu và theo dõi metadata Actions đúng SHA; tạo commit từ bản lưu tĩnh, xác minh toàn tree, owner duyệt SHA tạo nhánh sandbox riêng tư; Media Studio timeline ảnh cục bộ, preview và xuất WebM có kiểm tra khung hình giải mã ; timeline Drive có phiên bản, tham chiếu ảnh thương hiệu đúng scope/checksum (CI 47494731915 đã đạt); timeline hỗn hợp video/ảnh, nhạc WAV/MP3 và MP4 native có kiểm tra container (chờ CI)",
-      "remaining": "Build/dispatch kiểm soát runner tổng quát, kiểm chứng artifact bytes, IDE, Media lưu file video và quản lý media tổng quát, lưu video/nhạc theo phiên bản, render backend và nghiệm thu codec trên thiết bị thật, canvas kéo thả và API thật"
+      "implemented": "Office readback, checksum, restore, SVG editable layers, Developer bundles/ZIP/preview, GitHub SHA/blob and sandbox commits, mixed Media timeline/AV export tested in CI",
+      "remaining": "General sandbox build/render, artifact bytes, full IDE and real-device media",
+      "checkpoints": [
+        {
+          "name": "Verified versioned artifacts and Office readback",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Developer code bundles and sandbox source/CI evidence",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Vector shape editing and safe preview",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Media timeline versioning, image/video/audio preview/export",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "General isolated build/render, artifact byte validation and real device codecs",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-010",
       "name": "Simulation",
       "status": "PARTIAL",
-      "implemented": "Mô hình quỹ, nguồn và giả định",
-      "remaining": "Customer simulation và independent customer advocate"
+      "implemented": "Mô hình quỹ tính độc lập, provenance actual/assumption/forecast; mô phỏng khách hàng giả lập theo dự án, dữ kiện/dự báo khai báo riêng, model phản biện khác nhà cung cấp với digest/consent/idempotency",
+      "remaining": "Nghiên cứu khách hàng thật, hiệu chỉnh dự báo dựa trên dữ liệu thực và API thật",
+      "checkpoints": [
+        {
+          "name": "Deterministic fund model and calculation tests",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Explicit provenance actual/assumption/forecast in model",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Scoped synthetic customer scenarios",
+          "status": "IMPLEMENTED",
+          "verification": "candidate: integration/browser tests included; verify against this candidate CI run"
+        },
+        {
+          "name": "Independent customer advocate review",
+          "status": "IMPLEMENTED",
+          "verification": "candidate: integration/browser tests included; verify against this candidate CI run"
+        },
+        {
+          "name": "Real customer validation and calibrated forecasting",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-011",
       "name": "Evolution",
       "status": "PARTIAL",
-      "implemented": "Rà soát metadata tự động theo Cron, tín hiệu E1/E2 chống trùng, đề xuất và phản biện E3 theo yêu cầu, owner E4 apply/rollback digest, E5 được bảo vệ",
-      "remaining": "Tự động đề xuất chuyên môn có bằng chứng, quyền E3 được ủy nhiệm an toàn, tiến hóa toàn bộ các tầng và nghiệm thu API thật"
+      "implemented": "Cron E1/E2, consent-bound AI proposals từ tín hiệu, E3/E4/E5; System Health, Performance Optimization và guardrail feedback",
+      "remaining": "Bằng chứng chuyên môn/công cụ và mâu thuẫn toàn tầng, API thật",
+      "checkpoints": [
+        {
+          "name": "Scheduled metadata discovery and deduplicated signals",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Evidence-bound AI suggestions, advisory E3",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Owner E4 approval/rollback and protected E5",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "System health, performance plan and guardrail feedback",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Evidence-based expertise/tool gaps and conflicts across all layers",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-012",
       "name": "Self-Development",
       "status": "PARTIAL",
-      "implemented": "CI candidate SHA/digest, staging review approval, recovery fixture; R&D AI chọn 3 token CSS, checkpoint tạo tree/commit/nhánh riêng và CI boundary",
-      "remaining": "Agent lập trình chức năng tổng quát trong sandbox, preview staging thật, GitHub App/OpenRouter live, production deploy/rollback"
+      "implemented": "R&D CSS, approved AI source bundle creation/revision, signed sandbox commit, exact Actions evidence, bounded Self-Fix, recovery rehearsal",
+      "remaining": "General development execution, real staging preview/artifact verification, production deploy/rollback",
+      "checkpoints": [
+        {
+          "name": "Exact CI candidate and staging review digest",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Bounded R&D and AI source bundle creation/revision",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Verified sandbox commit, build evidence, bounded AI self-fix",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Real staging preview and artifact byte verification",
+          "status": "OPEN"
+        },
+        {
+          "name": "Independent production release/deploy/rollback",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-013",
       "name": "Infrastructure",
       "status": "PARTIAL",
       "implemented": "Queue giới hạn, trang dữ liệu, CI PHP 128MB; preflight hosting và kết nối chỉ đọc có TTL/config fingerprint",
-      "remaining": "Nghiệm thu tải hosting yếu, routing/quota, API thật, staging và hiệu năng thực tế"
+      "remaining": "Nghiệm thu tải hosting yếu, routing/quota, API thật, staging và hiệu năng thực tế",
+      "checkpoints": [
+        {
+          "name": "WP hosting queue and bounded checkpoint",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Drive/GitHub/OpenRouter adapters and scoped quotas",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Read-only readiness and CI low-memory checks",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Real low-resource hosting load tests",
+          "status": "OPEN"
+        },
+        {
+          "name": "Capability-based execution of all tools with live evidence",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-014",
       "name": "Security",
       "status": "PARTIAL",
       "implemented": "Owner, nonce, tenant, consent, vault, budget, audit, backup rehearsal",
-      "remaining": "Audit bảo mật độc lập, khôi phục site thật, kiểm định dữ liệu nhạy cảm"
+      "remaining": "Audit bảo mật độc lập, khôi phục site thật, kiểm định dữ liệu nhạy cảm",
+      "checkpoints": [
+        {
+          "name": "Owner/nonce/tenant and consent checks",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Encrypted vault and request/upload validation",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Sandbox boundary, budget and emergency pause",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Audit and independent local recovery rehearsal",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Independent security and live site restore validation",
+          "status": "OPEN"
+        }
+      ]
     },
     {
       "id": "PLA-UI",
       "name": "UI/UX",
       "status": "PARTIAL",
-      "implemented": "Chromium responsive 6 viewport sáng/tối, luồng Evolution và objective",
-      "remaining": "Safari/iOS, bàn phím thật, zoom/safe area trên thiết bị thật"
+      "implemented": "Chromium responsive 6 viewport sáng/tối, objective, Evolution, artifacts/media, health/performance/AB/guardrails",
+      "remaining": "Safari/iOS, bàn phím thật và zoom/safe area trên thiết bị thật",
+      "checkpoints": [
+        {
+          "name": "Eight navigation sections and chat-first layout",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Light/dark/system and PWA",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Six responsive viewport CI and long content",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "Real REST workflows in Chromium",
+          "status": "IMPLEMENTED"
+        },
+        {
+          "name": "iOS/Safari, physical keyboard and zoom validation",
+          "status": "OPEN"
+        }
+      ]
     }
   ],
   "external_gates": [
@@ -143,5 +475,10 @@
       "status": "BLOCKED",
       "reason": "Chưa nghiệm thu bảo mật và tải hosting thực tế."
     }
-  ]
+  ],
+  "progress_method": {
+    "description": "15 nhóm yêu cầu, mỗi nhóm 5 mốc phát triển ngang trọng số. IMPLEMENTED nghĩa có mã và bằng chứng CI hoặc là cấu phần của luồng đã kiểm thử; không phải chứng nhận nghiệm thu production, không phải ước tính thời gian. OPEN gồm mục chưa đủ phạm vi hoặc chỉ có nghiệm thu bên ngoài. Không gán điểm theo số commit. Mốc mới có kiểm thử đi kèm và ghi candidate cho đến khi CI của commit đó thành công.",
+    "unit": "development_checkpoint",
+    "production_acceptance_required": true
+  }
 }

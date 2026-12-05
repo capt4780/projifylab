@@ -1850,6 +1850,40 @@ try {
     verify(PLA_Model_Guard::assess($remote,time())['suspend_reason']==='repeated_unavailable_response'&&PLA_Model_Guard::error_outcome(new WP_Error('pla_provider','fixture',['phase'=>'preflight','remote_status'=>429]))==='local_or_unknown','Guardrail separates preflight/budget errors from response availability');
     verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'Guardrail never modifies global config');
     remove_filter('pre_http_request',$guard_mock,15);
+    // Customer simulation: scoped synthetic hypotheses, explicit provenance and distinct-model advocate.
+    $sim_scope=['enterprise'=>$enterprise,'project'=>$op_project];
+    $sim_input=$sim_scope+['request_key'=>wp_generate_uuid4(),'scenario'=>'Fictional customer considering a service','assumptions'=>'Assume customers ask about timing','facts'=>'Owner reports a generic process','source'=>'Owner note (not verified)','forecast'=>'Possible increased questions','forecast_basis'=>'Hypothesis only','author'=>'openai/gpt-4.1-mini','advocate'=>'google/gemini-2.5-flash','confirm'=>true];
+    $sim_calls=[];$sim_mode='valid';
+    $sim_mock=function($pre,$args,$url)use(&$sim_calls,&$sim_mode){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$in=json_decode($payload['messages'][1]['content'],true);$sim_calls[]=['model'=>$payload['model'],'input'=>$in];
+        if($sim_mode==='timeout')return new WP_Error('http_request_failed','Synthetic simulation timeout');
+        $is_review=$payload['model']==='google/gemini-2.5-flash';
+        $out=$is_review?['summary'=>'Synthetic independent critique','verdict'=>'needs_validation','concerns'=>['Sampling bias'],'tests'=>['Interview consenting customers']]:['summary'=>'Synthetic observation only','hypotheses'=>[['profile'=>'Hypothetical group','objection'=>'Timing uncertainty','response'=>'Clarify process','unknown'=>'Actual timing preferences','validation'=>'Collect real feedback']],'limitations'=>['Not real customer evidence']];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$sim_mode==='wrong_model'?'openai/gpt-4.1-mini':$payload['model'],'id'=>'sim-gen-'.count($sim_calls),'usage'=>['total_tokens'=>31],'choices'=>[['message'=>['content'=>wp_json_encode($out)]]]])];
+    };
+    add_filter('pre_http_request',$sim_mock,15,3);
+    $ss=ok(request('GET','/customer-simulations',[],$sim_scope));
+    verify($ss['basis']==='synthetic_not_real_customer'&&count($sim_calls)===0,'PLA-010 simulation list is read-only, explicitly synthetic');
+    verify(request('POST','/customer-simulations',array_replace($sim_input,['confirm'=>false]))->get_status()===403&&request('POST','/customer-simulations',array_replace($sim_input,['source'=>'']))->get_status()===422&&request('POST','/customer-simulations',array_replace($sim_input,['advocate'=>'openai/gpt-4.1-mini']))->get_status()===422&&count($sim_calls)===0,'PLA-010 rejects missing consent, provenance or independent provider');
+    $sim=ok(request('POST','/customer-simulations',$sim_input));
+    verify($sim['state']==='awaiting_advocate'&&$sim['data']['simulation']['basis']==='synthetic_not_real_customer'&&$sim_calls[0]['input']===$sim['data']['input']&&$sim_calls[0]['input']['owner_facts']['kind']==='owner_reported_unverified'&&$sim_calls[0]['input']['owner_forecast']['kind']==='forecast_unverified','PLA-010 separate synthetic input provenance and structured hypotheses');
+    verify(ok(request('POST','/customer-simulations',$sim_input))['id']===$sim['id']&&request('POST','/customer-simulations',array_replace($sim_input,['scenario'=>'Changed']))->get_status()===409&&count($sim_calls)===1,'PLA-010 exact author request idempotency and immutable input');
+    $sim_review='/customer-simulations/'.$sim['id'].'/advocate';$sim_approve=$sim_scope+['digest'=>$sim['digest'],'confirm'=>true];
+    verify(request('POST',$sim_review,array_replace($sim_approve,['confirm'=>false]))->get_status()===403&&request('POST',$sim_review,array_replace($sim_approve,['digest'=>str_repeat('0',64)]))->get_status()===409&&count($sim_calls)===1,'PLA-010 advocate requires exact digest and separate consent');
+    verify(request('POST',$sim_review,array_replace($sim_approve,['project'=>$project]))->get_status()===404,'PLA-010 advocate cannot access another project');
+    $sim_done=ok(request('POST',$sim_review,$sim_approve));
+    verify($sim_done['state']==='reviewed'&&$sim_done['data']['author_model']==='openai/gpt-4.1-mini'&&$sim_done['data']['advocate_model']==='google/gemini-2.5-flash'&&$sim_done['data']['review']['authority']==='advisory_not_empirical_validation'&&$sim_calls[1]['input']===['input'=>$sim['data']['input'],'simulation'=>$sim['data']['simulation']],'PLA-010 independent advocate gets exact reviewed synthetic evidence, no empirical approval');
+    verify(ok(request('POST',$sim_review,$sim_approve))['id']===$sim['id']&&count($sim_calls)===2,'PLA-010 advocate idempotent');
+    $sim2=ok(request('POST','/customer-simulations',array_replace($sim_input,['request_key'=>wp_generate_uuid4()])));
+    $sim_mode='wrong_model';$sim_approve2=$sim_scope+['digest'=>$sim2['digest'],'confirm'=>true];
+    verify(request('POST','/customer-simulations/'.$sim2['id'].'/advocate',$sim_approve2)->get_status()===409&&PLA_Core::get($sim2['id'])['state']==='interrupted'&&request('POST','/customer-simulations/'.$sim2['id'].'/advocate',$sim_approve2)->get_status()===409&&count($sim_calls)===4,'PLA-010 mismatched actual advocate cannot be certified or retried');
+    $sim_mode='timeout';$sim3=array_replace($sim_input,['request_key'=>wp_generate_uuid4()]);
+    verify(request('POST','/customer-simulations',$sim3)->get_status()>=400&&request('POST','/customer-simulations',$sim3)->get_status()===409&&count($sim_calls)===5,'PLA-010 unknown author result never automatically replayed');
+    verify(request('GET','/customer-simulations',[],['enterprise'=>$foreign,'project'=>$op_project])->get_status()===404&&ok(request('GET','/customer-simulations',[],['enterprise'=>$enterprise,'project'=>$project]))['sessions']===[],'PLA-010 simulation isolation across projects');
+    wp_set_current_user($other);verify(request('GET','/customer-simulations',[],$sim_scope)->get_status()===403,'PLA-010 owner-only simulation');wp_set_current_user($owner);
+    verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'PLA-010 simulation does not change global policy');
+    remove_filter('pre_http_request',$sim_mock,15);
     update_option('pla_advanced',$optimization_old,false);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);

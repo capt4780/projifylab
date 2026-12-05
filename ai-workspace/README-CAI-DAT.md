@@ -306,3 +306,13 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Cửa sổ 5 observation gần nhất: ngừng ngay nếu model trả về khác chính sách hoặc mất checkpoint sau 120 giây; ngừng nếu >=2 kế hoạch sai cấu trúc, >=3 lỗi/phản hồi không xác nhận hoặc >=3 phản hồi từ 20 giây. Lỗi preflight/ngân sách không quy là lỗi model; các ngưỡng bảo vệ tuyệt đối không phải bằng chứng model kém hơn hoặc suy giảm chuyên môn, token chỉ theo dõi. Không so sánh trực tiếp công việc thật với suite giả lập.
 - Kiểm tra trước lượt ứng viên, sau kết quả, và Cron tối đa 10 chính sách mỗi tick (cursor); cũng ngừng chính sách hết hạn hoặc không còn đúng scope/config/evidence. Tự ngừng ghi audit, snapshot đếm và lý do, trả về điều phối mặc định cho lượt tiếp theo; không chạy lại yêu cầu, không thay đổi model toàn cục, Quality Gate hoặc nhiệm vụ đang xử lý. Chính sách đã áp dụng không được kích hoạt lại từ cùng thử nghiệm. Cần kế hoạch/thử nghiệm mới và phê duyệt riêng.
 - Màn hình A/B hiện lịch sử bảo vệ; tín hiệu policy_suspended xuất hiện trong System Health và số liệu tổng hợp Performance Optimization để chủ sở hữu rà soát. Chưa triển khai production hoặc nghiệm thu API thật.
+
+### Customer Simulation & Independent Customer Advocate
+
+- Intelligence → Mô phỏng khách hàng & phản biện, chọn dự án. Khai báo tình huống, giả định; dữ kiện do chủ sở hữu khai báo chưa kiểm chứng và dự báo chưa kiểm chứng cần nguồn/cơ sở riêng. Không nhập dữ liệu định danh/nhạy cảm. Hai model cụ thể ChatGPT/Gemini khác nhà cung cấp, đã cấu hình; một lượt AI sau xác nhận.
+- Kết quả tối đa 3 nhóm giả định, phản đối có thể gặp, phản hồi thử nghiệm, dữ kiện thiếu, cách kiểm chứng và giới hạn. Không phải khảo sát, người thật, dự báo đã hiệu chỉnh hoặc kết quả thị trường thực. Chủ sở hữu xem đầu vào/kết quả rồi xác nhận riêng lượt phản biện của model khác; digest ràng buộc đúng snapshot, model trả thực tế phải khớp, verdict chỉ tư vấn phương án kiểm chứng.
+- Mỗi lượt ghi intent trước AI và audit, không tự replay khi gián đoạn, request key chống gửi trùng; tách dự án, lưu metadata/giả thuyết trong WordPress để chủ sở hữu rà soát; không tự gửi khách hàng, cập nhật knowledge, thay đổi RACI-VS hay cấu hình. Chưa nghiệm thu API thật hoặc dữ liệu khảo sát khách hàng thật.
+
+### Đo tiến độ phát triển
+
+`release-audit.json` liệt kê 15 nhóm nghiệm thu và 5 mốc phát triển mỗi nhóm (75 mốc ngang trọng số). Tỷ lệ là số mốc đã có implementation và kiểm thử / 75; không phản ánh khối lượng giờ làm hoặc độ sẵn sàng production. Mốc candidate phải đối chiếu kết quả CI đúng commit; bản ghi last_verified_ci là lần CI đã xác nhận khi cập nhật audit. Toàn bộ gate live vẫn BLOCKED.

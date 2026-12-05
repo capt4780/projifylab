@@ -287,6 +287,12 @@ async function checkLayout(page, label) {
         await checkLayout(page,'A/B trial preview mobile');
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI scoped system health, performance evidence and A/B trial preview');
+        await page.getByRole('button',{name:'Mô phỏng khách hàng & phản biện',exact:true}).click();
+        const customerDialog=page.getByRole('dialog');
+        await customerDialog.getByText('Lịch sử mô phỏng của dự án',{exact:true}).waitFor();
+        await checkLayout(page,'Customer simulation mobile');
+        await page.keyboard.press('Escape');
+        console.log('PASS PLA-UI customer simulation read-only entrypoint');
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);

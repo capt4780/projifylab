@@ -27,6 +27,13 @@ def load_audit():
         raise RuntimeError("Unsupported acceptance claim or missing remaining work")
     if any(x.get("status") != "BLOCKED" or not x.get("reason") for x in gates):
         raise RuntimeError("Live acceptance is not verified")
+    checkpoints = [c for r in reqs for c in r.get("checkpoints", [])]
+    if len(checkpoints) != 75 or any(len(r.get("checkpoints", [])) != 5 for r in reqs):
+        raise RuntimeError("Expected exactly five development checkpoints per acceptance group")
+    if any(c.get("status") not in ("IMPLEMENTED", "OPEN") or not c.get("name") for c in checkpoints):
+        raise RuntimeError("Invalid development checkpoint")
+    if not data.get("progress_method", {}).get("production_acceptance_required"):
+        raise RuntimeError("Development score must not authorize release")
     return data
 
 CSS = "ai-workspace/wp-content/themes/projifylab/assets/app.css"
@@ -100,6 +107,9 @@ if __name__ == "__main__":
             raise RuntimeError("R&D guard accepted unauthorized change")
     print("PASS actual stylesheet token validation and negative controls")
     print("PASS acceptance inventory and AI Workspace repository boundary")
+    checks = [c for r in audit["requirements"] for c in r["checkpoints"]]
+    count = sum(c["status"] == "IMPLEMENTED" for c in checks)
+    print(f"DEVELOPMENT INVENTORY: {count}/{len(checks)} checkpoints ({100*count/len(checks):.1f}%), not release acceptance")
     print("RELEASE BLOCKED: incomplete functionality and live acceptance")
     if args.require_release:
         raise SystemExit(1)
