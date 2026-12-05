@@ -27,7 +27,8 @@ function probe(file){return JSON.parse(execFileSync('ffprobe',['-v','error','-sh
         await page.waitForFunction(()=>document.querySelector('[data-media="status"]').textContent.includes('Đã thêm 1 video'));
         assert.match(await status.innerText(),/từ chối 1/);
         assert.equal(await row.count(),1);
-        assert.ok(await row.locator('option[value=fade]').isDisabled());
+        assert.equal(await row.locator('option[value=fade]').evaluate(el=>el.disabled),true);
+        assert.equal(await row.locator('select').inputValue(),'cut');
         // Trim the red first second; center must decode blue from the source.
         await row.getByLabel('Bắt đầu lấy từ (giây)').fill('1');
         await row.getByLabel('Bắt đầu lấy từ (giây)').press('Tab');
@@ -68,7 +69,7 @@ function probe(file){return JSON.parse(execFileSync('ffprobe',['-v','error','-sh
         const webm=await exportFile('webm');verify(webm);
         console.log('PASS Media AV: real trimmed video + image + non-silent audio in WebM');
         const mp4=page.locator('[data-media="format"] option[value=mp4]');
-        if(!await mp4.isDisabled()){
+        if(!await mp4.evaluate(el=>el.disabled)){
             // Native MP4 is platform-dependent; verify real bytes when an encoder succeeds.
             // A runtime encoder failure must leave the download hidden, not relabel WebM as MP4.
             let file;
