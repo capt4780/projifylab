@@ -412,7 +412,39 @@ async function openSystemHealth(days=30){
     ${r.agents.map(a=>`<section class="card"><strong>${esc(a.code)} · ${esc(a.role)}</strong>${!a.active?'<small>Nhân sự không còn hoạt động</small>':''}${detail('Tác vụ được phân công R',healthNumber(a.assigned))}${detail('Hoàn thành / lỗi / gián đoạn',a.done+' / '+a.failed+' / '+a.interrupted)}${detail('Lượt model đã ghi log',healthNumber(a.calls))}${detail('Token đã ghi nhận',healthNumber(a.tokens)+' ('+a.token_calls+'/'+a.calls+' lượt)')}${detail('Thời gian trung bình',healthLatency(a))}</section>`).join('')||'<small>Chưa có nhân sự được phân công hoặc có log trong kỳ.</small>'}
     <h3>Thống kê theo model</h3>${r.models.map(m=>`<section class="card"><strong>${esc(m.model)}</strong>${detail('Lượt phản hồi',healthNumber(m.calls))}${detail('Log yêu cầu lỗi',healthNumber(m.failed_attempt_logs))}${detail('Token đã ghi nhận',healthNumber(m.tokens)+' ('+m.token_calls+'/'+m.calls+' lượt)')}${detail('Thời gian trung bình',healthLatency(m))}</section>`).join('')||'<small>Chưa có model ghi nhận.</small>'}
     <section class="card"><h3>Độ đầy đủ dữ liệu</h3>${detail('Giới hạn mẫu',s.tasks+' / '+s.task_limit)}${detail('Mẫu tác vụ bị giới hạn',s.tasks_partial?'Có':'Không')}${detail('Log bị giới hạn',s.logs_partial?'Có':'Không')}${detail('Payload lớn bị bỏ qua',s.payload_skipped)}<small>Chỉ đọc tối đa 200 tác vụ gần nhất, 100 log/tác vụ và payload tối đa 64 KiB/tác vụ. Không gửi dữ liệu đến AI.</small></section>
+    ${btn('AI phân tích & đề xuất tối ưu','performance-open','activity','primary',days)}
     ${btn('Rà soát nhu cầu cải tiến','evo-monitor','search','outline')}</div>`);
+}
+let performanceView=null;
+const performanceLabels={workflow:'Quy trình',quality:'Quality Gate',reliability:'Độ ổn định',tokens:'Token',latency:'Độ trễ',model_trial:'Thử nghiệm model',telemetry:'Độ đầy đủ dữ liệu'};
+const performanceState={pending:'Chờ quyết định',accepted:'Đã chấp nhận kế hoạch',rejected:'Đã từ chối',running:'Đã gửi / chưa xác nhận',interrupted:'Gián đoạn'};
+const performanceEvidence=e=>`<details><summary>Xem đầy đủ số liệu gửi AI</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">${esc(JSON.stringify(e,null,2))}</pre></details>`;
+async function openPerformance(days=30){
+    const enterprise=eid,project=pid;
+    if(!enterprise||!project){toast('Chọn dự án trước.');return;}
+    const r=await api('performance-optimization?'+new URLSearchParams({enterprise,project,days}));
+    if(enterprise!==eid||project!==pid)return;
+    performanceView={...r,enterprise,project,days};
+    const e=r.evidence;
+    show('AI Performance Optimization',`<div class="stack">
+    <small>Phân tích E3 · chỉ đề xuất kế hoạch thử nghiệm. Không tự đổi cấu hình, không giảm Quality Gate, không đánh giá năng lực từ metadata.</small>
+    <section class="card stack"><h3>Dữ liệu phân tích · ${days} ngày</h3>${detail('Tác vụ trong mẫu',e.sample.tasks)}${detail('Lượt model',e.usage.calls)}${detail('Số model có thể dùng',e.configured_models.length)}${detail('Thời điểm quan sát',new Date(r.as_of).toLocaleString('vi-VN'))}
+    ${performanceEvidence(e)}
+    ${e.sample.tasks&&e.configured_models.length?`<form id="performance-create-form" class="stack"><small>Chỉ gửi số liệu tổng hợp, mã nhân sự AI và ID model đã lọc tới OpenRouter; không gửi tên dự án, nội dung tác vụ hoặc log lỗi. Một lượt phân tích có thể tính phí. Không tự gửi lại cùng mẫu.</small><label class="checkline"><input type="checkbox" name="share_aggregates" required> Tôi đồng ý gửi đúng số liệu trên để AI phân tích.</label><button type="submit" class="btn primary">Tạo đề xuất tối ưu</button></form>`:'<small>Cần có mẫu tác vụ và cấu hình model ChatGPT/Gemini cụ thể.</small>'}</section>
+    <h3>Kế hoạch tối ưu gần đây</h3>
+    ${r.reports.map(p=>`<section class="card stack"><strong>#${p.id} · ${esc(performanceState[p.state]||p.state)}</strong><small>${esc(p.data.observed_at)} · ${p.data.days} ngày · ${esc(p.data.model||p.data.requested_model||'')}</small>${p.data.analysis?`<div>${esc(p.data.analysis.summary)}</div>${btn('Xem đề xuất và bằng chứng','performance-detail','search','outline',p.id)}`:'<small>Chưa xác nhận kết quả; không tự gửi lại.</small>'}</section>`).join('')||'<small>Chưa có đề xuất.</small>'}
+    ${btn('Quay lại sức khỏe vận hành','performance-back','activity','outline',days)}</div>`);
+}
+function performanceDetail(id){
+    const v=performanceView,p=v?.reports.find(x=>x.id===Number(id));
+    if(!p||v.project!==pid||v.enterprise!==eid)return;
+    const d=p.data;
+    show('Kế hoạch tối ưu #'+p.id,`<div class="stack"><small>${esc(performanceState[p.state]||p.state)} · ${esc(d.model||d.requested_model)} · ${d.days} ngày</small><div class="card">${esc(d.analysis?.summary||'Chưa có phân tích.')}</div>
+    ${(d.analysis?.findings||[]).map(f=>`<section class="card stack"><h3>${esc(performanceLabels[f.category]||f.category)}</h3>${detail('Tham chiếu',f.refs.join(', '))}${f.candidate_model?detail('Model thử nghiệm',f.candidate_model):''}<strong>Giả thuyết</strong><div>${esc(f.hypothesis)}</div><strong>Thử nghiệm</strong><div>${esc(f.action)}</div><strong>Tiêu chí kiểm chứng</strong><div>${esc(f.validation)}</div><strong>Giới hạn / rủi ro</strong><div>${esc(f.risk)}</div></section>`).join('')}
+    ${performanceEvidence(d.evidence)}
+    ${d.decision?detail('Lý do quyết định',d.decision.reason):''}
+    ${p.state==='pending'?`<form id="performance-review-form" data-id="${p.id}" data-digest="${attr(p.digest)}" class="stack"><small>Chấp nhận chỉ lưu kế hoạch thử nghiệm; không thực thi, không thay đổi model/điểm nhân sự. Nếu số liệu đã đổi, phải phân tích lại.</small><label class="field">Quyết định<select name="action">${d.analysis?.findings?.length?'<option value="accept">Chấp nhận kế hoạch</option>':''}<option value="reject">Từ chối</option></select></label>${area('Lý do','reason','')}<label class="checkline"><input type="checkbox" required name="confirm"> Xác nhận quyết định trên đề xuất và bằng chứng này.</label><button type="submit" class="btn primary">Lưu quyết định</button></form>`:''}
+    ${btn('Quay lại danh sách','performance-open','activity','outline',v.days)}</div>`);
 }
 let monitorView=null;
 async function openEvolutionMonitor(after=0,scope={enterprise:eid,project:pid}){
@@ -752,6 +784,9 @@ case 'release-approve':case 'release-reject':{
 }
 case 'evo-open':await openEvolution(id);return true;
 case 'system-health':await openSystemHealth();return true;
+case 'performance-open':await openPerformance(Number(id)||30);return true;
+case 'performance-back':await openSystemHealth(Number(id)||30);return true;
+case 'performance-detail':performanceDetail(id);return true;
 case 'evo-monitor':await openEvolutionMonitor();return true;
 case 'evo-monitor-next':if(monitorView)await openEvolutionMonitor(Number(id),monitorView.scope);return true;
 case 'evo-monitor-propose':await openSignalProposal(id);return true;
@@ -975,6 +1010,17 @@ case 'code-form':{
     await codeOpen(node.id);toast('Đã xác minh phiên bản mã nguồn trên Drive.');return true;
 }
 case 'system-health-form':await openSystemHealth(Number(d.days));return true;
+case 'performance-create-form':{
+    const v=performanceView;if(!v||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    const p=await api('performance-optimization','POST',{enterprise:v.enterprise,project:v.project,days:v.days,digest:v.digest,share_aggregates:!!d.share_aggregates});
+    if(v.project!==pid||v.enterprise!==eid)return true;
+    await openPerformance(v.days);performanceDetail(p.id);return true;
+}
+case 'performance-review-form':{
+    const v=performanceView;if(!v||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    await api('performance-optimization/'+Number(f.dataset.id)+'/review','POST',{enterprise:v.enterprise,project:v.project,digest:f.dataset.digest,action:d.action,reason:d.reason,confirm:!!d.confirm});
+    if(v.project===pid&&v.enterprise===eid)await openPerformance(v.days);return true;
+}
 case 'evo-monitor-form':await api('evolution-monitor','POST',{enabled:!!d.enabled,scan_now:!!d.scan_now,confirm:true});await openEvolutionMonitor(0,monitorView?.scope);return true;
 case 'rd-draft-form':await api('rd-drafts','POST',{brief:d.brief,request_key:f.dataset.key,confirm:!!d.confirm});await openRDDrafts();return true;
 case 'release-candidate-form':await api('release-candidates','POST',{run_id:Number(d.run_id),sha:d.sha.trim(),confirm:!!d.confirm,rd_draft:Number(f.dataset.rd||0)});await openReleaseCandidates();return true;

@@ -267,6 +267,20 @@ async function checkLayout(page, label) {
         await checkLayout(page,'Evolution desktop');
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI scoped evolution proposal, approval and rollback on mobile');
+        // Real read-only performance evidence preview; never submit a paid model call in Chromium.
+        await page.setViewportSize({width:390,height:844});
+        await page.locator('.mobile-only').click();
+        await page.locator('[data-act="nav"][data-id="intelligence"]').first().click();
+        await page.getByRole('button',{name:'Sức khỏe vận hành',exact:true}).click();
+        const healthDialog=page.getByRole('dialog');
+        await healthDialog.getByRole('button',{name:'AI phân tích & đề xuất tối ưu'}).click();
+        await healthDialog.getByText('Kế hoạch tối ưu gần đây',{exact:true}).waitFor();
+        await healthDialog.getByText('Xem đầy đủ số liệu gửi AI',{exact:true}).click();
+        await checkLayout(page,'Performance evidence mobile');
+        await page.setViewportSize({width:1440,height:900});
+        await checkLayout(page,'Performance evidence desktop');
+        await page.keyboard.press('Escape');
+        console.log('PASS PLA-UI scoped system health and performance evidence preview');
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);

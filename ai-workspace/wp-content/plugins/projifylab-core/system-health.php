@@ -50,7 +50,7 @@ final class PLA_System_Health {
             $known[$a['id']]=['id'=>$a['id'],'code'=>is_string($code)&&preg_match('/^PLA-[A-Z0-9-]{2,30}$/D',$code)?$code:'AI #'.$a['id'],'role'=>$a['title'],'active'=>$a['state']==='active'];
         }
         $task_states=[];$gate=['objective_tasks'=>0,'checked_pass'=>0,'checked_fail'=>0,'owner_signed'=>0];
-        $all=self::counters();$models=[];$uncertain=0;$unlogged=0;$logs_partial=false;$unknown_agent_calls=0;$error_status=[];$payload_skipped=0;
+        $all=self::counters();$models=[];$stages=[];$uncertain=0;$unlogged=0;$logs_partial=false;$unknown_agent_calls=0;$error_status=[];$payload_skipped=0;
         $agent_row=static function(int $id)use(&$agents,$known){
             if(!isset($known[$id]))return false;
             if(!isset($agents[$id]))$agents[$id]=$known[$id]+['assigned'=>0,'done'=>0,'failed'=>0,'interrupted'=>0]+self::counters();
@@ -105,6 +105,11 @@ final class PLA_System_Health {
                 self::call_metrics($all,$log);
                 if(!isset($models[$model]))$models[$model]=['model'=>$model]+self::counters();
                 self::call_metrics($models[$model],$log);
+                $stage=$log['step']??'other';
+                if(!in_array($stage,['plan','quick','draft','revise','review','cross_review','objective_planning','objective_draft','objective_review','parallel_review','context_embedding'],true))$stage='other';
+                $stage_key=$stage.'|'.$model;
+                if(!isset($stages[$stage_key]))$stages[$stage_key]=['stage'=>$stage,'model'=>$model]+self::counters();
+                self::call_metrics($stages[$stage_key],$log);
                 if(is_int($id)&&$agent_row($id))self::call_metrics($agents[$id],$log);
                 else $unknown_agent_calls++;
             }
@@ -118,12 +123,14 @@ final class PLA_System_Health {
         if($all['calls']>$all['token_calls']||$all['calls']>$all['latency_calls']||$unknown_agent_calls||$unlogged||$logs_partial||$payload_skipped||$partial)$alerts[]=['code'=>'telemetry_incomplete','count'=>$all['calls']-$all['token_calls'],'severity'=>'info'];
         uasort($agents,fn($a,$b)=>($b['calls']<=>$a['calls'])?:($b['assigned']<=>$a['assigned'])?:($a['id']<=>$b['id']));
         uasort($models,fn($a,$b)=>($b['calls']<=>$a['calls'])?:strcmp($a['model'],$b['model']));
+        uasort($stages,fn($a,$b)=>($b['calls']<=>$a['calls'])?:strcmp($a['stage'].'|'.$a['model'],$b['stage'].'|'.$b['model']));
         // Revalidate the hierarchy after the bounded read; never return raw task payloads.
         $fresh=PLA_Advanced::project($project);
         if(!$fresh||$fresh[1]['id']!==$enterprise)return PLA_Core::err('Phạm vi đã thay đổi.',409);
         return ['project'=>$project,'enterprise'=>$enterprise,'days'=>$days,'since'=>gmdate('c',$since),'as_of'=>gmdate('c',$now),
             'sample'=>['tasks'=>count($rows),'task_limit'=>self::TASK_LIMIT,'tasks_partial'=>$partial,'log_limit_per_task'=>self::LOG_LIMIT,'logs_partial'=>$logs_partial,'payload_limit_bytes'=>self::PAYLOAD_LIMIT,'payload_skipped'=>$payload_skipped,'basis'=>'updated_tasks_and_timestamped_logs'],
             'states'=>$task_states,'quality'=>$gate,'usage'=>self::finish($all),'unlogged_usage_tasks'=>$unlogged,'unattributed_calls'=>$unknown_agent_calls,
+            'stages'=>array_values(array_map([self::class,'finish'],$stages)),
             'models'=>array_values(array_map([self::class,'finish'],$models)),'agents'=>array_values(array_map([self::class,'finish'],$agents)),
             'errors'=>['uncertain_tasks'=>$uncertain,'terminal_failure_types'=>$error_status],'signals'=>$alerts,'assessment'=>'operational_metadata_not_competence_score'];
     }
