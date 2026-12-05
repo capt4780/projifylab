@@ -116,7 +116,8 @@ $network = function ($pre, $args, $url) use (&$http_mode, &$calls, &$embedding_r
     if ($url !== 'https://openrouter.ai/api/v1/chat/completions') return new WP_Error('unexpected_test_network', $url);
     $calls++;
     $request_payload = json_decode($args['body'],true);
-    $completion = json_decode($request_payload['messages'][1]['content'] ?? '{}', true) ?: [];
+    $request_content=$request_payload['messages'][1]['content']??'{}';
+    $completion = is_string($request_content)?(json_decode($request_content,true)?:[]):[]; // Native multipart fixtures are handled by their own filter.
     if ($http_mode==='fallback' && $request_payload['model']==='test/primary') return ['response'=>['code'=>404],'headers'=>[],'body'=>'{}'];
     if ($http_mode==='team') {
         $system = $request_payload['messages'][0]['content'];
