@@ -1015,7 +1015,7 @@ try {
     verify($stale_result->get_status()>=400&&$upload_attempts===$edit_start+1,'PLA-009 stale competing proposal cannot overwrite revision');
     $edit_plan['code_target']['version']=2;
     $edit_draft2=str_replace('43','44',$edit_draft);
-    $edit_uncertain=$make_edit($edit_plan,$edit_draft2);$approve_native($edit_uncertain);$tool_read_fail=true;PLA_Core::run($edit_uncertain['id']);
+    $edit_uncertain=$make_edit($edit_plan,$edit_draft2);$approve_native($edit_uncertain);$tool_remote_id='';$tool_read_fail=true;PLA_Core::run($edit_uncertain['id']);
     verify(PLA_Core::get($edit_uncertain['id'])['state']==='interrupted'&&$upload_attempts===$edit_start+2,'PLA-008 edit upload without readback is interrupted');
     $tool_read_fail=false;ok(request('POST','/task-plan/'.$edit_uncertain['id'].'/tool-reconcile',['confirm_read_only'=>true]));PLA_Core::run($edit_uncertain['id']);
     verify(PLA_Core::get($edit_uncertain['id'])['data']['tool_result']['version']===3&&$upload_attempts===$edit_start+2,'PLA-009 read-only recovery verifies new revision without retransmitting');
