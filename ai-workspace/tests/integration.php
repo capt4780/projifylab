@@ -1307,6 +1307,44 @@ try {
     verify($protected['E4']==='owner_content_approval'&&$protected['E5']==='protected_system_blocked','PLA-011 owner and system authority remain protected');
     ok(request('POST','/evolution-monitor',['enabled'=>false,'confirm'=>true]));
     update_option(PLA_Evolution_Monitor::OPTION,$mon_prior,false);
+    // E1 -> explicit AI recommendation -> E4 approval -> E2 re-observation; never infer real skills.
+    $sig_agent=PLA_Core::create('agent',$enterprise,'Signal proposal fixture',['skills'=>['QA'],'duties'=>['Review'],'sop'=>'']);
+    PLA_Evolution_Monitor::observe($sig_agent);
+    $sig=PLA_Core::rows('evolution_signal',$sig_agent)[0];
+    $sig_scope=['enterprise'=>$enterprise,'project'=>0];$sig_base=ok(request('GET','/evolution/'.$sig_agent,[],$sig_scope));
+    $sig_request=$sig_scope+['digest'=>$sig['data']['digest'],'base_digest'=>$sig_base['base_digest'],'field'=>'sop','evidence'=>'Owner confirmed review checklist: verify output then record results','share_evidence'=>true];
+    $sig_path='/evolution-signals/'.$sig['id'].'/propose';
+    $signal_calls=0;$signal_mode='ok';
+    $signal_mock=function($pre,$args,$url)use(&$signal_calls,&$signal_mode){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $signal_calls++;
+        $input=json_decode(json_decode($args['body'],true)['messages'][1]['content'],true);
+        verify($input['field']==='sop'&&$input['current']===''&&$input['observed_metadata_flags']===[['field'=>'sop','code'=>'missing_sop']]&&str_contains($input['owner_evidence'],'Owner confirmed'),'PLA-014 signal AI receives only selected field and reviewed metadata');
+        if($signal_mode==='timeout')return new WP_Error('http_request_failed','Fixture uncertain AI response');
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'signal-fixture','model'=>'test/evolution','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['value'=>'Verify output; record results.','reason'=>'Owner-confirmed review sequence; metadata alone is not competence evidence.'])]]]])];
+    };
+    add_filter('pre_http_request',$signal_mock,11,3);
+    verify(request('POST',$sig_path,array_replace($sig_request,['share_evidence'=>false]))->get_status()===422&&request('POST',$sig_path,array_replace($sig_request,['field'=>'skills']))->get_status()===409&&request('POST',$sig_path,array_replace($sig_request,['digest'=>str_repeat('0',64)]))->get_status()===409&&$signal_calls===0,'PLA-011 exact signal and field consent required before AI');
+    $sig_prop=ok(request('POST',$sig_path,$sig_request));
+    verify($sig_prop['state']==='pending'&&$sig_prop['data']['signal_link']['signal']===$sig['id']&&$sig_prop['data']['level']==='E4'&&PLA_Core::get($sig_agent)['data']['sop']===''&&$signal_calls===1,'PLA-011 signal produces traceable pending proposal without profile mutation');
+    verify(ok(request('POST',$sig_path,$sig_request))['id']===$sig_prop['id']&&request('POST',$sig_path,array_replace($sig_request,['evidence'=>'Different owner context']))->get_status()===409&&$signal_calls===1,'PLA-011 same signal/base/field cannot duplicate paid AI dispatch');
+    $sig_review='/evolution-review/'.$sig_prop['id'];
+    $sig_approval=$sig_scope+['action'=>'apply','reason'=>'Owner checked exact checklist','confirmed'=>true,'digest'=>$sig_prop['digest']];
+    verify(ok(request('POST',$sig_review,$sig_approval))['state']==='applied'&&PLA_Core::get($sig_agent)['data']['sop']==='Verify output; record results.'&&PLA_Core::get($sig['id'])['state']==='resolved','PLA-011 approved content immediately re-observes and resolves fixed metadata condition');
+    $sig_applied=PLA_Evolution::describe(PLA_Core::get($sig_prop['id']));
+    verify(ok(request('POST',$sig_review,array_replace($sig_approval,['action'=>'rollback','digest'=>$sig_applied['digest']])))['state']==='rolled_back'&&PLA_Core::get($sig_agent)['data']['sop']===''&&PLA_Core::get($sig['id'])['state']==='open','PLA-011 rollback restores previous content and reopens condition');
+    $sig_base2=ok(request('GET','/evolution/'.$sig_agent,[],$sig_scope));
+    $sig_request2=array_replace($sig_request,['digest'=>PLA_Core::get($sig['id'])['data']['digest'],'base_digest'=>$sig_base2['base_digest']]);
+    $sig_prop2=ok(request('POST',$sig_path,$sig_request2));
+    ok(request('POST','/evolution-signals/'.$sig['id'].'/dismiss',$sig_scope+['digest'=>$sig_request2['digest'],'confirm'=>true]));
+    verify(request('POST','/evolution-review/'.$sig_prop2['id'],array_replace($sig_approval,['digest'=>$sig_prop2['digest']]))->get_status()===409&&PLA_Core::get($sig_agent)['data']['sop']==='','PLA-011 dismissed signal blocks stale proposal application');
+    $failure_agent=PLA_Core::create('agent',$enterprise,'Signal uncertain fixture',['skills'=>['QA'],'duties'=>['Review'],'sop'=>'']);
+    PLA_Evolution_Monitor::observe($failure_agent);$failure_sig=PLA_Core::rows('evolution_signal',$failure_agent)[0];
+    $failure_req=array_replace($sig_request,['digest'=>$failure_sig['data']['digest'],'base_digest'=>PLA_Evolution::hash(PLA_Evolution::snapshot(PLA_Core::get($failure_agent)))]);
+    $failure_path='/evolution-signals/'.$failure_sig['id'].'/propose';
+    $signal_mode='timeout';$signal_before=$signal_calls;
+    verify(request('POST',$failure_path,$failure_req)->get_status()>=400&&request('POST',$failure_path,$failure_req)->get_status()===409&&$signal_calls===$signal_before+1&&PLA_Core::get($failure_agent)['data']['sop']==='','PLA-011 uncertain signal dispatch is retained and never replayed');
+    remove_filter('pre_http_request',$signal_mock,11);
     // E3 advisory review binds to an exact proposal; cannot grant E4 authority.
     $advice_target=ok(request('POST','/records',['project'=>$project,'kind'=>'skill','title'=>'Advice fixture','content'=>'Original procedure','share_ai'=>true]));
     $advice_path='/evolution/'.$advice_target['id'];$advice_scope=['enterprise'=>$enterprise,'project'=>$project];

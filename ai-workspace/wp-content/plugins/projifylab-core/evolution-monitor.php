@@ -110,6 +110,65 @@ final class PLA_Evolution_Monitor {
         }
         return ['signals'=>$out,'next_after'=>$more?$last:null,'assessment'=>'last_observed_metadata_only'];
     }
+    // A signal grants no authority. Match exact scope, flags, selected field and observation.
+    static function link_valid(array $link,array $node,int $enterprise,int $project):bool {
+        $sig=PLA_Core::get((int)($link['signal']??0));$scope=self::scope($node);
+        if(!$sig||$sig['kind']!=='evolution_signal'||$sig['state']!=='open'||$sig['parent']!==$node['id']||
+            !$scope||$scope!==['enterprise'=>$enterprise,'project'=>$project]||
+            !empty($node['data']['locked'])||($sig['data']['digest']??'')!==($link['digest']??null))return false;
+        $flags=PLA_Evolution::flags($node);
+        $chosen=array_values(array_filter($flags,fn($f)=>$f['field']===($link['field']??null)));
+        return $chosen&&$chosen===($link['flags']??null)&&hash_equals(PLA_Evolution::hash([$node['id'],$scope,$flags]),$link['digest']);
+    }
+    static function propose($r) {
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];
+        if(($x['share_evidence']??null)!==true||!is_string($x['digest']??null)||!is_string($x['base_digest']??null)||
+            !is_string($x['field']??null)||!is_string($x['evidence']??null)||mb_strlen($x['evidence'])>4000)
+            return PLA_Core::err('Cần xác nhận chia sẻ đúng tín hiệu, trường và bằng chứng đã kiểm tra.',422);
+        $evidence=PLA_Core::text($x['evidence'],4000);if(!$evidence)return PLA_Core::err('Cần dữ kiện do chủ sở hữu cung cấp; không suy diễn năng lực từ metadata.',422);
+        $sig=PLA_Core::get($id);$enterprise=(int)($x['enterprise']??0);$project=(int)($x['project']??0);
+        if(!$sig||$sig['kind']!=='evolution_signal')return PLA_Core::err('Tín hiệu không khả dụng.',404);
+        $node=PLA_Evolution::target($sig['parent'],$enterprise,$project);if(is_wp_error($node))return $node;
+        $link=['signal'=>$id,'digest'=>$x['digest'],'field'=>$x['field'],
+            'flags'=>array_values(array_filter($sig['data']['flags']??[],fn($f)=>$f['field']===$x['field']))];
+        return PLA_Workspace::locked('evolution-signal-proposal:'.$id,function()use($id,$x,$node,$enterprise,$project,$link,$evidence){
+            global $wpdb;$table=PLA_Core::table();
+            $h=PLA_Evolution::hash([$link,$x['base_digest']]);$key=substr($h,0,8).'-'.substr($h,8,4).'-4'.substr($h,13,3).'-a'.substr($h,17,3).'-'.substr($h,20,12);$owner_digest=PLA_Evolution::hash($evidence);
+            $existing=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$id,$key),ARRAY_A));
+            if($wpdb->last_error)return PLA_Workspace::write_error();
+            if($existing){
+                if($existing['kind']!=='evolution_intent'||($existing['data']['owner_digest']??null)!==$owner_digest||($existing['data']['link']??null)!==$link||($existing['data']['base_digest']??null)!==$x['base_digest'])
+                    return PLA_Core::err('Tín hiệu/trường này đã có yêu cầu khác cho cùng phiên bản.',409);
+                $proposal=PLA_Core::get((int)($existing['data']['proposal']??0));
+                if($existing['state']==='complete'&&$proposal&&$proposal['kind']==='evolution'&&$proposal['parent']===$node['id']&&($proposal['data']['signal_link']??null)===$link)
+                    return PLA_Evolution::describe($proposal);
+                return PLA_Core::err('Yêu cầu AI đã được gửi hoặc gián đoạn; không tự gửi lại. Có thể lập đề xuất thủ công.',409);
+            }
+            $fresh=PLA_Evolution::target($node['id'],$enterprise,$project);
+            if(is_wp_error($fresh)||!self::link_valid($link,$fresh,$enterprise,$project)||!hash_equals(PLA_Evolution::hash(PLA_Evolution::snapshot($fresh)),$x['base_digest']))
+                return PLA_Core::err('Tín hiệu hoặc hồ sơ đã thay đổi. Rà soát lại.',409);
+            $company=PLA_Core::get($enterprise);
+            if(!$company||!PLA_Workspace::allows_ai($company)||($fresh['kind']!=='agent'&&empty($fresh['data']['share_ai']))||PLA_Advanced::cfg()['paused'])
+                return PLA_Core::err('Chưa cấp quyền AI hoặc thực thi đã dừng.',403);
+            $intent=['link'=>$link,'base_digest'=>$x['base_digest'],'owner_digest'=>$owner_digest,'actor'=>get_current_user_id()];
+            $iid=PLA_Workspace::transaction(function()use($id,$key,$intent){
+                $iid=PLA_Core::create('evolution_intent',$id,'AI đề xuất từ tín hiệu',$intent,'running',$key);
+                return $iid&&PLA_Workspace::audit('evolution.signal_ai_dispatched',$iid,['signal'=>$id,'digest'=>$intent['link']['digest'],'field'=>$intent['link']['field']])?$iid:PLA_Workspace::write_error();
+            });
+            if(is_wp_error($iid))return $iid;
+            $req=new WP_REST_Request('POST');$req->set_url_params(['id'=>$fresh['id']]);$req->set_header('Content-Type','application/json');
+            $req->set_body(wp_json_encode(['enterprise'=>$enterprise,'project'=>$project,'base_digest'=>$x['base_digest'],'field'=>$link['field'],'mode'=>'ai',
+                'source'=>'Tín hiệu rà soát #'.$id.' (metadata, không phải đánh giá chuyên môn)','evidence'=>$evidence,'share_evidence'=>true]));
+            try{$result=PLA_Evolution::endpoint($req,$link);}catch(Throwable $error){$result=PLA_Core::err('Không xác nhận được phản hồi AI.',502);}
+            if(is_wp_error($result)){
+                $intent['error']=$result->get_error_message();PLA_Core::update($iid,$intent,'interrupted');
+                return $result;
+            }
+            $intent['proposal']=$result['id'];
+            if(!PLA_Core::update($iid,$intent,'complete'))return PLA_Workspace::write_error();
+            return $result;
+        });
+    }
     static function dismiss($r) {
         $id=(int)$r['id'];$x=$r->get_json_params()??[];
         if(($x['confirm']??null)!==true||!is_string($x['digest']??null))return PLA_Core::err('Cần xác nhận bỏ qua đúng tín hiệu.',422);

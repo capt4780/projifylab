@@ -402,10 +402,28 @@ async function openEvolutionMonitor(after=0,scope={enterprise:eid,project:pid}){
     ${detail('Đã kiểm tra trong lượt',cfg.checked)}${detail('Lỗi cần thử lại',cfg.errors)}${detail('Hoàn tất gần nhất',cfg.last_completed?new Date(cfg.last_completed*1000).toLocaleString('vi-VN'):'Chưa có')}
     <h3>Cấp độ cải tiến</h3><small>E1: ghi nhận tín hiệu · E2: tự đóng tín hiệu đã hết điều kiện · E3: chỉ đề xuất, chưa có quyền duyệt tự động · E4: chủ sở hữu duyệt nội dung · E5: thay đổi hệ thống được bảo vệ.</small>
     <h3>Tín hiệu trong phạm vi đang chọn</h3><small>Metadata ở lần quét gần nhất, không phải đánh giá chuyên môn. Bỏ qua một tín hiệu không thay đổi hồ sơ.</small>
-    ${result.signals.map(s=>`<article class="card"><strong>${esc(s.title)}</strong><p>${esc(s.flags.map(f=>evolutionSignals[f.code]||f.code).join(' · '))}</p><small>${esc(s.observed_at)}</small><div class="row wraprow">${btn('Xem cải tiến','evo-monitor-open','spark','outline',s.id)}${btn('Bỏ qua','evo-monitor-dismiss','close','outline',s.id)}</div></article>`).join('')||'<p>Chưa có tín hiệu mở trong phạm vi này.</p>'}
+    ${result.signals.map(s=>`<article class="card"><strong>${esc(s.title)}</strong><p>${esc(s.flags.map(f=>evolutionSignals[f.code]||f.code).join(' · '))}</p><small>${esc(s.observed_at)}</small><div class="row wraprow">${btn('AI đề xuất từ tín hiệu','evo-monitor-propose','spark','primary',s.id)}${btn('Xem cải tiến','evo-monitor-open','file','outline',s.id)}${btn('Bỏ qua','evo-monitor-dismiss','close','outline',s.id)}</div></article>`).join('')||'<p>Chưa có tín hiệu mở trong phạm vi này.</p>'}
     ${result.next_after?btn('Trang tiếp theo','evo-monitor-next','chevron','outline',result.next_after):''}</div>`);
 }
 
+let signalProposalView=null;
+async function openSignalProposal(id){
+    const v=monitorView,s=v?.signals.find(x=>x.id===Number(id));
+    if(!s||v.scope.enterprise!==eid)return;
+    const scope={enterprise:v.scope.enterprise,project:s.project};
+    const r=await api('evolution/'+s.target+'?'+new URLSearchParams(scope));
+    if(eid!==scope.enterprise||(scope.project&&pid!==scope.project))return;
+    const fields=[...new Set(s.flags.map(f=>f.field))];
+    signalProposalView={id:s.id,target:s.target,digest:s.digest,base:r.base_digest,scope};
+    show('Đề xuất cải tiến từ tín hiệu',`<form id="evolution-signal-form" class="stack">
+    <strong>${esc(s.title)}</strong><small>Metadata ghi nhận lúc ${esc(s.observed_at)}; không khẳng định nhân sự kém năng lực hay nội dung sai.</small>
+    ${s.flags.map(f=>detail(evolutionLabels[f.field]||f.field,evolutionSignals[f.code]||f.code)).join('')}
+    <details><summary>Nội dung hiện tại của các trường được phát hiện</summary>${fields.map(k=>`<h3>${esc(evolutionLabels[k]||k)}</h3><pre class="artifact-pre">${esc(evoText(r.snapshot.values[k]))}</pre>`).join('')}</details>
+    <label class="field">Chọn một trường<select name="field">${fields.map(k=>`<option value="${attr(k)}">${esc(evolutionLabels[k]||k)}</option>`).join('')}</select></label>
+    ${area('Dữ kiện đã kiểm tra','evidence','','Mô tả quy trình, nhiệm vụ hoặc tài liệu thực tế; không nhập bí mật.')}
+    <label class="checkline"><input name="share_evidence" type="checkbox" required> Tôi đồng ý gửi đúng trường, tín hiệu và dữ kiện trên đến OpenRouter (có chi phí). AI chỉ đề xuất nội dung, không tự áp dụng.</label>
+    <button class="btn primary" type="submit">Tạo đề xuất AI</button></form>`);
+}
 const evolutionSignals={missing_skills:'Chưa ghi kỹ năng',missing_duties:'Chưa ghi nhiệm vụ',missing_sop:'Chưa có SOP',missing_source:'Chưa có nguồn',empty_content:'Nội dung trống',review_age:'Bản ghi chưa cập nhật hơn 90 ngày'};
 async function scanEvolution(after=0,scope={enterprise:eid,project:pid}){
     if(!scope.enterprise){toast('Chọn doanh nghiệp trước.');return;}
@@ -439,7 +457,7 @@ async function openEvolution(id,scope=null){
         </form>
         <h3>Lịch sử cải tiến</h3>
         ${r.proposals.map(p=>`<article class="card"><div class="row between wraprow"><strong>${esc(evolutionLabels[p.data.field]||p.data.field)}</strong><span class="tag">${esc(({pending:'Chờ duyệt',applied:'Đã áp dụng',rejected:'Từ chối',rolled_back:'Đã khôi phục'})[p.state]||p.state)}</span></div>
-        <p>${esc(p.data.reason)}</p><small>Nguồn: ${esc(p.data.source)} · ${esc(p.data.model||'Chủ sở hữu')}</small><pre class="artifact-pre">${esc(p.data.evidence)}</pre>
+        <p>${esc(p.data.reason)}</p>${p.data.signal_link?detail('Tín hiệu nguồn','#'+p.data.signal_link.signal+' · '+p.data.signal_link.flags.map(f=>evolutionSignals[f.code]||f.code).join(' · ')):''}<small>Nguồn: ${esc(p.data.source)} · ${esc(p.data.model||'Chủ sở hữu')}</small><pre class="artifact-pre">${esc(p.data.evidence)}</pre>
         <div class="compare"><div><h3>Trước</h3><pre class="artifact-pre">${esc(evoText(p.data.before))}</pre></div><div><h3>Sau</h3><pre class="artifact-pre">${esc(evoText(p.data.after))}</pre></div></div>
         ${p.data.advice?`<h3>Phản biện E3 (tham khảo)</h3>${detail('Model',p.data.advice.model)}${detail('Khuyến nghị',p.data.advice.recommend?'Có cơ sở đề xuất':'Cần xem xét thêm')}<p>${esc(p.data.advice.summary)}</p><small>${esc((p.data.advice.risks||[]).join(' · '))}</small>`:''}${p.state==='pending'&&!p.data.advice?btn('Phản biện AI','evo-advice','shield-check','outline',p.id):''}${(p.data.decisions||[]).map(v=>detail(v.action,v.reason)).join('')}
         ${p.state==='pending'?btn('Áp dụng','evo-apply','check','primary',p.id)+btn('Từ chối','evo-reject','close','outline',p.id):p.state==='applied'?btn('Khôi phục','evo-rollback','history','outline',p.id):''}</article>`).join('')||'<small>Chưa có đề xuất cải tiến.</small>'}
@@ -712,6 +730,7 @@ case 'release-approve':case 'release-reject':{
 case 'evo-open':await openEvolution(id);return true;
 case 'evo-monitor':await openEvolutionMonitor();return true;
 case 'evo-monitor-next':if(monitorView)await openEvolutionMonitor(Number(id),monitorView.scope);return true;
+case 'evo-monitor-propose':await openSignalProposal(id);return true;
 case 'evo-monitor-open':{
     const v=monitorView,s=v?.signals.find(x=>x.id===Number(id));if(s)await openEvolution(s.target,{enterprise:v.scope.enterprise,project:s.project});return true;
 }
@@ -935,6 +954,12 @@ case 'evo-monitor-form':await api('evolution-monitor','POST',{enabled:!!d.enable
 case 'rd-draft-form':await api('rd-drafts','POST',{brief:d.brief,request_key:f.dataset.key,confirm:!!d.confirm});await openRDDrafts();return true;
 case 'release-candidate-form':await api('release-candidates','POST',{run_id:Number(d.run_id),sha:d.sha.trim(),confirm:!!d.confirm,rd_draft:Number(f.dataset.rd||0)});await openReleaseCandidates();return true;
 case 'release-review-form':await api('release-candidates/'+f.dataset.id+'/review','POST',{digest:f.dataset.digest,decision:f.dataset.decision,reason:d.reason,confirm:!!d.confirm});await openReleaseCandidates();return true;
+case 'evolution-signal-form':{
+    const v=signalProposalView;
+    if(!v||v.scope.enterprise!==eid||(v.scope.project&&v.scope.project!==pid))return true;
+    await api('evolution-signals/'+v.id+'/propose','POST',{...v.scope,digest:v.digest,base_digest:v.base,field:d.field,evidence:d.evidence,share_evidence:!!d.share_evidence});
+    await refresh();await openEvolution(v.target,v.scope);return true;
+}
 case 'evolution-form':{
     const scope={enterprise:Number(f.dataset.enterprise),project:Number(f.dataset.project)};
     await api('evolution/'+f.dataset.target,'POST',{...scope,base_digest:f.dataset.base,field:d.field,mode:d.mode,source:d.source,evidence:d.evidence,value:d.value,reason:d.reason,share_evidence:!!d.share_evidence});
