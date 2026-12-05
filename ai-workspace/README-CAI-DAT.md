@@ -257,3 +257,9 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Hồ sơ nhân sự > Công cụ: quyền tạo gói mã mặc định tắt, độc lập với Drive văn bản và Workspace. Tác vụ tự động phải bật quyền tương ứng. AI chỉ đề xuất JSON mảng `path/content` tối đa 16.000 byte; dùng bộ kiểm tra đường dẫn, trùng tên và UTF-8 của Developer Studio.
 - Chủ sở hữu duyệt đúng digest bản nháp và checksum gói mã chuẩn hóa. Worker giữ request key cố định, kiểm tra quyền trước tạo thư mục và ghi, lưu phiên bản v1 vào Drive, đọc lại SHA-256 rồi liên kết ID gói với tác vụ. Gói nằm trong Developer Studio của dự án. Việc mất phản hồi chỉ được đối soát đọc lại theo intent đã lưu, không tự tạo hay tải lên bản trùng.
 - Chỉ tạo gói mới, chưa sửa gói cũ từ AI, chưa thực thi mã hay tạo commit GitHub từ tác vụ. Không chuyển trạng thái tác vụ thành done; vẫn phải có Quality Gate và nghiệm thu. Chưa kiểm thử API thật.
+
+### AI Developer Execution — sửa phiên bản mã
+
+- Cấp quyền sửa gói mã riêng cho nhân sự R trong hồ sơ Công cụ. Lập tác vụ tự động, chọn gói và phiên bản hiện tại trong dự án, đồng ý gửi nội dung tới OpenRouter. Không kết hợp công cụ tạo sản phẩm khác. Mặc định không cấp quyền; không đưa thông tin bí mật vào mã.
+- Chốt ID, phiên bản và SHA-256; tải đúng phiên bản đã chọn, xác minh checksum, giới hạn 16 KB cho nguồn và bản nháp. Chỉ sửa nội dung đúng tập đường dẫn; không thêm, xóa hoặc đổi tên file. Hiển thị các đường dẫn thay đổi và đối chiếu nguyên văn trước/sau trước khi phê duyệt.
+- Duyệt digest chứa đích, phiên bản, checksum và thay đổi. Worker kiểm tra pin, quyền và nguồn một lần nữa, lưu phiên bản bất biến mới (giữ phiên bản cũ), duy trì tham chiếu snapshot GitHub nếu có. Từ chối phiên bản đã lỗi thời. Nếu mất phản hồi chỉ đối soát bằng intent, không tải lại. Vẫn yêu cầu Quality Gate và nghiệm thu; chưa chạy mã, tự commit GitHub hoặc kiểm thử API thật.

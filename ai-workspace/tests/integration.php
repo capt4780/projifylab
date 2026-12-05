@@ -982,6 +982,48 @@ try {
     ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false,'tool'=>'developer.create_code_bundle']));
     PLA_Core::run($code_denied['id']);
     verify(PLA_Core::get($code_denied['id'])['state']==='interrupted'&&$upload_attempts===$source_before+2,'PLA-014 revoked source grant blocks external write');
+    // AI revisions are pinned to the explicitly shared version and restricted to the existing paths.
+    $edit_plan=array_replace($auto_plan,['title'=>'AI revise fixture','depends_on'=>[],'share_code'=>true,'code_target'=>['bundle'=>$bundle['id'],'version'=>1]]);
+    verify(request('POST','/task-plan',$edit_plan)->get_status()===403,'PLA-008 AI revision permission defaults off');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true,'tool'=>'developer.revise_code_bundle']));
+    verify(request('POST','/task-plan',array_replace($edit_plan,['share_code'=>false]))->get_status()===403,'PLA-014 source sharing requires explicit consent');
+    verify(request('POST','/task-plan',array_replace($edit_plan,['code_target'=>['bundle'=>$bundle['id'],'version'=>99]]))->get_status()===409,'PLA-009 unavailable base revision rejected');
+    $edit_draft=wp_json_encode([['path'=>'README.md','content'=>'Fixture'],['path'=>'src/index.js','content'=>'export const answer = 43;']]);
+    $edit_calls=0;
+    $make_edit=function($plan,$draft)use(&$edit_calls){
+        $mock=function($pre,$args,$url)use($plan,$draft,&$edit_calls){
+            if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+            $edit_calls++;
+            $req=json_decode($args['body'],true);$input=json_decode($req['messages'][1]['content'],true);
+            verify(($input['selected_source']['pin']['bundle']??0)===$plan['code_target']['bundle']&&($input['selected_source']['pin']['version']??0)===$plan['code_target']['version']&&count($input['selected_source']['files']??[])===2,'PLA-014 exact source pin passed to AI');
+            return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'edit-tool-fixture','model'=>'test/source','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['draft'=>$draft,'tool'=>['name'=>'developer.revise_code_bundle','title'=>'Ignored AI title','format'=>'bundle']])]]]])];
+        };
+        $id=ok(request('POST','/task-plan',$plan))['id'];
+        update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+        add_filter('pre_http_request',$mock,11,3);PLA_Core::run($id);remove_filter('pre_http_request',$mock,11);
+        return PLA_Core::get($id);
+    };
+    $edit_start=$upload_attempts;
+    $bad_edit=$make_edit($edit_plan,'[{"path":"different.js","content":"bad"}]');
+    verify($bad_edit['state']==='failed'&&$upload_attempts===$edit_start,'PLA-009 AI cannot change the granted path set');
+    $edit_task=$make_edit($edit_plan,$edit_draft);$stale_edit=$make_edit($edit_plan,$edit_draft);
+    verify($edit_task['state']==='needs_review'&&$edit_task['data']['tool_proposal']['target']['version']===1&&array_column($edit_task['data']['tool_proposal']['changes'],'path')===['src/index.js']&&$upload_attempts===$edit_start,'PLA-008 exact changed file reported without writing');
+    $approve_native($edit_task);PLA_Core::run($edit_task['id']);PLA_Core::run($edit_task['id']);
+    $edit_done=PLA_Core::get($edit_task['id']);$new_bundle=PLA_Core::get($bundle['id']);
+    verify($edit_done['state']==='needs_review'&&$edit_done['data']['tool_result']['bundle']===$bundle['id']&&$edit_done['data']['tool_result']['version']===2&&$new_bundle['data']['versions'][0]===$bundle['data']['versions'][0]&&$upload_attempts===$edit_start+1,'PLA-009 AI saves an immutable new revision, preserves the original and awaits Quality Gate');
+    $stale_result=request('POST','/task-plan/'.$stale_edit['id'].'/tool-decision',['digest'=>$stale_edit['data']['tool_digest'],'decision'=>'approve','confirm_write'=>true]);
+    verify($stale_result->get_status()>=400&&$upload_attempts===$edit_start+1,'PLA-009 stale competing proposal cannot overwrite revision');
+    $edit_plan['code_target']['version']=2;
+    $edit_draft2=str_replace('43','44',$edit_draft);
+    $edit_uncertain=$make_edit($edit_plan,$edit_draft2);$approve_native($edit_uncertain);$tool_read_fail=true;PLA_Core::run($edit_uncertain['id']);
+    verify(PLA_Core::get($edit_uncertain['id'])['state']==='interrupted'&&$upload_attempts===$edit_start+2,'PLA-008 edit upload without readback is interrupted');
+    $tool_read_fail=false;ok(request('POST','/task-plan/'.$edit_uncertain['id'].'/tool-reconcile',['confirm_read_only'=>true]));PLA_Core::run($edit_uncertain['id']);
+    verify(PLA_Core::get($edit_uncertain['id'])['data']['tool_result']['version']===3&&$upload_attempts===$edit_start+2,'PLA-009 read-only recovery verifies new revision without retransmitting');
+    $edit_plan['code_target']['version']=3;
+    $edit_revoked=$make_edit($edit_plan,str_replace('44','45',$edit_draft2));$approve_native($edit_revoked);
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false,'tool'=>'developer.revise_code_bundle']));
+    PLA_Core::run($edit_revoked['id']);
+    verify(PLA_Core::get($edit_revoked['id'])['state']==='interrupted'&&$upload_attempts===$edit_start+2,'PLA-014 revoking AI edit rights blocks write');
     remove_filter('pre_http_request',$tool_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];

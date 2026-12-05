@@ -6,7 +6,8 @@ final class PLA_Objective_Tools {
     const NAME='drive.create_text_artifact';
     const OFFICE='workspace.create_native';
     const CODE='developer.create_code_bundle';
-    const GRANTS=[self::NAME=>'drive_create_tool',self::OFFICE=>'office_create_tool',self::CODE=>'code_create_tool'];
+    const EDIT='developer.revise_code_bundle';
+    const GRANTS=[self::NAME=>'drive_create_tool',self::OFFICE=>'office_create_tool',self::CODE=>'code_create_tool',self::EDIT=>'code_edit_tool'];
     const MIME=['md'=>'text/markdown','txt'=>'text/plain','csv'=>'text/csv','json'=>'application/json'];
     const MAX_BYTES=16000;
 
@@ -32,17 +33,26 @@ final class PLA_Objective_Tools {
         $a=PLA_Core::get($agent);
         return $a&&$a['kind']==='agent'&&$a['state']==='active'&&isset(self::GRANTS[$tool])&&($a['data'][self::GRANTS[$tool]]??null)===true;
     }
-    static function proposal($raw,string $draft) {
+    static function proposal($raw,string $draft,?array $pin=null,array $manifest=[]) {
         if(!is_array($raw)||!is_string($raw['name']??null)||!isset(self::GRANTS[$raw['name']])||!is_string($raw['format']??null)||
-            !in_array($raw['format'],($raw['name']===self::CODE?['bundle']:array_keys($raw['name']===self::OFFICE?PLA_Office::MIME:self::MIME)),true))
+            !in_array($raw['format'],(in_array($raw['name'],[self::CODE,self::EDIT],true)?['bundle']:array_keys($raw['name']===self::OFFICE?PLA_Office::MIME:self::MIME)),true))
             return PLA_Core::err('AI đề xuất công cụ hoặc định dạng không được phép.',422);
         $title=PLA_Core::text($raw['title']??'',180);
         if(!$title||trim($draft)===''||strlen($draft)>self::MAX_BYTES||!mb_check_encoding($draft,'UTF-8'))
             return PLA_Core::err('Nội dung công cụ cần UTF-8 và tối đa 16.000 byte.',422);
-        if($raw['name']===self::CODE){
+        if(in_array($raw['name'],[self::CODE,self::EDIT],true)){
             $files=PLA_Developer_Studio::normalize(json_decode($draft,true));
             if(is_wp_error($files))return $files;
-            return ['name'=>self::CODE,'title'=>$title,'format'=>'bundle','sha256'=>hash('sha256',$draft),'bytes'=>strlen($draft),'content_sha256'=>hash('sha256',PLA_Developer_Studio::payload($files)),'file_count'=>count($files)];
+            $out=['name'=>$raw['name'],'title'=>$title,'format'=>'bundle','sha256'=>hash('sha256',$draft),'bytes'=>strlen($draft),'content_sha256'=>hash('sha256',PLA_Developer_Studio::payload($files)),'file_count'=>count($files)];
+            if($raw['name']===self::EDIT){
+                if(!$pin||!$manifest||array_column($manifest,'path')!==array_column($files,'path'))
+                    return PLA_Core::err('Chỉ được sửa nội dung đúng tập đường dẫn đã cấp quyền.',422);
+                $changed=[];$new=self::manifest($files);
+                foreach($manifest as $i=>$old)if($old['sha256']!==$new[$i]['sha256'])$changed[]=['path'=>$old['path'],'before'=>$old['sha256'],'after'=>$new[$i]['sha256'],'bytes_before'=>$old['bytes'],'bytes_after'=>$new[$i]['bytes']];
+                if(!$changed)return PLA_Core::err('Gói mã không có thay đổi.',422);
+                $out['title']=$pin['title'];$out['target']=$pin;$out['changes']=$changed;
+            }
+            return $out;
         }
         if($raw['name']===self::OFFICE){
             $normalized=PLA_Office::normalize($raw['format'],$draft);
@@ -52,6 +62,39 @@ final class PLA_Objective_Tools {
         if($raw['format']==='json'){json_decode($draft);if(json_last_error()!==JSON_ERROR_NONE)return PLA_Core::err('Nội dung JSON không hợp lệ.',422);}
         return ['name'=>self::NAME,'title'=>$title,'format'=>$raw['format'],'sha256'=>hash('sha256',$draft),'bytes'=>strlen($draft)];
     }
+    static function manifest(array $files): array {
+        return array_map(fn($f)=>['path'=>$f['path'],'sha256'=>hash('sha256',$f['content']),'bytes'=>strlen($f['content'])],$files);
+    }
+    static function pin(int $project,int $id,int $version) {
+        $node=PLA_Developer_Studio::target($id,$project);
+        if(!$node||$version<1||$version!==$node['data']['version']||$version>=PLA_Developer_Studio::MAX_REVISIONS)
+            return PLA_Core::err('Chọn phiên bản hiện tại của gói mã cùng dự án (chưa đạt giới hạn).',409);
+        $v=$node['data']['versions'][$version-1]??[];
+        if(($v['version']??0)!==$version||!preg_match('/^[a-f0-9]{64}$/D',$v['sha256']??''))return PLA_Core::err('Phiên bản chưa xác minh.',409);
+        return ['bundle'=>$id,'version'=>$version,'sha256'=>$v['sha256'],'title'=>$v['title'],'snapshot'=>$v['github_origin']['snapshot']??0];
+    }
+    // Only the pinned base or the exact revision already committed by this intent may be current.
+    static function pin_valid(array $data,bool $committed=false): bool {
+        $p=$data['code_pin']??null;
+        if(!$p||empty($data['share_code'])||!self::allowed((int)($data['raci']['R'][0]??0),self::EDIT))return false;
+        $n=PLA_Developer_Studio::target($p['bundle'],$data['project']);
+        if(!$n)return false;
+        $v=$n['data']['versions'][$p['version']-1]??[];
+        if(($v['version']??0)!==$p['version']||($v['sha256']??'')!==$p['sha256']||($v['title']??'')!==$p['title']||($v['github_origin']['snapshot']??0)!==$p['snapshot'])return false;
+        if($n['data']['version']===$p['version'])return true;
+        $next=$n['data']['versions'][$p['version']]??[];
+        return $committed&&$n['data']['version']===$p['version']+1&&!empty($data['tool_intent']['request_key'])&&
+            ($next['request_key']??'')===$data['tool_intent']['request_key']&&($next['sha256']??'')===($data['tool_proposal']['content_sha256']??null);
+    }
+    static function read_pin(array $data,bool $committed=false) {
+        if(!self::pin_valid($data,$committed))return PLA_Core::err('Quyền hoặc phiên bản gói mã đã thay đổi.',409);
+        $p=$data['code_pin'];$node=PLA_Developer_Studio::target($p['bundle'],$data['project']);
+        $loaded=$node?PLA_Developer_Studio::load($node,$p['version']):PLA_Core::err('Gói mã không còn hiệu lực.',409);
+        if(is_wp_error($loaded))return $loaded;
+        if($loaded['sha256']!==$p['sha256']||strlen(PLA_Developer_Studio::payload($loaded['files']))>self::MAX_BYTES||!self::pin_valid($data,$committed))
+            return PLA_Core::err('Gói nguồn vượt 16 KB hoặc phiên bản đã thay đổi.',409);
+        return $loaded['files'];
+    }
     static function digest(int $id,array $data): string {
         return hash('sha256',wp_json_encode(['task'=>$id,'project'=>$data['project'],'agent'=>$data['raci']['R'][0],'proposal'=>$data['tool_proposal']]));
     }
@@ -59,13 +102,13 @@ final class PLA_Objective_Tools {
         $data=$task['data'];$chain=PLA_Objective_Tasks::validate_execution($task);
         if(is_wp_error($chain))return $chain;
         $name=$data['tool_proposal']['name']??'';
-        $enabled=$name===self::NAME?!empty($data['allow_drive_tool']):($name===self::OFFICE?!empty($data['allow_office_tool']):($name===self::CODE&&!empty($data['allow_code_tool'])));
+        $enabled=$name===self::NAME?!empty($data['allow_drive_tool']):($name===self::OFFICE?!empty($data['allow_office_tool']):($name===self::CODE?!empty($data['allow_code_tool']):($name===self::EDIT&&self::pin_valid($data,$require_approval))));
         if(!$enabled||!self::allowed((int)($data['raci']['R'][0]??0),$name)||!PLA_Workspace::allows_ai($chain[2]))
             return PLA_Core::err('Quyền công cụ, nhân sự hoặc quyền AI không còn hiệu lực.',403);
         $refs=PLA_Objective_Tasks::dependency_context($task,$chain[1]['id']);
         if(is_wp_error($refs)||$refs['refs']!==($data['handoff_refs']??[])||$refs['artifact_refs']!==($data['artifact_handoff_refs']??[]))
             return PLA_Core::err('Quyền bàn giao đã thay đổi từ lúc AI đề xuất.',409);
-        $proposed=self::proposal($data['tool_proposal']??null,(string)($data['draft']??''));
+        $proposed=self::proposal($data['tool_proposal']??null,(string)($data['draft']??''),$data['code_pin']??null,$data['code_manifest']??[]);
         if(is_wp_error($proposed)||$proposed!==($data['tool_proposal']??null))return PLA_Core::err('Bản nội dung công cụ đã thay đổi.',409);
         if($require_approval&&!hash_equals(self::digest($task['id'],$data),$data['tool_approval']['digest']??''))
             return PLA_Core::err('Thiếu phê duyệt đúng phiên bản.',409);
@@ -85,9 +128,9 @@ final class PLA_Objective_Tools {
                 if(($input['confirm_write']??null)!==true)return PLA_Core::err('Cần xác nhận tạo file Drive.',403);
                 $valid=self::validate($task,false);if(is_wp_error($valid))return $valid;
                 $data['tool_approval']=['digest'=>$input['digest'],'actor'=>get_current_user_id(),'at'=>gmdate('c')];
-                if(in_array($data['tool_proposal']['name'],[self::OFFICE,self::CODE],true)){
+                if(in_array($data['tool_proposal']['name'],[self::OFFICE,self::CODE,self::EDIT],true)){
                     $data['tool_intent']=['request_key'=>wp_generate_uuid4(),'digest'=>$input['digest']];
-                    $data['stage']=$data['tool_proposal']['name']===self::CODE?'tool_code_create':'tool_office_create';
+                    $data['stage']=in_array($data['tool_proposal']['name'],[self::CODE,self::EDIT],true)?'tool_code_create':'tool_office_create';
                 }else $data['stage']='tool_prepare';
                 $data['gate']='tool_approved';$state='queued';
             }else{
@@ -245,21 +288,28 @@ final class PLA_Objective_Tools {
         if(!$read_only&&!PLA_Workspace::audit('objective.code_write_dispatched',$id,['key'=>$intent['request_key'],'digest'=>$intent['digest']])){
             self::fail($id,$data,'Không ghi được nhật ký công cụ.');return;
         }
-        $bundle=PLA_Developer_Studio::save($data['project'],0,['title'=>$p['title'],'base_version'=>0,'request_key'=>$intent['request_key'],
-            'files'=>json_decode($data['draft'],true)],$guard,$read_only);
+        $target=$p['target']??null;$base=$target['version']??0;
+        if($p['name']===self::EDIT){
+            $files=self::read_pin($data,true);
+            if(is_wp_error($files)||self::manifest($files)!==($data['code_manifest']??null)){
+                self::fail($id,$data,'Nguồn mã đã đổi hoặc không thể xác minh; không ghi phiên bản.',true);return;
+            }
+        }
+        $bundle=PLA_Developer_Studio::save($data['project'],$target['bundle']??0,['title'=>$p['title'],'base_version'=>$base,'request_key'=>$intent['request_key'],
+            'source_snapshot'=>$target['snapshot']??0,'files'=>json_decode($data['draft'],true)],$guard,$read_only);
         if(is_wp_error($bundle)){self::fail($id,$data,$bundle,true);return;}
-        $v=$bundle['data']['versions'][0]??[];
-        if(($v['request_key']??'')!==$intent['request_key']||($v['sha256']??'')!==$p['content_sha256']||($v['version']??0)!==1){
+        $v=$bundle['data']['versions'][$base]??[];
+        if(($v['request_key']??'')!==$intent['request_key']||($v['sha256']??'')!==$p['content_sha256']||($v['version']??0)!==$base+1){
             self::fail($id,$data,'Không xác nhận được phiên bản gói mã.',true);return;
         }
-        $result=PLA_Workspace::locked('task:'.$id,fn()=>PLA_Workspace::transaction(function()use($id,$data,$bundle,$p){
+        $result=PLA_Workspace::locked('task:'.$id,fn()=>PLA_Workspace::transaction(function()use($id,$data,$bundle,$p,$base){
             $live=PLA_Core::get($id);
             if(!$live||!in_array($live['state'],['running','cancelling'],true))return PLA_Core::err('Checkpoint không còn hiệu lực.',409);
             if($live['state']==='cancelling'||is_wp_error(self::validate($live))){
                 $data['error']='Gói mã đã xác minh nhưng quyền hoặc trạng thái thay đổi; cần đối chiếu.';$data['uncertain']=true;
                 return PLA_Core::update($id,$data,$live['state']==='cancelling'?'cancelled':'interrupted')?true:PLA_Workspace::write_error();
             }
-            $data['tool_result']=['bundle'=>$bundle['id'],'version'=>1,'sha256'=>$p['content_sha256'],'verified_at'=>gmdate('c')];
+            $data['tool_result']=['bundle'=>$bundle['id'],'version'=>$base+1,'sha256'=>$p['content_sha256'],'verified_at'=>gmdate('c')];
             $data['stage']='draft_ready';$data['gate']='awaiting_owner_evidence';$data['error']='';$data['uncertain']=false;
             if(!PLA_Core::update($id,$data,'needs_review')||!PLA_Workspace::audit('objective.code_verified',$id,$data['tool_result']))return PLA_Workspace::write_error();
             return true;
@@ -277,7 +327,7 @@ final class PLA_Objective_Tools {
                 (empty($task['data']['tool_intent']['drive_id'])&&empty($task['data']['tool_intent']['request_key']))||!empty($task['data']['tool_result']))
                 return PLA_Core::err('Không có file cần đối soát.',409);
             $valid=self::validate($task);if(is_wp_error($valid))return $valid;
-            $data=$task['data'];$data['stage']=($data['tool_proposal']['name']??'')===self::CODE?'tool_code_reconcile':(($data['tool_proposal']['name']??'')===self::OFFICE?'tool_office_reconcile':'tool_reconcile');
+            $data=$task['data'];$data['stage']=in_array($data['tool_proposal']['name']??'',[self::CODE,self::EDIT],true)?'tool_code_reconcile':(($data['tool_proposal']['name']??'')===self::OFFICE?'tool_office_reconcile':'tool_reconcile');
             if(!PLA_Core::update($id,$data,'queued')||!PLA_Workspace::audit('objective.tool_reconcile_queued',$id,['drive_id'=>$data['tool_intent']['drive_id']??null,'request_key'=>$data['tool_intent']['request_key']??null]))return PLA_Workspace::write_error();
             return PLA_Core::get($id);
         }));
