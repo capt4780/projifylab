@@ -224,3 +224,10 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Trong Tác vụ, chọn AI lập kế hoạch; nhập mục tiêu và đồng ý gửi mục tiêu/mã, ID, chức danh đội ngũ. AI đề xuất tối đa 10 bước theo thứ tự topo, mỗi bước có một R/A, V độc lập nếu critical, tiêu chí kiểm định và tiền đề.
 - Xem nội dung đề xuất, duyệt đúng digest và đồng ý chi phí thực thi riêng. Backend kiểm tra lại nhân sự, phạm vi và đồ thị, rồi tạo toàn bộ tác vụ objective trong một giao dịch. Chưa duyệt không tạo tác vụ con; lặp duyệt bị chặn.
 - Trạng thái hoàn thành của kế hoạch chỉ xác nhận đã tạo các tác vụ con. Mỗi tác vụ vẫn cần bằng chứng và nghiệm thu; không tự ghi công cụ ngoài.
+
+### Bàn giao nội dung giữa nhân sự AI
+
+- Khi lập tác vụ tự động hoặc duyệt kế hoạch AI, chọn quyền nhận bàn giao nếu muốn sử dụng nội dung được công bố từ các tiền đề trực tiếp cùng dự án. Mặc định tắt; không truyền bằng chứng, nhật ký hoặc toàn bộ lịch sử.
+- Khi nghiệm thu tác vụ nguồn, chủ sở hữu có thể chọn công bố nội dung chính xác trong ô bàn giao (1–8.000 ký tự, giữ nguyên văn bản/code). Nội dung được gắn digest với người nghiệm thu và phiên bản signoff. Không tự công bố toàn bộ bản nháp.
+- Tác vụ nhận tải nội dung đã được cấp quyền, kiểm tra scope, digest, signoff và trạng thái done trước mỗi lượt AI; ghi audit và mã ref nguồn. Tối đa 30.000 ký tự tổng bàn giao, không tự cắt nội dung. Nếu nguồn bị thu hồi trước lượt chạy, chỉ nhận tiêu đề; nếu quyền thay đổi trong lượt chạy, không lưu bản kết quả. Thu hồi không xóa dữ liệu đã gửi tới nhà cung cấp.
+- Bàn giao hiện là văn bản checkpoint, chưa tự đồng bộ artifact Drive hoặc ghi vào công cụ bên ngoài.

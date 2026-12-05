@@ -740,9 +740,12 @@ try {
     $auto_done=PLA_Core::get($auto_id);
     verify($auto_calls===1&&$auto_done['state']==='needs_review'&&$auto_done['data']['draft']==='Fixture report draft'&&empty($auto_done['data']['attempts'])&&$auto_done['data']['gate']==='awaiting_owner_evidence','PLA-008 single draft dispatch, never fabricated evidence or completion');
     verify(str_contains($auto_body,'Autonomous predecessor')&&!str_contains($auto_body,'PRIVATE_PREDECESSOR_EVIDENCE'),'PLA-014 automatic execution only shares approved dependency titles');
-    $auto_checked=ok(request('POST','/task-plan/'.$auto_id.'/verify',['source'=>'Owner fixture check','evidence'=>['failures'=>0]]));
+    $auto_checked=ok(request('POST','/task-plan/'.$auto_id.'/verify',['source'=>'PRIVATE_HANDOFF_OWNER_EVIDENCE','evidence'=>['failures'=>0]]));
     verify($auto_checked['state']==='needs_review'&&!empty($auto_checked['data']['signoff_digest']),'PLA-008 successful evidence still requires owner signoff');
-    $auto_signed=ok(request('POST','/task-plan/'.$auto_id.'/signoff',['digest'=>$auto_checked['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Fixture checked']));
+    $handoff_signoff=['digest'=>$auto_checked['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Fixture checked','share_handoff'=>true];
+    verify(request('POST','/task-plan/'.$auto_id.'/signoff',$handoff_signoff+['handoff_content'=>str_repeat('x',8001)])->get_status()===422,'PLA-008 oversized handoff cannot silently truncate or sign off');
+    $auto_signed=ok(request('POST','/task-plan/'.$auto_id.'/signoff',$handoff_signoff+['handoff_content'=>'APPROVED_HANDOFF_TEXT <tag>']));
+    verify($auto_signed['data']['handoff']['content']==='APPROVED_HANDOFF_TEXT <tag>'&&hash_equals(PLA_Objective_Tasks::handoff_digest($auto_id,$auto_signed['data']['handoff']),$auto_signed['data']['handoff']['digest']),'PLA-008 released exact owner-approved output with digest');
     verify($auto_signed['state']==='done','PLA-008 autonomous objective completes only after verified owner signoff');
     $auto_cancel=ok(request('POST','/task-plan',array_replace($auto_plan,['depends_on'=>[]])))['id'];
     ok(request('PATCH','/task/'.$auto_cancel,['action'=>'cancel']));
@@ -754,6 +757,38 @@ try {
     add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($auto_revoked);remove_filter('pre_http_request',$auto_mock,11);
     verify($auto_calls===1&&PLA_Core::get($auto_revoked)['state']==='failed','PLA-014 revoked consent prevents queued autonomous call');
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
+    // Actual provider payload only contains source-released content on opted-in direct edges.
+    $handoff_plan=array_replace($auto_plan,['title'=>'Recipient fixture','depends_on'=>[$auto_id],'receive_handoffs'=>true]);
+    $recipient=ok(request('POST','/task-plan',$handoff_plan))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($recipient);remove_filter('pre_http_request',$auto_mock,11);
+    $received=PLA_Core::get($recipient);
+    verify($received['state']==='needs_review'&&str_contains($auto_body,'APPROVED_HANDOFF_TEXT')&&!str_contains($auto_body,'PRIVATE_HANDOFF_OWNER_EVIDENCE')&&$received['data']['handoff_refs'][0]['source']===$auto_id,'PLA-008 opt-in recipient receives exact approved handoff with provenance, never private evidence');
+    $no_receipt=ok(request('POST','/task-plan',array_replace($handoff_plan,['receive_handoffs'=>false])))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($no_receipt);remove_filter('pre_http_request',$auto_mock,11);
+    verify(!str_contains($auto_body,'APPROVED_HANDOFF_TEXT')&&empty(PLA_Core::get($no_receipt)['data']['handoff_refs']),'PLA-014 no handoff without recipient opt-in');
+    verify(is_wp_error(PLA_Objective_Tasks::dependency_context(PLA_Core::get($recipient),$foreign_project)),'PLA-014 cross-project handoff rejected');
+    $pending_recipient=ok(request('POST','/task-plan',$handoff_plan))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    verify(request('POST','/task-plan/'.$auto_id.'/revoke-handoff',['confirm'=>false])->get_status()===422,'PLA-014 handoff revocation requires explicit confirmation');
+    $revoked_source=ok(request('POST','/task-plan/'.$auto_id.'/revoke-handoff',['confirm'=>true]));
+    verify($revoked_source['state']==='done'&&!empty($revoked_source['data']['handoff']['revoked_at']),'PLA-008 handoff revocation preserves source signoff');
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($pending_recipient);remove_filter('pre_http_request',$auto_mock,11);
+    verify(!str_contains($auto_body,'APPROVED_HANDOFF_TEXT')&&empty(PLA_Core::get($pending_recipient)['data']['handoff_refs']),'PLA-014 revoked handoff omitted even after recipient was queued');
+    $inflight_source=ok(request('POST','/task-plan',array_replace($plan,['title'=>'In-flight source','require_signoff'=>true])))['id'];
+    $inflight_verified=ok(request('POST','/task-plan/'.$inflight_source.'/verify',['source'=>'Private fixture','evidence'=>['failures'=>0]]));
+    ok(request('POST','/task-plan/'.$inflight_source.'/signoff',['digest'=>$inflight_verified['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Checked','share_handoff'=>true,'handoff_content'=>'INFLIGHT_APPROVED_OUTPUT']));
+    $inflight_recipient=ok(request('POST','/task-plan',array_replace($handoff_plan,['depends_on'=>[$inflight_source]])))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    $revoke_during_call=function($pre,$args,$url)use($inflight_source){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        ok(request('POST','/task-plan/'.$inflight_source.'/revoke-handoff',['confirm'=>true]));
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'revocation-draft','model'=>'test/draft','usage'=>[],'choices'=>[['message'=>['content'=>'Should not be saved']]]])];
+    };
+    add_filter('pre_http_request',$revoke_during_call,11,3);PLA_Core::run($inflight_recipient);remove_filter('pre_http_request',$revoke_during_call,11);
+    $inflight=PLA_Core::get($inflight_recipient);
+    verify($inflight['state']==='failed'&&empty($inflight['data']['draft'])&&!empty($inflight['data']['handoff_refs']),'PLA-014 revocation during provider call rejects result and preserves dispatch provenance');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];
     verify(request('POST','/objective-plan',array_replace($plan_request,['share_planning'=>false]))->get_status()===403,'PLA-008 AI planner requires explicit sharing consent');
@@ -774,7 +809,7 @@ try {
     add_filter('pre_http_request',$planner_mock,11,3);PLA_Core::run($plan_job);remove_filter('pre_http_request',$planner_mock,11);
     $proposed=PLA_Core::get($plan_job);
     verify($proposed['state']==='needs_review'&&count($proposed['data']['steps'])===2&&empty($proposed['data']['children']),'PLA-008 AI plan remains proposal, no executable children before approval');
-    $approve_plan=['digest'=>$proposed['data']['approval_digest'],'share_execution'=>true];
+    $approve_plan=['digest'=>$proposed['data']['approval_digest'],'share_execution'=>true,'receive_handoffs'=>true];
     verify(request('POST','/objective-plan/'.$plan_job.'/approve',array_replace($approve_plan,['digest'=>str_repeat('0',64)]))->get_status()===409,'PLA-008 stale AI proposal approval rejected');
     verify(request('POST','/objective-plan/'.$plan_job.'/approve',array_replace($approve_plan,['share_execution'=>false]))->get_status()===403,'PLA-008 planning consent does not authorize child execution');
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>false]));
@@ -782,7 +817,7 @@ try {
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
     $approved=ok(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan));
     $children=$approved['data']['children'];$first_child=PLA_Core::get($children['T1']);$second_child=PLA_Core::get($children['T2']);
-    verify($approved['state']==='done'&&$first_child['state']==='waiting'&&$second_child['data']['depends_on']===[$children['T1']]&&$second_child['data']['require_signoff']&&$second_child['data']['origin_plan']===$plan_job,'PLA-008 approved DAG atomically creates correctly linked objective tasks');
+    verify($approved['state']==='done'&&$first_child['state']==='waiting'&&$second_child['data']['depends_on']===[$children['T1']]&&$second_child['data']['require_signoff']&&$second_child['data']['origin_plan']===$plan_job&&$second_child['data']['receive_handoffs']===true,'PLA-008 approved DAG atomically creates correctly linked objective tasks');
     verify(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan)->get_status()===409,'PLA-008 repeated approval cannot duplicate children');
     // Isolate later existing worker tests from the new fixture queue.
     ok(request('PATCH','/task/'.$children['T1'],['action'=>'cancel']));
