@@ -297,7 +297,10 @@ final class PLA_Core {
             return;
         }
         if (($data['type']??'')==='objective') {
-            try { PLA_Objective_Tasks::run_review($id,$task,$data); }
+            try {
+                if(($data['stage']??'')==='objective_draft'&&!empty($data['auto_execute']))PLA_Objective_Tasks::run_draft($id,$task,$data);
+                else PLA_Objective_Tasks::run_review($id,$task,$data);
+            }
             catch(Throwable $error){PLA_Advanced::fail($id,$data,'Lỗi kiểm định tác vụ: '.get_class($error));}
             return;
         }
@@ -418,6 +421,7 @@ final class PLA_Core {
             PLA_Evolution_Monitor::tick();
             $table = self::table();
             $wpdb->query($wpdb->prepare("UPDATE $table SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'interrupted' END WHERE kind='task' AND state IN ('running','cancelling') AND updated<%s", gmdate('Y-m-d H:i:s', time()-600)));
+            PLA_Objective_Tasks::dispatch_waiting();
             $id = $wpdb->get_var("SELECT id FROM $table WHERE kind='task' AND state='queued' AND (ready_at IS NULL OR ready_at<=UTC_TIMESTAMP()) ORDER BY updated, id LIMIT 1");
             $memory_turn = false;
             if (self::secret('google_refresh')) {

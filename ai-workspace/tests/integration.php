@@ -713,6 +713,47 @@ try {
     verify($signed['state']==='done'&&$signed['data']['signoff']['basis']==='owner_attested_external_evidence','PLA-008 owner signoff bound to exact evidence and review');
     $cancel_objective=ok(request('POST','/task-plan',$plan))['id'];
     verify(ok(request('PATCH','/task/'.$cancel_objective,['action'=>'cancel']))['state']==='cancelled','PLA-008 planned objective task cancellation');
+    // Autonomous objective drafting waits for a verified prerequisite and never self-certifies.
+    $prerequisite=ok(request('POST','/task-plan',array_replace($plan,['title'=>'Autonomous predecessor'])))['id'];
+    $auto_plan=array_replace($plan,['title'=>'Autonomous successor','depends_on'=>[$prerequisite],
+        'auto_execute'=>true,'instructions'=>'Draft a fixture report','share_execution'=>true]);
+    verify(request('POST','/task-plan',array_replace($auto_plan,['share_execution'=>false]))->get_status()===403,'PLA-008 autonomous draft requires explicit consent');
+    $auto=ok(request('POST','/task-plan',$auto_plan));
+    $auto_id=$auto['id'];
+    update_option('pla_objective_cursor',0,false);
+    PLA_Objective_Tasks::dispatch_waiting();
+    verify(PLA_Core::get($auto_id)['state']==='waiting'&&$auto['data']['require_signoff'],'PLA-008 autonomous dependency blocks dispatch and always requires owner signoff');
+    verify(request('POST','/task-plan/'.$auto_id.'/verify',['source'=>'Premature','evidence'=>['failures'=>0]])->get_status()===409,'PLA-008 waiting task cannot bypass execution');
+    ok(request('POST','/task-plan/'.$prerequisite.'/verify',['source'=>'PRIVATE_PREDECESSOR_EVIDENCE','evidence'=>['failures'=>0]]));
+    update_option('pla_objective_cursor',0,false);
+    PLA_Objective_Tasks::dispatch_waiting();
+    verify(PLA_Core::get($auto_id)['state']==='queued','PLA-008 completed prerequisite automatically dispatches successor');
+    $auto_calls=0;$auto_body='';
+    $auto_mock=function($pre,$args,$url)use(&$auto_calls,&$auto_body){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $auto_calls++;$auto_body=$args['body'];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'auto-draft','model'=>'test/draft','usage'=>['total_tokens'=>5],'choices'=>[['message'=>['content'=>'Fixture report draft']]]])];
+    };
+    add_filter('pre_http_request',$auto_mock,11,3);
+    PLA_Core::run($auto_id);PLA_Core::run($auto_id);
+    remove_filter('pre_http_request',$auto_mock,11);
+    $auto_done=PLA_Core::get($auto_id);
+    verify($auto_calls===1&&$auto_done['state']==='needs_review'&&$auto_done['data']['draft']==='Fixture report draft'&&empty($auto_done['data']['attempts'])&&$auto_done['data']['gate']==='awaiting_owner_evidence','PLA-008 single draft dispatch, never fabricated evidence or completion');
+    verify(str_contains($auto_body,'Autonomous predecessor')&&!str_contains($auto_body,'PRIVATE_PREDECESSOR_EVIDENCE'),'PLA-014 automatic execution only shares approved dependency titles');
+    $auto_checked=ok(request('POST','/task-plan/'.$auto_id.'/verify',['source'=>'Owner fixture check','evidence'=>['failures'=>0]]));
+    verify($auto_checked['state']==='needs_review'&&!empty($auto_checked['data']['signoff_digest']),'PLA-008 successful evidence still requires owner signoff');
+    $auto_signed=ok(request('POST','/task-plan/'.$auto_id.'/signoff',['digest'=>$auto_checked['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Fixture checked']));
+    verify($auto_signed['state']==='done','PLA-008 autonomous objective completes only after verified owner signoff');
+    $auto_cancel=ok(request('POST','/task-plan',array_replace($auto_plan,['depends_on'=>[]])))['id'];
+    ok(request('PATCH','/task/'.$auto_cancel,['action'=>'cancel']));
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    verify(PLA_Core::get($auto_cancel)['state']==='cancelled','PLA-008 cancelled waiting objective cannot be dispatched');
+    $auto_revoked=ok(request('POST','/task-plan',array_replace($auto_plan,['depends_on'=>[]])))['id'];
+    update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>false]));
+    add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($auto_revoked);remove_filter('pre_http_request',$auto_mock,11);
+    verify($auto_calls===1&&PLA_Core::get($auto_revoked)['state']==='failed','PLA-014 revoked consent prevents queued autonomous call');
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
     // Cloud requests are idempotent queue entries, not long synchronous REST calls.
     $cloud_mode='success';$cloud_calls=0;
     $cloud_mock=function($pre,$args,$url)use(&$cloud_mode,&$cloud_calls){

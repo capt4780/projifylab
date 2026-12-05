@@ -199,7 +199,7 @@ final class PLA_Workspace {
         return self::locked('task:' . $id, fn() => self::transaction(function () use ($id) {
             $current = PLA_Core::get($id);
             if ($current['state'] === 'cancelled' || $current['state'] === 'cancelling') return $current;
-            $allowed=($current['data']['type']??'')==='objective'?['planned','needs_review','queued','running','failed','interrupted']:['queued','running'];
+            $allowed=($current['data']['type']??'')==='objective'?['waiting','planned','needs_review','queued','running','failed','interrupted']:['queued','running'];
             if (!in_array($current['state'], $allowed, true)) return PLA_Core::err('Tác vụ đã kết thúc.', 409);
             $state = $current['state'] === 'running' ? 'cancelling' : 'cancelled';
             if (!PLA_Core::update($id, $current['data'], $state) || !self::audit('task.' . $state, $id)) return self::write_error();
