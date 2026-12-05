@@ -279,8 +279,13 @@ async function checkLayout(page, label) {
         await checkLayout(page,'Performance evidence mobile');
         await page.setViewportSize({width:1440,height:900});
         await checkLayout(page,'Performance evidence desktop');
+        await healthDialog.getByRole('button',{name:'Thử nghiệm A/B & điều phối model',exact:true}).click();
+        await healthDialog.getByText('Lịch sử thử nghiệm',{exact:true}).waitFor();
+        await page.setViewportSize({width:390,height:844});
+        await healthDialog.getByText('Xem 3 nhiệm vụ giả lập',{exact:true}).click();
+        await checkLayout(page,'A/B trial preview mobile');
         await page.keyboard.press('Escape');
-        console.log('PASS PLA-UI scoped system health and performance evidence preview');
+        console.log('PASS PLA-UI scoped system health, performance evidence and A/B trial preview');
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);

@@ -1753,6 +1753,50 @@ try {
     verify(request('GET','/performance-optimization',[],$op_scope)->get_status()===403,'Optimization owner-only REST');
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$op_mock,15);
+    // Paired synthetic planner trial: one provider call/checkpoint, independent grading, scoped route.
+    $trial_input=['enterprise'=>$enterprise,'project'=>$op_project,'plan'=>$accepted['id'],'plan_digest'=>$accepted['digest'],'finding'=>0,'baseline'=>'openai/gpt-4.1-mini','confirm'=>true];
+    $trial_calls=[];$trial_mode='valid';
+    $trial_mock=function($pre,$args,$url)use(&$trial_calls,&$trial_mode){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$input=json_decode($payload['messages'][1]['content'],true);
+        $trial_calls[]=['model'=>$payload['model'],'input'=>$input,'system'=>$payload['messages'][0]['content']];
+        if($trial_mode==='timeout')return new WP_Error('http_request_failed','Synthetic trial timeout');
+        $case=null;foreach(PLA_Model_Trials::cases() as $c)if($c['goal']===$input['goal'])$case=$c;
+        $steps=[];foreach($case['expected'] as [$key,$deps,$critical,$r,$v])$steps[]=['key'=>$key,'title'=>'Fixture '.$key,'instructions'=>'Fictional output','critical'=>$critical,'depends_on'=>$deps,'raci'=>['R'=>[$r],'A'=>[$r],'V'=>$v?[$v]:[]],'criteria'=>[['field'=>'output','op'=>'exists']]];
+        if($payload['model']==='openai/gpt-4.1-mini'&&count($case['expected'])===2)$steps[1]['raci']['V']=$steps[1]['raci']['R'];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$payload['model'],'id'=>'trial-gen-'.count($trial_calls),'usage'=>['total_tokens'=>100,'cost'=>0.001],'choices'=>[['message'=>['content'=>wp_json_encode(['steps'=>$steps])]]]])];
+    };
+    add_filter('pre_http_request',$trial_mock,15,3);
+    $trial_preview=ok(request('GET','/model-trials',[],$op_scope));
+    verify($trial_preview['calls']===6&&count($trial_preview['cases'])===3&&$trial_preview['default_model']==='openai/gpt-4.1-mini'&&count($trial_calls)===0,'A/B preview uses three synthetic paired cases and actual default');
+    verify(request('POST','/model-trials',array_replace($trial_input,['confirm'=>false]))->get_status()===422&&request('POST','/model-trials',array_replace($trial_input,['baseline'=>'google/gemini-2.5-flash']))->get_status()===422&&count($trial_calls)===0,'A/B consent and cross-provider eligibility');
+    $trial=ok(request('POST','/model-trials',$trial_input));
+    verify($trial['state']==='queued'&&ok(request('POST','/model-trials',$trial_input))['id']===$trial['id']&&count($trial_calls)===0,'A/B queue idempotent and no provider call on creation');
+    $tr_dec='/model-trials/'.$trial['id'].'/decision';$tr_approve=['enterprise'=>$enterprise,'project'=>$op_project,'digest'=>$trial['digest'],'action'=>'activate','reason'=>'Fixture bounded routing','confirm'=>true];
+    verify(request('POST',$tr_dec,$tr_approve)->get_status()===409,'A/B cannot activate incomplete trial');
+    for($i=0;$i<6;$i++){
+        verify(PLA_Model_Trials::step($trial['id'])&&count($trial_calls)===$i+1,'A/B checkpoint one call '.($i+1));
+        $live_trial=PLA_Core::get($trial['id']);
+        verify($live_trial['state']===($i===5?'done':'queued')&&count($live_trial['data']['results'])===$i+1,'A/B durable checkpoint '.($i+1));
+    }
+    verify(!PLA_Model_Trials::step($trial['id'])&&count($trial_calls)===6,'A/B never replays completed trials');
+    foreach([0,2,4] as $i)verify($trial_calls[$i]['input']===$trial_calls[$i+1]['input']&&$trial_calls[$i]['model']!==$trial_calls[$i+1]['model']&&$trial_calls[$i]['system']===PLA_Objective_Planner::SYSTEM,'A/B identical paired inputs and actual planner schema');
+    verify(array_column($trial_calls,'model')===['openai/gpt-4.1-mini','google/gemini-2.5-flash','google/gemini-2.5-flash','openai/gpt-4.1-mini','openai/gpt-4.1-mini','google/gemini-2.5-flash'],'A/B alternates ordering by case');
+    $done_trial=PLA_Model_Trials::describe($live_trial);$ts=$done_trial['data']['summary'];
+    verify($ts['baseline']['passed']===2&&$ts['candidate']['passed']===3&&$ts['recommend_candidate']&&$ts['candidate']['tokens']===300,'A/B independent actual schema and constraints grading');
+    $trial_policy=ok(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$done_trial['digest']])));
+    $chain=PLA_Core::chain($op_conv);
+    verify($trial_policy['state']==='active'&&PLA_Model_Trials::route($chain,[])['model']==='google/gemini-2.5-flash'&&PLA_Model_Trials::route($chain,['model_override'=>'openai/gpt-4.1-mini'])===null&&PLA_Model_Trials::route(PLA_Core::chain($conversation),[])===null,'A/B routing only selected project and never overrides fallback');
+    verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base&&count($trial_calls)===6,'A/B activation leaves global config and provider unchanged');
+    $tr_rollback='/model-trials/'.$trial_policy['id'].'/decision';
+    $rollback=ok(request('POST',$tr_rollback,array_replace($tr_approve,['digest'=>$trial_policy['digest'],'action'=>'rollback','reason'=>'Restoring default'])));
+    verify($rollback['state']==='rolled_back'&&PLA_Model_Trials::route($chain,[])===null,'A/B rollback restores default on future planner runs');
+    // A lost checkpoint cannot be retried, even after timeout.
+    $lost=$done_trial['data'];$lost['results']=[];$lost['intent']=['index'=>0];unset($lost['summary'],$lost['completed_at']);
+    $lostid=PLA_Core::create('model_trial',$op_project,'Lost checkpoint',$lost,'running');
+    $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$lostid]);
+    verify(PLA_Model_Trials::step($lostid)&&PLA_Core::get($lostid)['state']==='interrupted'&&!PLA_Model_Trials::step($lostid)&&count($trial_calls)===6,'A/B interrupted checkpoint never repeats model call');
+    remove_filter('pre_http_request',$trial_mock,15);
     update_option('pla_advanced',$optimization_old,false);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);

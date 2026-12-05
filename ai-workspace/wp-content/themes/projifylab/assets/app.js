@@ -433,6 +433,7 @@ async function openPerformance(days=30){
     ${e.sample.tasks&&e.configured_models.length?`<form id="performance-create-form" class="stack"><small>Chỉ gửi số liệu tổng hợp, mã nhân sự AI và ID model đã lọc tới OpenRouter; không gửi tên dự án, nội dung tác vụ hoặc log lỗi. Một lượt phân tích có thể tính phí. Không tự gửi lại cùng mẫu.</small><label class="checkline"><input type="checkbox" name="share_aggregates" required> Tôi đồng ý gửi đúng số liệu trên để AI phân tích.</label><button type="submit" class="btn primary">Tạo đề xuất tối ưu</button></form>`:'<small>Cần có mẫu tác vụ và cấu hình model ChatGPT/Gemini cụ thể.</small>'}</section>
     <h3>Kế hoạch tối ưu gần đây</h3>
     ${r.reports.map(p=>`<section class="card stack"><strong>#${p.id} · ${esc(performanceState[p.state]||p.state)}</strong><small>${esc(p.data.observed_at)} · ${p.data.days} ngày · ${esc(p.data.model||p.data.requested_model||'')}</small>${p.data.analysis?`<div>${esc(p.data.analysis.summary)}</div>${btn('Xem đề xuất và bằng chứng','performance-detail','search','outline',p.id)}`:'<small>Chưa xác nhận kết quả; không tự gửi lại.</small>'}</section>`).join('')||'<small>Chưa có đề xuất.</small>'}
+    ${btn('Thử nghiệm A/B & điều phối model','trial-open','activity','primary',days)}
     ${btn('Quay lại sức khỏe vận hành','performance-back','activity','outline',days)}</div>`);
 }
 function performanceDetail(id){
@@ -445,6 +446,28 @@ function performanceDetail(id){
     ${d.decision?detail('Lý do quyết định',d.decision.reason):''}
     ${p.state==='pending'?`<form id="performance-review-form" data-id="${p.id}" data-digest="${attr(p.digest)}" class="stack"><small>Chấp nhận chỉ lưu kế hoạch thử nghiệm; không thực thi, không thay đổi model/điểm nhân sự. Nếu số liệu đã đổi, phải phân tích lại.</small><label class="field">Quyết định<select name="action">${d.analysis?.findings?.length?'<option value="accept">Chấp nhận kế hoạch</option>':''}<option value="reject">Từ chối</option></select></label>${area('Lý do','reason','')}<label class="checkline"><input type="checkbox" required name="confirm"> Xác nhận quyết định trên đề xuất và bằng chứng này.</label><button type="submit" class="btn primary">Lưu quyết định</button></form>`:''}
     ${btn('Quay lại danh sách','performance-open','activity','outline',v.days)}</div>`);
+}
+let trialView=null;
+const trialStates={queued:'Đang chờ lượt chạy',running:'Đang thực hiện',done:'Đã hoàn tất',interrupted:'Gián đoạn · không tự gọi lại',cancelled:'Đã dừng',active:'Đang áp dụng',rolled_back:'Đã khôi phục'};
+async function openModelTrials(days=30){
+    const enterprise=eid,project=pid;if(!enterprise||!project)return;
+    const [t,p]=await Promise.all([api('model-trials?'+new URLSearchParams({enterprise,project})),api('performance-optimization?'+new URLSearchParams({enterprise,project,days}))]);
+    if(enterprise!==eid||project!==pid)return;
+    const findings=p.reports.flatMap(r=>r.state==='accepted'?(r.data.analysis?.findings||[]).map((f,i)=>({plan:r.id,digest:r.digest,index:i,model:f.candidate_model,category:f.category})).filter(f=>f.category==='model_trial'&&t.models.includes(f.model)):[]);
+    trialView={...t,findings,enterprise,project,days};
+    const policy=t.policy;
+    show('Thử nghiệm A/B & điều phối model',`<div class="stack"><small>Đối chứng 3 tình huống lập kế hoạch giả lập, 6 lượt AI. Không dùng nội dung doanh nghiệp. Chấm bằng kiểm tra cấu trúc; không chứng minh năng lực chuyên ngành.</small>
+    <section class="card stack"><h3>Điều phối lập kế hoạch mục tiêu</h3>${detail('Model mặc định',t.default_model)}${policy?`${detail('Model chính sách',policy.data.model)}${detail('Hết hạn',new Date(policy.data.expires_at*1000).toLocaleString('vi-VN'))}<small>Chỉ có hiệu lực khi bằng chứng, model và cấu hình vẫn khớp. Không đổi kiểm định hoặc tác vụ đã chạy.</small>${btn('Khôi phục điều phối mặc định','trial-rollback','gear','outline',policy.id)}`:'<small>Chưa có chính sách A/B đang áp dụng.</small>'}</section>
+    <section class="card stack"><h3>Thử nghiệm mới</h3><details><summary>Xem 3 nhiệm vụ giả lập</summary>${t.cases.map((c,i)=>`<p>${i+1}. ${esc(c)}</p>`).join('')}</details>
+    ${findings.length&&t.models.length>=2?`<form id="trial-create-form" class="stack"><label class="field">Kế hoạch đã chấp nhận<select name="finding">${findings.map((f,i)=>`<option value="${i}">#${f.plan} · ${esc(f.model)}</option>`).join('')}</select></label><label class="field">Model đối chứng<select name="baseline">${t.models.map(m=>`<option value="${attr(m)}" ${m===t.default_model?'selected':''}>${esc(m)}</option>`).join('')}</select></label><small>Model đối chứng phải khác nhà cung cấp. Chỉ có thể áp dụng chính sách nếu đối chứng là model lập kế hoạch mặc định hiện tại; tối đa 6 lượt có thể tính phí, mỗi lượt một checkpoint.</small><label class="checkline"><input type="checkbox" name="confirm" required> Tôi đồng ý chạy thử nghiệm với dữ liệu giả lập.</label><button class="btn primary" type="submit">Xếp lịch thử nghiệm</button></form>`:'<small>Cần kế hoạch tối ưu có mục model_trial đã được chấp nhận và cấu hình hai model ChatGPT/Gemini.</small>'}</section>
+    <h3>Lịch sử thử nghiệm</h3>${t.trials.map(r=>{const d=r.data,s=d.summary;return `<section class="card stack"><strong>#${r.id} · ${esc(trialStates[r.state]||r.state)}</strong>${detail('Đối chứng',d.baseline)}${detail('Ứng viên',d.candidate)}${detail('Tiến độ',d.results.length+' / '+d.max_calls)}${s?['baseline','candidate'].map(a=>`<div class="card"><strong>${a==='baseline'?'Đối chứng':'Ứng viên'}</strong>${detail('Ca đạt',s[a].passed+' / '+s[a].cases)}${detail('Token tổng',s[a].tokens??'Chưa đủ dữ liệu')}${detail('Độ trễ TB (ms)',s[a].mean_ms??'Chưa đủ dữ liệu')}${detail('Chi phí provider ghi nhận',s[a].reported_cost??'Chưa đủ dữ liệu')}</div>`).join('')+'<small>'+esc(s.recommend_candidate?'Đủ ngưỡng để xem xét áp dụng giới hạn.':'Chưa đủ bằng chứng ưu thế.')+'</small>':''}${d.results.length?`<details><summary>Kết quả từng lượt</summary>${d.results.map(x=>detail('Ca '+(x.case+1)+' · '+(x.arm==='baseline'?'A':'B'),(x.pass?'Đạt':'Không đạt')+' · '+(x.tokens??'–')+' token · '+(x.ms??'–')+' ms')).join('')}</details>`:''}${s?.recommend_candidate&&!policy&&d.baseline===t.default_model?btn('Xem xét áp dụng model','trial-activate','check','primary',r.id):''}${r.state==='queued'?btn('Dừng thử nghiệm','trial-cancel','close','outline',r.id):''}</section>`;}).join('')||'<small>Chưa có thử nghiệm.</small>'}
+    ${btn('Cập nhật tiến độ','trial-open','refresh','outline',days)}${btn('Quay lại tối ưu','performance-open','activity','outline',days)}</div>`);
+}
+function trialDecision(action,id){
+    const v=trialView;if(!v||v.project!==pid||v.enterprise!==eid)return;
+    const r=action==='rollback'?v.policy:v.trials.find(t=>t.id===Number(id));if(!r||r.id!==Number(id))return;
+    const message=action==='activate'?'Áp dụng model ứng viên chỉ cho AI lập kế hoạch tác vụ mục tiêu của dự án này, tối đa 30 ngày kể từ thử nghiệm. Không thay đổi Quality Gate.':action==='rollback'?'Trở lại điều phối mặc định cho các lượt lập kế hoạch sau.':'Dừng các lượt chưa chạy; không hoàn tác lượt đã gửi.';
+    show('Xác nhận quyết định A/B',`<form id="trial-decision-form" data-id="${r.id}" data-digest="${attr(r.digest)}" data-action="${action}" class="stack"><small>${esc(message)}</small>${area('Lý do','reason','')}<label class="checkline"><input type="checkbox" name="confirm" required> Xác nhận đúng bằng chứng và phạm vi.</label><button type="submit" class="btn primary">Xác nhận</button></form>`);
 }
 let monitorView=null;
 async function openEvolutionMonitor(after=0,scope={enterprise:eid,project:pid}){
@@ -787,6 +810,10 @@ case 'system-health':await openSystemHealth();return true;
 case 'performance-open':await openPerformance(Number(id)||30);return true;
 case 'performance-back':await openSystemHealth(Number(id)||30);return true;
 case 'performance-detail':performanceDetail(id);return true;
+case 'trial-open':await openModelTrials(Number(id)||30);return true;
+case 'trial-activate':trialDecision('activate',id);return true;
+case 'trial-rollback':trialDecision('rollback',id);return true;
+case 'trial-cancel':trialDecision('cancel',id);return true;
 case 'evo-monitor':await openEvolutionMonitor();return true;
 case 'evo-monitor-next':if(monitorView)await openEvolutionMonitor(Number(id),monitorView.scope);return true;
 case 'evo-monitor-propose':await openSignalProposal(id);return true;
@@ -1010,6 +1037,16 @@ case 'code-form':{
     await codeOpen(node.id);toast('Đã xác minh phiên bản mã nguồn trên Drive.');return true;
 }
 case 'system-health-form':await openSystemHealth(Number(d.days));return true;
+case 'trial-create-form':{
+    const v=trialView,selected=v?.findings[Number(d.finding)];if(!selected||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    await api('model-trials','POST',{enterprise:v.enterprise,project:v.project,plan:selected.plan,plan_digest:selected.digest,finding:selected.index,baseline:d.baseline,confirm:!!d.confirm});
+    if(v.enterprise===eid&&v.project===pid)await openModelTrials(v.days);return true;
+}
+case 'trial-decision-form':{
+    const v=trialView;if(!v||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    await api('model-trials/'+Number(f.dataset.id)+'/decision','POST',{enterprise:v.enterprise,project:v.project,digest:f.dataset.digest,action:f.dataset.action,reason:d.reason,confirm:!!d.confirm});
+    if(v.enterprise===eid&&v.project===pid)await openModelTrials(v.days);return true;
+}
 case 'performance-create-form':{
     const v=performanceView;if(!v||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
     const p=await api('performance-optimization','POST',{enterprise:v.enterprise,project:v.project,days:v.days,digest:v.digest,share_aggregates:!!d.share_aggregates});
