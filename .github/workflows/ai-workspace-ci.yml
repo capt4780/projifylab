@@ -97,6 +97,14 @@ jobs:
           php ai-workspace/tests/migration.php before
           ln -sfn "$GITHUB_WORKSPACE/ai-workspace/wp-content/plugins/projifylab-core" "$fixture/wp/wp-content/plugins/projifylab-core"
           php ai-workspace/tests/migration.php after
+      - name: Install media verification tools (CI only)
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Run responsive Chromium tests
         run: |
           npm install --prefix "$RUNNER_TEMP/pla-browser" --no-audit --no-fund playwright@1.57.0

@@ -86,8 +86,9 @@
         }
 
         function clearOutput(){if(output)URL.revokeObjectURL(output);output='';get('download').hidden=true;get('download').removeAttribute('href');}
+        function syncTime(){get('seek').max=duration();get('seek').value=pos;get('time').textContent=pos.toFixed(1)+' / '+duration().toFixed(1)+' giây';}
         function sync(){
-            get('seek').max=duration();get('seek').value=pos;get('time').textContent=pos.toFixed(1)+' / '+duration().toFixed(1)+' giây';
+            syncTime();
             const locked=!!mode||loading;
             get('play').disabled=locked||!clips.length;get('stop').disabled=!mode;
             get('export').disabled=locked||!clips.length||!supported();
@@ -134,7 +135,7 @@
                 ctx.drawImage(overlay,0,0);ctx.globalAlpha=1;
             }
         }
-        function update(t){pos=Math.max(0,Math.min(t,duration()));draw(pos);sync();}
+        function update(t,controls=true){pos=Math.max(0,Math.min(t,duration()));draw(pos);if(controls)sync();else syncTime();}
         function previewAt(t){
             const {clip,remaining}=locate(t);
             if(clip?.video){
@@ -349,12 +350,12 @@
                 if(activeVideo!== (clip?.video||null)){
                     if(activeVideo)activeVideo.pause();
                     activeVideo=clip?.video||null;
-                    if(activeVideo)activeVideo.play().catch(()=>{if(token===playbackToken)stop('Trình duyệt không phát được cảnh video.');});
+                    if(activeVideo){const playing=activeVideo;playing.play().catch(()=>{if(token===playbackToken&&activeVideo===playing)stop('Trình duyệt không phát được cảnh video.');});}
                 }
                 if(activeVideo&&remaining>.7&&Math.abs(activeVideo.currentTime-(clip.start+remaining))>.5){
                     stop('Video nguồn bị trễ hoặc không giải mã kịp. Giảm kích thước clip rồi thử lại.');return;
                 }
-                update(t);
+                update(t,false);
                 if(t>=total){pauseVideos();onEnd();return;}raf=requestAnimationFrame(tick);
             }
             update(0);if(audioSource)audioSource.start();
