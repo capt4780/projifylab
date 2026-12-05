@@ -307,6 +307,13 @@ async function checkLayout(page, label) {
         // Exercise real Developer Studio draft editing and isolated static preview.
         await page.reload();
         await page.locator('[data-act="nav"][data-id="artifacts"]').click();
+        await page.getByRole('button',{name:'Media Studio',exact:true}).click();
+        await page.getByRole('dialog',{name:'Professional Media Studio · Video ảnh'}).waitFor();
+        await page.setViewportSize({width:320,height:640});
+        await checkLayout(page,'Media Studio mobile');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#media-studio-host').count(),0);
+        await page.setViewportSize({width:1440,height:900});
         await page.getByRole('button',{name:'Developer Studio',exact:true}).click();
         const developer=page.getByRole('dialog');
         await developer.getByRole('button',{name:'Tạo gói mã',exact:true}).click();

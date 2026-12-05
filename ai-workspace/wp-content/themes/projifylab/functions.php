@@ -10,7 +10,8 @@ add_action('wp_enqueue_scripts', function(){
     $u=get_template_directory_uri();
     wp_enqueue_style('projifylab-ui',$u.'/assets/app.css',[], projifylab_theme_version('app.css'));
     wp_enqueue_script('projifylab-svg-layers',$u.'/assets/svg-layers.js',[],projifylab_theme_version('svg-layers.js'),true);
-    wp_enqueue_script('projifylab-ui',$u.'/assets/app.js',['projifylab-svg-layers'], projifylab_theme_version('app.js'),true);
+    wp_enqueue_script('projifylab-media-studio',$u.'/assets/media-studio.js',[],projifylab_theme_version('media-studio.js'),true);
+    wp_enqueue_script('projifylab-ui',$u.'/assets/app.js',['projifylab-svg-layers','projifylab-media-studio'], projifylab_theme_version('app.js'),true);
     wp_localize_script('projifylab-ui','PLA_CONFIG', ['api'=>esc_url_raw(rest_url('pla/v1/')),'nonce'=>wp_create_nonce('wp_rest'),'logo'=>$u.'/assets/brain.png','logout'=>wp_logout_url(home_url('/')),'admin'=>admin_url(),'oauth'=>admin_url('admin-post.php?action=pla_google_start'),'ready'=>defined('PLA_CORE_VERSION'),'worker'=>projifylab_pwa_url('worker'),'scope'=>wp_parse_url(home_url('/'), PHP_URL_PATH) ?: '/']);
 });
 add_filter('show_admin_bar','__return_false');

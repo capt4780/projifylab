@@ -45,3 +45,6 @@
 .artifact-preview-host{max-width:100%;min-width:0;overflow:auto;overscroll-behavior:contain}.artifact-preview-host .artifact-frame{display:block;max-width:none;height:420px}.artifact-preview-host:empty{display:none}
 
 .code-file-list .btn{max-width:100%;min-width:0;height:auto;text-align:left;white-space:normal}.code-file-list .btn span{min-width:0;overflow-wrap:anywhere}.code-file-list .ico{flex-shrink:0}
+
+/* Media Studio uses local canvas only; keep portrait and landscape previews bounded. */
+.media-canvas{display:block;width:100%;height:auto;max-height:380px;object-fit:contain;background:#101010;border-radius:12px}.modal [data-media="timeline"] strong{overflow-wrap:anywhere}.modal [data-media="timeline"] .field{min-width:0;flex:1}.modal [data-media="files"]{width:100%;min-width:0}.modal [data-media="download"][hidden]{display:none}
