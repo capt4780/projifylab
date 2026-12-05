@@ -754,6 +754,39 @@ try {
     add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($auto_revoked);remove_filter('pre_http_request',$auto_mock,11);
     verify($auto_calls===1&&PLA_Core::get($auto_revoked)['state']==='failed','PLA-014 revoked consent prevents queued autonomous call');
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
+    // AI plan proposals validate graph and live roster, then atomically create children only on approval.
+    $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];
+    verify(request('POST','/objective-plan',array_replace($plan_request,['share_planning'=>false]))->get_status()===403,'PLA-008 AI planner requires explicit sharing consent');
+    $plan_job=ok(request('POST','/objective-plan',$plan_request))['id'];
+    $step_one=['key'=>'T1','title'=>'Prepare report','instructions'=>'Draft fixture report','critical'=>false,
+        'depends_on'=>[],'raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']]],'criteria'=>[['field'=>'report','op'=>'exists']]];
+    $step_two=array_replace($step_one,['key'=>'T2','title'=>'Review report','depends_on'=>['T1'],'critical'=>true,
+        'raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']],'V'=>[$other_agent['id']]]]);
+    $steps=[$step_one,$step_two];
+    $live_roster=PLA_Advanced::roster(PLA_Core::get($project),PLA_Core::get($enterprise));
+    verify(is_wp_error(PLA_Objective_Planner::validate([array_replace($step_one,['depends_on'=>['T2']]),$step_two],$live_roster)),'PLA-008 planner rejects cycles/forward dependencies');
+    verify(is_wp_error(PLA_Objective_Planner::validate([array_replace($step_one,['raci'=>['R'=>[$foreign_agent['id']],'A'=>[$agent['id']]]])],$live_roster)),'PLA-008 planner rejects foreign personnel');
+    verify(is_wp_error(PLA_Objective_Planner::validate([$step_one,array_replace($step_two,['raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']],'V'=>[$agent['id']]]])],$live_roster)),'PLA-008 planner rejects dependent critical verifier');
+    $planner_mock=function($pre,$args,$url)use($steps){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'planner-fixture','model'=>'test/planner','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['steps'=>$steps])]]]])];
+    };
+    add_filter('pre_http_request',$planner_mock,11,3);PLA_Core::run($plan_job);remove_filter('pre_http_request',$planner_mock,11);
+    $proposed=PLA_Core::get($plan_job);
+    verify($proposed['state']==='needs_review'&&count($proposed['data']['steps'])===2&&empty($proposed['data']['children']),'PLA-008 AI plan remains proposal, no executable children before approval');
+    $approve_plan=['digest'=>$proposed['data']['approval_digest'],'share_execution'=>true];
+    verify(request('POST','/objective-plan/'.$plan_job.'/approve',array_replace($approve_plan,['digest'=>str_repeat('0',64)]))->get_status()===409,'PLA-008 stale AI proposal approval rejected');
+    verify(request('POST','/objective-plan/'.$plan_job.'/approve',array_replace($approve_plan,['share_execution'=>false]))->get_status()===403,'PLA-008 planning consent does not authorize child execution');
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>false]));
+    verify(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan)->get_status()===403,'PLA-014 revoked consent blocks plan activation');
+    ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
+    $approved=ok(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan));
+    $children=$approved['data']['children'];$first_child=PLA_Core::get($children['T1']);$second_child=PLA_Core::get($children['T2']);
+    verify($approved['state']==='done'&&$first_child['state']==='waiting'&&$second_child['data']['depends_on']===[$children['T1']]&&$second_child['data']['require_signoff']&&$second_child['data']['origin_plan']===$plan_job,'PLA-008 approved DAG atomically creates correctly linked objective tasks');
+    verify(request('POST','/objective-plan/'.$plan_job.'/approve',$approve_plan)->get_status()===409,'PLA-008 repeated approval cannot duplicate children');
+    // Isolate later existing worker tests from the new fixture queue.
+    ok(request('PATCH','/task/'.$children['T1'],['action'=>'cancel']));
+    ok(request('PATCH','/task/'.$children['T2'],['action'=>'cancel']));
     // Cloud requests are idempotent queue entries, not long synchronous REST calls.
     $cloud_mode='success';$cloud_calls=0;
     $cloud_mock=function($pre,$args,$url)use(&$cloud_mode,&$cloud_calls){

@@ -193,13 +193,13 @@ final class PLA_Workspace {
         $node = PLA_Core::get($id);
         if (!$node || $node['kind'] !== 'task' || !self::scope($node)) return PLA_Core::err('Không tìm thấy tác vụ.', 404);
         if ($r->get_method() === 'GET') return $node;
-        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || !in_array($node['data']['type'] ?? '', ['chat','objective','cloud'],true)) {
+        if (($r->get_json_params()['action'] ?? '') !== 'cancel' || !in_array($node['data']['type'] ?? '', ['chat','objective','objective_plan','cloud'],true)) {
             return PLA_Core::err('Tác vụ không hỗ trợ thao tác này.', 409);
         }
         return self::locked('task:' . $id, fn() => self::transaction(function () use ($id) {
             $current = PLA_Core::get($id);
             if ($current['state'] === 'cancelled' || $current['state'] === 'cancelling') return $current;
-            $allowed=($current['data']['type']??'')==='objective'?['waiting','planned','needs_review','queued','running','failed','interrupted']:['queued','running'];
+            $allowed=in_array($current['data']['type']??'',['objective','objective_plan'],true)?['waiting','planned','needs_review','queued','running','failed','interrupted']:['queued','running'];
             if (!in_array($current['state'], $allowed, true)) return PLA_Core::err('Tác vụ đã kết thúc.', 409);
             $state = $current['state'] === 'running' ? 'cancelling' : 'cancelled';
             if (!PLA_Core::update($id, $current['data'], $state) || !self::audit('task.' . $state, $id)) return self::write_error();

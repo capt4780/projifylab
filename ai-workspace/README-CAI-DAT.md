@@ -218,3 +218,9 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Tạo tác vụ objective, chọn một R, nhập chỉ dẫn cụ thể, đánh dấu tự tạo bản kết quả AI và xác nhận dữ liệu/chi phí. Worker WordPress tự xếp hàng khi mọi tiền đề cùng dự án ở trạng thái hoàn thành; không cần máy chủ riêng.
 - Worker kiểm tra lại phạm vi, phân công, quyền AI trước và sau yêu cầu. Chỉ gửi chỉ dẫn, tiêu đề, vai trò, tiêu chí và tiêu đề tiền đề; không tự gửi bằng chứng hoặc kết quả riêng của tiền đề.
 - Bản kết quả AI không phải bằng chứng kiểm thử. Chủ sở hữu nộp bằng chứng, hệ thống kiểm định tiêu chí, V kiểm định độc lập nếu critical, rồi chủ sở hữu nghiệm thu. Tác vụ chờ có thể hủy; lỗi/gián đoạn cần kiểm tra trước khi tạo lượt mới. Không tự ghi Drive/GitHub hay thực thi mã.
+
+### AI lập kế hoạch mục tiêu
+
+- Trong Tác vụ, chọn AI lập kế hoạch; nhập mục tiêu và đồng ý gửi mục tiêu/mã, ID, chức danh đội ngũ. AI đề xuất tối đa 10 bước theo thứ tự topo, mỗi bước có một R/A, V độc lập nếu critical, tiêu chí kiểm định và tiền đề.
+- Xem nội dung đề xuất, duyệt đúng digest và đồng ý chi phí thực thi riêng. Backend kiểm tra lại nhân sự, phạm vi và đồ thị, rồi tạo toàn bộ tác vụ objective trong một giao dịch. Chưa duyệt không tạo tác vụ con; lặp duyệt bị chặn.
+- Trạng thái hoàn thành của kế hoạch chỉ xác nhận đã tạo các tác vụ con. Mỗi tác vụ vẫn cần bằng chứng và nghiệm thu; không tự ghi công cụ ngoài.

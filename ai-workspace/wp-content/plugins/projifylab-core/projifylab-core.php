@@ -277,7 +277,7 @@ final class PLA_Core {
         if (PLA_Advanced::cfg()['paused']) return;
         $task = PLA_Workspace::locked('task:' . $id, function () use ($id) {
             $node = self::get($id);
-            if (!$node || $node['kind'] !== 'task' || $node['state'] !== 'queued' || !in_array($node['data']['type'] ?? '', ['chat','benchmark','objective','cloud'], true) || !empty($node['data']['not_before']) && (int)$node['data']['not_before']>time()) return null;
+            if (!$node || $node['kind'] !== 'task' || $node['state'] !== 'queued' || !in_array($node['data']['type'] ?? '', ['chat','benchmark','objective','objective_plan','cloud'], true) || !empty($node['data']['not_before']) && (int)$node['data']['not_before']>time()) return null;
             return self::update($id, $node['data'], 'running') ? $node : null;
         });
         if (!$task || is_wp_error($task)) return;
@@ -294,6 +294,11 @@ final class PLA_Core {
         if (($data['type']??'')==='cloud') {
             try { PLA_Advanced::run_cloud($id,$task,$data); }
             catch(Throwable $error){PLA_Advanced::fail($id,$data,'Lỗi Cloud: '.get_class($error));}
+            return;
+        }
+        if (($data['type']??'')==='objective_plan') {
+            try { PLA_Objective_Planner::run($id,$task,$data); }
+            catch(Throwable $error){PLA_Advanced::fail($id,$data,'Lỗi lập kế hoạch: '.get_class($error));}
             return;
         }
         if (($data['type']??'')==='objective') {
@@ -544,6 +549,7 @@ require_once __DIR__.'/brand-images.php';
 require_once __DIR__.'/media-timeline.php';
 require_once __DIR__.'/connectors.php';
 require_once __DIR__.'/objective-tasks.php';
+require_once __DIR__.'/objective-planner.php';
 require_once __DIR__.'/memory-store.php';
 require_once __DIR__.'/benchmark.php';
 require_once __DIR__.'/setup-sources.php';
