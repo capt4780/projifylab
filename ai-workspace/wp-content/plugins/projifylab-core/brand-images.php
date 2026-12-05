@@ -42,7 +42,7 @@ final class PLA_Brand_Images {
         if (is_wp_error($metadata)) return $metadata;
         return [
             'title'=>$file['title'], 'mime'=>$mime, 'width'=>$metadata['width'], 'height'=>$metadata['height'],
-            'base64'=>base64_encode($bytes),
+            'base64'=>base64_encode($bytes), 'sha256'=>$metadata['sha256'],
         ];
     }
 }

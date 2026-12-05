@@ -537,6 +537,7 @@ require_once __DIR__.'/workspace.php';
 require_once __DIR__.'/advanced.php';
 require_once __DIR__.'/context-search.php';
 require_once __DIR__.'/brand-images.php';
+require_once __DIR__.'/media-timeline.php';
 require_once __DIR__.'/connectors.php';
 require_once __DIR__.'/objective-tasks.php';
 require_once __DIR__.'/memory-store.php';

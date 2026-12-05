@@ -6,7 +6,8 @@ const { chromium } = require('playwright');
     try{
         const page=await browser.newPage({viewport:{width:320,height:640}});
         const errors=[];page.on('pageerror',e=>errors.push(e.message));
-        await page.setContent('<main id="host"></main>');
+        await page.route('http://localhost/media-fixture',route=>route.fulfill({contentType:'text/html',body:'<main id="host"></main>'}));
+        await page.goto('http://localhost/media-fixture');
         await page.addStyleTag({path:path.join(__dirname,'../wp-content/themes/projifylab/assets/app.css')});
         await page.addScriptTag({path:path.join(__dirname,'../wp-content/themes/projifylab/assets/media-studio.js')});
         const images=await page.evaluate(()=>{
@@ -51,6 +52,39 @@ const { chromium } = require('playwright');
         await exportButton.click();
         await page.evaluate(()=>{window.disposeMedia();document.querySelector('#host').remove();});
         await page.waitForTimeout(300);
+        // Cloud fixture: actual browser SHA verification, version read and reference-only writes.
+        await page.evaluate(({image,sha})=>{
+            const host=document.createElement('main');host.id='host';document.body.append(host);
+            const data={title:'Brand fixture',mime:'image/png',base64:image,sha256:sha};
+            const manifest={schema:1,ratio:'9:16',clips:[{file:123,sha256:sha,seconds:2,caption:'Saved caption',transition:'cut'}]};
+            window.mediaWrites=[];window.badBrand=false;
+            const node={id:900,title:'Saved timeline',data:{version:2,versions:[{version:1}]}};
+            window.disposeMedia=window.PLA_MEDIA_STUDIO.mount(host,{
+                saved:node,brands:[{file:123,title:'Brand fixture',sha256:sha}],
+                readBrand:async()=>window.badBrand?{...data,base64:'YWJj'}:data,
+                load:async()=>({verified:true,format:'media',artifact:node,content:JSON.stringify(manifest)}),
+                save:async d=>{window.mediaWrites.push(d);return {...node,data:{version:3,versions:[{version:1},{version:2}]}};}
+            });
+        },{image:images[0],sha:require('node:crypto').createHash('sha256').update(Buffer.from(images[0],'base64')).digest('hex')});
+        await page.waitForFunction(()=>document.querySelector('[data-media="status"]').textContent.includes('Đã mở và kiểm tra v2'));
+        assert.equal(await rows.count(),1);
+        assert.equal(await rows.nth(0).getByLabel('Chú thích').inputValue(),'Saved caption');
+        await rows.nth(0).getByLabel('Chú thích').fill('Edited');
+        await page.getByRole('button',{name:'Lưu phiên bản timeline'}).click();
+        await page.waitForFunction(()=>document.querySelector('[data-media="status"]').textContent.includes('timeline v3'));
+        const write=await page.evaluate(()=>window.mediaWrites[0]);
+        assert.equal(write.base_version,2);assert.equal(write.id,900);
+        assert.equal(JSON.parse(write.content).clips[0].caption,'Edited');
+        assert.equal(Object.keys(JSON.parse(write.content).clips[0]).length,5);
+        assert.ok(!write.content.includes(images[0]));
+        await page.evaluate(()=>window.badBrand=true);
+        await page.getByRole('button',{name:'Thêm ảnh thương hiệu'}).click();
+        await page.waitForFunction(()=>document.querySelector('[data-media="status"]').textContent.includes('Định dạng ảnh không hợp lệ'));
+        assert.equal(await rows.count(),1);
+        await input.setInputFiles([{name:'local.png',mimeType:'image/png',buffer:Buffer.from(images[1],'base64')}]);
+        await page.waitForFunction(()=>document.querySelector('[data-media="status"]').textContent.includes('Đã thêm 1'));
+        assert.ok(await page.getByRole('button',{name:'Lưu phiên bản timeline'}).isDisabled());
+        await page.evaluate(()=>window.disposeMedia());
         assert.deepEqual(errors,[]);
         console.log('PASS Media Studio: import rejection, reorder, seek, crossfade, cancellation, real WebM bytes and decode, stale output invalidation and disposal');
     }finally{await browser.close();}

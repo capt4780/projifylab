@@ -71,8 +71,8 @@
       "id": "PLA-009",
       "name": "Artifacts",
       "status": "PARTIAL",
-      "implemented": "Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers; tạo shape vector, chỉnh thuộc tính, undo/redo và viewport preview; gói mã nguồn nhiều file trên Drive, lưu/restore revision, ZIP và xem trước HTML/CSS tĩnh; nhập file GitHub theo SHA/blob, nguồn gốc bản lưu và theo dõi metadata Actions đúng SHA; tạo commit từ bản lưu tĩnh, xác minh toàn tree, owner duyệt SHA tạo nhánh sandbox riêng tư; Media Studio timeline ảnh cục bộ, preview và xuất WebM có kiểm tra khung hình giải mã (CI đang chờ xác minh)",
-      "remaining": "Build/dispatch kiểm soát runner tổng quát, kiểm chứng artifact bytes, IDE, Media timeline lưu Drive theo phiên bản, âm thanh/video nguồn, render backend/MP4 và nghiệm thu thiết bị, canvas kéo thả và API thật"
+      "implemented": "Checksum, restore, branch, Docs/Sheets/Slides readback, SVG layers; tạo shape vector, chỉnh thuộc tính, undo/redo và viewport preview; gói mã nguồn nhiều file trên Drive, lưu/restore revision, ZIP và xem trước HTML/CSS tĩnh; nhập file GitHub theo SHA/blob, nguồn gốc bản lưu và theo dõi metadata Actions đúng SHA; tạo commit từ bản lưu tĩnh, xác minh toàn tree, owner duyệt SHA tạo nhánh sandbox riêng tư; Media Studio timeline ảnh cục bộ, preview và xuất WebM có kiểm tra khung hình giải mã ; timeline Drive có phiên bản, tham chiếu ảnh thương hiệu đúng scope/checksum (CI đang chờ xác minh)",
+      "remaining": "Build/dispatch kiểm soát runner tổng quát, kiểm chứng artifact bytes, IDE, Media lưu file video và quản lý media tổng quát, âm thanh/video nguồn, render backend/MP4 và nghiệm thu thiết bị, canvas kéo thả và API thật"
     },
     {
       "id": "PLA-010",

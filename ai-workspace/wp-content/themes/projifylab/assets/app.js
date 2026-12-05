@@ -515,12 +515,23 @@ function codePreview(){
     document.getElementById('code-preview').replaceChildren(frame);
 }
 let memoryArchiveView=null;
-async function advancedAction(a,id){switch(a){
-case 'media-studio':
-    if(!pid){toast('Chọn dự án trước.');return true;}
+function openMediaStudio(saved=null){
+    if(!pid){toast('Chọn dự án trước.');return;}
+    const project=pid;
+    if(saved&&saved.parent!==project)throw Error('Timeline không thuộc dự án.');
     show('Professional Media Studio · Video ảnh','<div id="media-studio-host"></div>');
-    disposeMediaStudio=window.PLA_MEDIA_STUDIO.mount(document.getElementById('media-studio-host'));
-    return true;
+    const host=document.getElementById('media-studio-host');
+    const guard=()=>{if(pid!==project||!host.isConnected)throw Error('Đã đổi phạm vi hoặc đóng Studio.');};
+    const brands=files().filter(f=>f.parent===project&&f.data.category==='brand'&&/^[a-f0-9]{64}$/.test(f.data.sha256||'')&&f.data.width*f.data.height<=4000000).map(f=>({file:f.id,title:f.title,sha256:f.data.sha256}));
+    disposeMediaStudio=window.PLA_MEDIA_STUDIO.mount(host,{
+        saved,brands,
+        readBrand:async id=>{guard();const result=await api('brand-image/'+id+'?'+new URLSearchParams({project}));guard();return result;},
+        load:async(id,version)=>{guard();const result=await api('artifact/'+id+'?'+new URLSearchParams({version}));guard();if(result.artifact.parent!==project)throw Error('Timeline không thuộc dự án.');return result;},
+        save:async data=>{guard();const result=await api('artifact','POST',{...data,project,format:'media'});if(pid===project){db.artifact=[result,...db.artifact.filter(a=>a.id!==result.id)];}guard();return result;}
+    });
+}
+async function advancedAction(a,id){switch(a){
+case 'media-studio':openMediaStudio();return true;
 case 'source-candidates':await openSourceCandidates();return true;
 case 'source-prepare':{
     const d=codeDraft,v=Number(document.getElementById('code-version').value);
@@ -710,7 +721,7 @@ case 'artifact-compare':{
     </div>${btn('Quay lại sản phẩm','artifact-edit','history','outline',id)}`);
     return true;
 }
-case 'cloud-new':if(!cid){toast('Chọn hội thoại trước.');return true;}show('Giao tác vụ Cloud',`<form id="cloud-form" class="stack" data-key="${crypto.randomUUID()}" data-conversation="${cid}"><label class="field">Công cụ<select name="tool"><option value="search">Nghiên cứu web</option><option value="shell">Shell Sandbox (beta)</option></select></label>${area('Yêu cầu','prompt','')}<label class="checkline"><input type="checkbox" name="confirm" required> Tôi đồng ý gửi nội dung này tới OpenRouter và phát sinh chi phí công cụ.</label><small>Không truyền tự động file, khóa API hay toàn bộ bộ nhớ. Tác vụ chạy qua hàng đợi Cron, kết quả cần kiểm định.</small><button class="btn primary" type="submit">Thực thi</button></form>`);return true;case 'office-new':if(!pid){toast('Chọn dự án trước.');return true;}show('Tạo tài liệu Google',`<form id="office-form" class="stack" data-project="${pid}" data-key="${crypto.randomUUID()}">${field('Tên tài liệu','title')}<label class="field">Loại tài liệu<select name="kind"><option value="docs">Google Docs (văn bản)</option><option value="sheets">Google Sheets (JSON mảng dòng)</option><option value="slides">Google Slides (JSON title/body)</option></select></label>${area('Nội dung','content',messages.filter(m=>m.role==='assistant').at(-1)?.content||'')}<small>Sheets: [["Cột A","Cột B"],[1,2]]. Slides: [{"title":"Tiêu đề","body":"Nội dung"}]. Tối đa 100 dòng × 30 cột hoặc 30 slide. Bật API Google tương ứng. Kết quả được đọc lại để xác minh nội dung.</small><button class="btn primary" type="submit">Tạo file trên Drive</button></form>`);return true;case 'cloud-artifact':artifactForm(null,find('task',id)?.data.result||'');return true;case 'record-new':recordForm(id);return true;case 'record-edit':{let x=Object.keys(recNames).map(k=>find(k,id)).find(Boolean);if(x)recordForm(x.kind==='memory'&&x.parent===eid?'memory-enterprise':x.kind,x);return true;}case 'artifact-new':artifactForm(null,messages.filter(m=>m.role==='assistant').at(-1)?.content||'');return true;case 'artifact-edit':{let r=await api('artifact/'+id);artifactForm(r.artifact,r.content);return true;}case 'artifact-preview':renderArtifactPreview(document.getElementById('advanced-artifact'));return true;
+case 'cloud-new':if(!cid){toast('Chọn hội thoại trước.');return true;}show('Giao tác vụ Cloud',`<form id="cloud-form" class="stack" data-key="${crypto.randomUUID()}" data-conversation="${cid}"><label class="field">Công cụ<select name="tool"><option value="search">Nghiên cứu web</option><option value="shell">Shell Sandbox (beta)</option></select></label>${area('Yêu cầu','prompt','')}<label class="checkline"><input type="checkbox" name="confirm" required> Tôi đồng ý gửi nội dung này tới OpenRouter và phát sinh chi phí công cụ.</label><small>Không truyền tự động file, khóa API hay toàn bộ bộ nhớ. Tác vụ chạy qua hàng đợi Cron, kết quả cần kiểm định.</small><button class="btn primary" type="submit">Thực thi</button></form>`);return true;case 'office-new':if(!pid){toast('Chọn dự án trước.');return true;}show('Tạo tài liệu Google',`<form id="office-form" class="stack" data-project="${pid}" data-key="${crypto.randomUUID()}">${field('Tên tài liệu','title')}<label class="field">Loại tài liệu<select name="kind"><option value="docs">Google Docs (văn bản)</option><option value="sheets">Google Sheets (JSON mảng dòng)</option><option value="slides">Google Slides (JSON title/body)</option></select></label>${area('Nội dung','content',messages.filter(m=>m.role==='assistant').at(-1)?.content||'')}<small>Sheets: [["Cột A","Cột B"],[1,2]]. Slides: [{"title":"Tiêu đề","body":"Nội dung"}]. Tối đa 100 dòng × 30 cột hoặc 30 slide. Bật API Google tương ứng. Kết quả được đọc lại để xác minh nội dung.</small><button class="btn primary" type="submit">Tạo file trên Drive</button></form>`);return true;case 'cloud-artifact':artifactForm(null,find('task',id)?.data.result||'');return true;case 'record-new':recordForm(id);return true;case 'record-edit':{let x=Object.keys(recNames).map(k=>find(k,id)).find(Boolean);if(x)recordForm(x.kind==='memory'&&x.parent===eid?'memory-enterprise':x.kind,x);return true;}case 'artifact-new':artifactForm(null,messages.filter(m=>m.role==='assistant').at(-1)?.content||'');return true;case 'artifact-edit':{const node=find('artifact',id);if(node?.data.format==='media'){openMediaStudio(node);return true;}let r=await api('artifact/'+id);artifactForm(r.artifact,r.content);return true;}case 'artifact-preview':renderArtifactPreview(document.getElementById('advanced-artifact'));return true;
 case 'svg-layers':{
     const form=document.getElementById('advanced-artifact');
     if(!form.elements.content.value.trim())form.elements.content.value='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080"/>';

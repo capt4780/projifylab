@@ -377,6 +377,33 @@ try {
         request('GET','/brand-image/'.$brand_image,[],['project'=>$foreign_project])->get_status()===404,
         'PLA-007 brand image endpoint rejects sibling and foreign projects');
     verify(is_wp_error(PLA_Brand_Images::inspect($raster,'image/webp')), 'PLA-014 branded image MIME mismatch rejected');
+    // Media manifests reference strictly scoped, verified brand metadata; never store media bytes.
+    $manifest=['schema'=>1,'ratio'=>'16:9','clips'=>[['file'=>$brand_image,'sha256'=>$metadata['sha256'],'seconds'=>2,'caption'=>'Ảnh gốc','transition'=>'fade']]];
+    $media_args=['project'=>$project,'title'=>'Media timeline','format'=>'media','content'=>wp_json_encode($manifest)];
+    $media=ok(request('POST','/artifact',$media_args));
+    $media_read=ok(request('GET','/artifact/'.$media['id']));
+    verify($media_read['verified'] && $media_read['format']==='media' && json_decode($media_read['content'],true)===$manifest,
+        'PLA-009 Media timeline verified Drive manifest round-trip');
+    $wrong=$manifest;$wrong['clips'][0]['sha256']=str_repeat('a',64);
+    verify(request('POST','/artifact',array_replace($media_args,['content'=>wp_json_encode($wrong)]))->get_status()===409,
+        'PLA-009 timeline rejects a different source checksum');
+    verify(request('POST','/artifact',array_replace($media_args,['project'=>$sibling]))->get_status()===404,
+        'PLA-009 timeline rejects brand references outside its project');
+    $wrong=$manifest;$wrong['clips'][0]['seconds']=100;
+    verify(request('POST','/artifact',array_replace($media_args,['content'=>wp_json_encode($wrong)]))->get_status()===422,
+        'PLA-009 timeline rejects unsafe duration');
+    $wrong=$manifest;$wrong['clips'][0]['base64']='not allowed';
+    verify(request('POST','/artifact',array_replace($media_args,['content'=>wp_json_encode($wrong)]))->get_status()===422,
+        'PLA-009 timeline rejects embedded media payloads');
+    $manifest['clips'][0]['seconds']=3;
+    $update_media=array_replace($media_args,['id'=>$media['id'],'base_version'=>1,'content'=>wp_json_encode($manifest)]);
+    verify(ok(request('POST','/artifact',$update_media))['data']['version']===2 &&
+        request('POST','/artifact',$update_media)->get_status()===409,
+        'PLA-009 timeline version writes reject stale base version');
+    verify(json_decode(ok(request('GET','/artifact/'.$media['id'],[],['version'=>1]))['content'],true)['clips'][0]['seconds']===2,
+        'PLA-009 media history remains immutable');
+    verify(request('POST','/artifact',array_replace($update_media,['format'=>'json','base_version'=>2]))->get_status()===422,
+        'PLA-009 dedicated timeline type cannot be downgraded to generic JSON');
     $drive_files['brand-image-fixture'] .= 'changed';
     verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
         'PLA-009 changed raster bytes rejected before SVG insertion');
