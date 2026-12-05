@@ -261,7 +261,11 @@ final class PLA_Core {
         $conversation=(int)($input['conversation']??0);
         $reference=PLA_Memory_Store::reference($conversation,$input['archive_reference']??null);
         if(is_wp_error($reference))return $reference;
-        $result = PLA_Workspace::enqueue($conversation, trim($text), (int)($input['agent'] ?? 0), $key,$reference?['archive_reference'=>$reference]:[]);
+        $refs=PLA_Chat_Context::references($conversation,$input['attachment_refs']??null);
+        if(is_wp_error($refs))return $refs;
+        $extra=$reference?['archive_reference'=>$reference]:[];
+        if($refs)$extra['attachment_refs']=$refs;
+        $result = PLA_Workspace::enqueue($conversation, trim($text), (int)($input['agent'] ?? 0), $key,$extra);
         if (!is_wp_error($result)) PLA_Workspace::wake();
         return $result;
     }
@@ -332,6 +336,8 @@ final class PLA_Core {
                     return;
                 }
             }
+            $attachments=PLA_Chat_Context::hydrate($chain[0]['id'],$data['attachment_refs']??[]);
+            if(is_wp_error($attachments))return PLA_Advanced::fail($id,$data,'Không xác minh được tệp đã chọn. Không gửi yêu cầu AI; tải lại tài liệu.');
             $embedding_model = PLA_Advanced::cfg()['embedding_model'];
             if ($embedding_model !== '' && !isset($data['retrieval']) && !isset($data['stage'])) {
                 $retrieval = PLA_Context_Search::prepare($chain[1]['id'], $data['prompt'] ?? '', $embedding_model);
@@ -349,7 +355,7 @@ final class PLA_Core {
                 PLA_Workspace::checkpoint($id, $data, 'queued');
                 return;
             }
-            PLA_Advanced::run($id, $task, $data, $chain);
+            PLA_Advanced::run($id, $task, $data, $chain,$attachments);
         } catch (Throwable $error) {
             PLA_Advanced::fail($id, $data, 'Lỗi thực thi: ' . get_class($error));
         }
@@ -507,7 +513,7 @@ final class PLA_Core {
         if (is_wp_error($created)) return $created;
         if (!is_string($created['id'] ?? null) || $created['id'] === '') return self::err('Drive không trả ID tệp.', 502);
         $id = self::create('file', $p['id'], $name, $image + [
-            'drive_id'=>$created['id'], 'mime'=>$mime, 'size'=>strlen($bytes), 'category'=>$category,
+            'drive_id'=>$created['id'], 'mime'=>$mime, 'size'=>strlen($bytes), 'category'=>$category,'sha256'=>hash('sha256',$bytes),
         ]);
         return $id ? self::get($id) : PLA_Workspace::write_error();
     }
@@ -578,6 +584,7 @@ require_once __DIR__.'/model-trials.php';
 require_once __DIR__.'/model-guardrails.php';
 require_once __DIR__.'/customer-simulation.php';
 require_once __DIR__.'/meetings.php';
+require_once __DIR__.'/chat-context.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

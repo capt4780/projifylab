@@ -123,11 +123,16 @@ final class PLA_Workspace {
                 $ref=PLA_Memory_Store::reference($conversation,$extra['archive_reference']);
                 if(is_wp_error($ref))return $ref;
             }
+            if(!empty($extra['attachment_refs'])){
+                $refs=PLA_Chat_Context::references($conversation,$extra['attachment_refs']);
+                if(is_wp_error($refs))return $refs;
+            }
             if ($previous) {
                 if (($previous['data']['type']??'chat')!==($extra['type']??'chat')||
                     ($previous['data']['meeting_digest']??null)!==($extra['meeting_digest']??null)||
                     ($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent ||
-                    ($previous['data']['archive_reference']??null)!==($extra['archive_reference']??null)) {
+                    ($previous['data']['archive_reference']??null)!==($extra['archive_reference']??null)||
+                    ($previous['data']['attachment_refs']??[])!==($extra['attachment_refs']??[])) {
                     return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.', 409);
                 }
                 return ['task' => $previous['id']];
@@ -167,8 +172,14 @@ final class PLA_Workspace {
                     $conversation = PLA_Core::get_for_update($chain[0]['id']);
                     $context = $conversation['data'];
                     $context['sync_pending'] = true;
-                    if (!PLA_Core::message($conversation['id'], 'assistant', $answer, $data['model'] ?? '') ||
-                        !PLA_Core::update($conversation['id'], $context)) return self::write_error();
+                    if (!PLA_Core::message($conversation['id'], 'assistant', $answer, $data['model'] ?? '')) return self::write_error();
+                    if(($data['type']??'')==='chat'){
+                        global $wpdb;
+                        $data['answer_message']=(int)$wpdb->insert_id;
+                        $data['answer_sha256']=hash('sha256',$answer);
+                        if($state==='needs_review')$data['chat_review_digest']=PLA_Chat_Context::digest($id,$conversation['id'],$data);
+                    }
+                    if(!PLA_Core::update($conversation['id'], $context)) return self::write_error();
                 }
             }
             if (!PLA_Core::update($id, $data, $state) || !self::audit('task.' . $state, $id, ['stage' => $data['stage'] ?? ''])) return self::write_error();

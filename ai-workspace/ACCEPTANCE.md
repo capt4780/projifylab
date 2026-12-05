@@ -49,3 +49,10 @@ Kiểm thử 320x640, 360x800, 390x844, 768x1024, 1024x768, 1440x900; nội dung
 - Hai vòng có checkpoint (ý kiến độc lập, phản biện), sau đó tổng hợp. Tối đa 5–7 lượt; không tự gọi lại khi gián đoạn.
 - Biên bản cuối xuất hiện trong chat; ghi nhận hoặc bác bỏ bằng digest và lý do của chủ sở hữu. Không tự tạo tác vụ hoặc thực thi kết luận.
 - Kiểm thử mock provider và Chromium; chưa nghiệm thu API thật hoặc hosting production.
+
+### PLA-004 — Đính kèm tệp đã xác minh và quyết định ngay trong chat
+
+- Hỗ trợ hai tệp UTF-8/lượt chat, tối đa 16 KB/tệp: TXT/CSV đã tải lên Drive, sản phẩm văn bản MD/TXT/CSV/JSON. Hiển thị toàn bộ văn bản, SHA-256 và yêu cầu đồng ý từng tệp. PDF, Office, ảnh chưa hỗ trợ trích xuất.
+- Lưu tham chiếu và checksum vào task thay vì nội dung file. Xác minh phạm vi, quyền, phiên bản và toàn bộ byte trên Drive ở mỗi checkpoint; không gửi AI nếu lỗi hoặc nếu ngữ cảnh quá giới hạn; không tự rút gọn.
+- Phản hồi lưu ID tin nhắn và digest gắn kết quả kiểm định. Chủ sở hữu ghi nhận/bác bỏ bằng lý do, kiểm tra đúng nội dung hiện tại; không biến ghi nhận thành nghiệm thu hoặc thực thi.
+- Kế hoạch, biên bản cuộc họp và tác vụ chờ duyệt có lối vào các luồng phê duyệt tương ứng ngay trong chat. Mock provider, WordPress/MariaDB và Chromium; chưa nghiệm thu API thật.

@@ -301,6 +301,62 @@ async function checkLayout(page, label) {
         await checkLayout(page,'AI meeting mobile preview');
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI meeting preview from chat');
+        // Fixture only supplies provider bytes and UI state; integration.php exercises actual server routes.
+        const afid=420002, arid=420003, amid=420004, aHash='b'.repeat(64);
+        const afTitle='Tài liệu đính kèm dài '+('nội-dung-'.repeat(18))+'.txt';
+        const afContent='File text '+('dữ-liệu-'.repeat(80));
+        const reviewFixture={id:arid,parent:conversation.id,kind:'task',state:'needs_review',title:'Chat advisory fixture',data:{type:'chat',answer_message:amid,chat_review_digest:aHash,gate:'needs_review',attachment_refs:[{id:afid,sha256:aHash}]}};
+        let reviewed=false;
+        const statePattern=url=>url.pathname.endsWith('/pla/v1/state');
+        const historyPattern=url=>url.pathname.endsWith('/pla/v1/messages/'+conversation.id);
+        const attachmentPattern=url=>url.pathname.endsWith('/pla/v1/chat-attachment/'+afid);
+        const reviewPattern=url=>url.pathname.endsWith('/pla/v1/chat-review/'+arid);
+        await page.route(statePattern,async route=>{
+            const response=await route.fetch(),state=await response.json();
+            state.file.push({id:afid,parent:started.projects[0],kind:'file',state:'active',title:afTitle,data:{category:'knowledge',mime:'text/plain',size:1000}});
+            state.task.push(reviewed?{...reviewFixture,state:'done',data:{...reviewFixture.data,chat_decision:{decision:'reject',reason:'UI reason'}}}:reviewFixture);
+            await route.fulfill({response,json:state});
+        });
+        await page.route(historyPattern,async route=>{
+            const response=await route.fetch(),history=await response.json();
+            await route.fulfill({response,json:[...history,{id:amid,role:'assistant',content:'Synthetic advisory for UI review',model:'gemini-fixture'}]});
+        });
+        await page.route(attachmentPattern,async route=>{
+            assert.equal(new URL(route.request().url()).searchParams.get('conversation'),String(conversation.id));
+            await route.fulfill({json:{conversation:conversation.id,reference:{id:afid,version:0,sha256:aHash},title:afTitle,format:'txt',size:1000,content:afContent}});
+        });
+        await page.route(reviewPattern,async route=>{
+            const input=route.request().postDataJSON();
+            assert.deepEqual(input,{conversation:conversation.id,digest:aHash,decision:'reject',reason:'UI reason',confirm:true});
+            reviewed=true;await route.fulfill({json:{id:arid,state:'done'}});
+        });
+        await page.setViewportSize({width:320,height:640});
+        await page.reload();await page.locator('.composer').waitFor();
+        await page.getByRole('button',{name:'Thêm tài liệu vào dự án',exact:true}).click();
+        await page.getByRole('button',{name:'Chọn tệp đưa vào chat',exact:true}).click();
+        const attachmentDialog=page.getByRole('dialog');
+        await attachmentDialog.getByText('Đính kèm tài liệu vào chat',{exact:true}).waitFor();
+        await attachmentDialog.locator('section.card').filter({hasText:afTitle}).getByRole('button',{name:'Xem nội dung'}).click();
+        await attachmentDialog.getByText(aHash,{exact:true}).waitFor();
+        await checkLayout(page,'Attachment full preview mobile');
+        await attachmentDialog.locator('input[name="confirm"]').check();
+        await attachmentDialog.getByRole('button',{name:'Đính kèm vào yêu cầu'}).click();
+        await page.locator('.composer').getByText('Đính kèm: '+afTitle,{exact:true}).waitFor();
+        await checkLayout(page,'Attached long name mobile');
+        await page.locator('.composer').getByRole('button',{name:'Bỏ tệp',exact:true}).click();
+        assert.equal(await page.locator('.composer').getByRole('button',{name:'Bỏ tệp',exact:true}).count(),0);
+        await page.locator('.message').filter({hasText:'Synthetic advisory for UI review'}).getByRole('button',{name:'Xem và quyết định'}).click();
+        const reviewDialog=page.getByRole('dialog');
+        await reviewDialog.getByText('Synthetic advisory for UI review',{exact:true}).waitFor();
+        await checkLayout(page,'Chat review mobile');
+        await reviewDialog.locator('select[name="decision"]').selectOption('reject');
+        await reviewDialog.locator('textarea[name="reason"]').fill('UI reason');
+        await reviewDialog.locator('input[name="confirm"]').check();
+        await reviewDialog.getByRole('button',{name:'Lưu quyết định'}).click();
+        await page.getByText('Đã bác bỏ bản tư vấn · UI reason',{exact:true}).waitFor();
+        assert.equal(reviewed,true);
+        await page.unroute(statePattern);await page.unroute(historyPattern);await page.unroute(attachmentPattern);await page.unroute(reviewPattern);
+        console.log('PASS PLA-UI full attachment consent and inline chat decision');
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);

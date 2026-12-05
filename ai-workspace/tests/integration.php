@@ -1926,6 +1926,64 @@ try {
     verify(PLA_Core::get($mt3)['state']==='failed'&&$mp2['blocked']&&request('POST','/meetings',array_replace($meeting_input,['digest'=>$mp2['digest'],'request_key'=>wp_generate_uuid4()]))->get_status()===409&&count($meeting_calls)===6&&!str_contains(wp_json_encode($mp2),'PRIVATE_LOCK_SENTINEL'),'PLA-004 changed or private locks stop before provider dispatch');
     wp_set_current_user($other);verify(request('GET','/meetings/'.$mt)->get_status()===403,'PLA-004 meeting owner-only access');wp_set_current_user($owner);
     remove_filter('pre_http_request',$meeting_mock,15);
+    // Exact-byte chat attachments and advisory owner decision.
+    $ac_cfg=PLA_Advanced::cfg();
+    update_option('pla_advanced',array_replace($ac_cfg,['mode'=>'team','embedding_model'=>'','cross_review'=>false,'parallel_review'=>false]),false);
+    $acp=PLA_Core::create('project',$enterprise,'Attachment fixture',['team'=>[$agent['id'],$other_agent['id']]]);
+    $acc=PLA_Core::create('conversation',$acp,'Attachment conversation');
+    $acbody="ATTACHMENT_SENTINEL\nFull plain UTF-8 nội dung.";
+    $acmeta=['size'=>strlen($acbody),'drive_id'=>'chat-file-fixture','category'=>'knowledge','mime'=>'text/plain','sha256'=>hash('sha256',$acbody)];
+    $acf=PLA_Core::create('file',$acp,'Attached note.txt',$acmeta);
+    $acalien=PLA_Core::create('file',$foreign_project,'Foreign note.txt',$acmeta);
+    $acpdf=PLA_Core::create('file',$acp,'Unsupported PDF',array_replace($acmeta,['mime'=>'application/pdf']));
+    $acartifact=PLA_Core::create('artifact',$acp,'Readme',['size'=>strlen($acbody),'drive_id'=>'chat-file-fixture','format'=>'md','version'=>1,'sha256'=>hash('sha256',$acbody)]);
+    $acremote=$acbody;$acreads=0;$accalls=[];
+    $ac_mock=function($pre,$args,$url)use(&$acremote,&$acreads,&$accalls,$agent,$other_agent){
+        if($url==='https://www.googleapis.com/drive/v3/files/chat-file-fixture?alt=media'){
+            $acreads++;return ['response'=>['code'=>200],'headers'=>[],'body'=>$acremote];
+        }
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$in=json_decode($payload['messages'][1]['content'],true);
+        $accalls[]=$in;$sys=$payload['messages'][0]['content'];
+        $out='Synthetic attached-file draft';
+        if(str_contains($sys,'Chọn R'))$out=wp_json_encode(['R'=>$agent['id'],'A'=>$agent['id'],'V'=>$other_agent['id'],'plan'=>'Synthetic plan','criteria'=>['Check exact note']]);
+        if(str_contains($sys,'Bạn là người kiểm định'))$out=wp_json_encode(['pass'=>true,'summary'=>'Mock advisory review','findings'=>[]]);
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$payload['model'],'id'=>'ac-gen-'.count($accalls),'usage'=>['total_tokens'=>20],'choices'=>[['message'=>['content'=>$out]]]])];
+    };
+    set_transient('pla_google_access','chat-attachment-fixture',60);add_filter('pre_http_request',$ac_mock,15,3);
+    $acpreview=ok(request('GET','/chat-attachment/'.$acf,[],['conversation'=>$acc]));
+    $acap=ok(request('GET','/chat-attachment/'.$acartifact,[],['conversation'=>$acc]));
+    verify($acpreview['content']===$acbody&&$acpreview['reference']['sha256']===hash('sha256',$acbody)&&$acap['reference']['version']===1&&$acreads===2&&count($accalls)===0,'PLA-004 exact text preview, artifact version and no model call');
+    verify(request('GET','/chat-attachment/'.$acalien,[],['conversation'=>$acc])->get_status()===404&&request('GET','/chat-attachment/'.$acpdf,[],['conversation'=>$acc])->get_status()===422&&$acreads===2,'PLA-004 foreign and binary file attachments rejected before download');
+    $acr=$acpreview['reference']+['confirm'=>true];$acr2=$acap['reference']+['confirm'=>true];
+    $aci=['conversation'=>$acc,'text'=>'Review attachment','request_key'=>wp_generate_uuid4(),'attachment_refs'=>[$acr,$acr2]];
+    verify(request('POST','/chat',array_replace($aci,['attachment_refs'=>[array_replace($acr,['confirm'=>false])]]))->get_status()===422&&request('POST','/chat',array_replace($aci,['attachment_refs'=>[$acr,$acr,$acr2]]))->get_status()===422&&request('POST','/chat',array_replace($aci,['attachment_refs'=>[array_replace($acr,['sha256'=>str_repeat('0',64)])]]))->get_status()===409&&count($accalls)===0,'PLA-004 strict per-file confirmation, bounds and checksum');
+    $act=ok(request('POST','/chat',$aci))['task'];
+    verify(ok(request('POST','/chat',$aci))['task']===$act&&request('POST','/chat',array_replace($aci,['attachment_refs'=>[$acr]]))->get_status()===409&&$acreads===2,'PLA-004 idempotency binds attachments and enqueue is metadata-only');
+    for($i=0;$i<3;$i++)PLA_Core::run($act);
+    $actask=PLA_Core::get($act);$acmsgs=PLA_Core::hist($acc);$aclast=end($acmsgs);
+    verify($actask['state']==='needs_review'&&count($accalls)===3&&$acreads===8&&$actask['data']['answer_message']===(int)$aclast['id']&&isset($actask['data']['chat_review_digest']),'PLA-004 file reads on every checkpoint and exact answer linked to review');
+    foreach($accalls as $acpayload)verify(array_column($acpayload['context']['attachments'],'content')===[$acbody,$acbody]&&str_starts_with($acpayload['context']['attachments'][0]['ref'],'chat-file:'.$acf.'@0#'),'PLA-004 entire exact attachment bytes and reference reach each model');
+    verify(!str_contains(wp_json_encode($actask),'ATTACHMENT_SENTINEL'),'PLA-004 task stores file references not file bodies');
+    $acreview=['conversation'=>$acc,'digest'=>$actask['data']['chat_review_digest'],'decision'=>'acknowledge','reason'=>'Read advisory draft','confirm'=>true];
+    verify(request('POST','/chat-review/'.$act,array_replace($acreview,['digest'=>str_repeat('0',64)]))->get_status()===409&&request('POST','/chat-review/'.$act,array_replace($acreview,['conversation'=>$foreign_conversation]))->get_status()===404,'PLA-004 stale and foreign chat review rejected');
+    $wpdb->update(PLA_Core::messages(),['content'=>'changed'],['id'=>(int)$aclast['id']]);
+    verify(request('POST','/chat-review/'.$act,$acreview)->get_status()===409,'PLA-004 changed message cannot be approved');
+    $wpdb->update(PLA_Core::messages(),['content'=>$aclast['content']],['id'=>(int)$aclast['id']]);
+    $acdone=ok(request('POST','/chat-review/'.$act,$acreview));
+    verify($acdone['state']==='done'&&$acdone['data']['chat_decision']['basis']==='advisory_only'&&$acdone['data']['gate']===$actask['data']['gate']&&count($accalls)===3&&count(PLA_Core::rows('task',$acc))===1,'PLA-004 owner decision is record only, preserves gate and never executes');
+    $acbad=ok(request('POST','/chat',array_replace($aci,['request_key'=>wp_generate_uuid4()])))['task'];
+    $acremote=str_repeat('x',strlen($acbody));PLA_Core::run($acbad);
+    verify(PLA_Core::get($acbad)['state']==='failed'&&count($accalls)===3,'PLA-004 corrupt Drive content stops before AI');
+    $acremote=$acbody;
+    $acchanged=ok(request('POST','/chat',array_replace($aci,['request_key'=>wp_generate_uuid4()])))['task'];
+    PLA_Core::run($acchanged);
+    $node=PLA_Core::get($acartifact);$node['data']['version']=2;PLA_Core::update($acartifact,$node['data']);
+    PLA_Core::run($acchanged);
+    verify(PLA_Core::get($acchanged)['state']==='failed'&&count($accalls)===4,'PLA-004 artifact version changes between AI checkpoints stop execution');
+    wp_set_current_user($other);verify(request('GET','/chat-attachment/'.$acf,[],['conversation'=>$acc])->get_status()===403&&request('POST','/chat-review/'.$act,$acreview)->get_status()===403,'PLA-004 attachment and review restricted to owner');wp_set_current_user($owner);
+    remove_filter('pre_http_request',$ac_mock,15);delete_transient('pla_google_access');
+    update_option('pla_advanced',$ac_cfg,false);
     update_option('pla_advanced',$optimization_old,false);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);

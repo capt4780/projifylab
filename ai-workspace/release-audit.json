@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "9d1b4e95a2cac14feb10da202fa4f785e2e78eaa",
+  "reviewed_baseline": "34295c1168857cc794a50b24c861c2bee3c4a93d",
   "last_verified_ci": {
-    "run_id": 47524969166,
-    "commit": "9d1b4e95a2cac14feb10da202fa4f785e2e78eaa",
+    "run_id": 47527544274,
+    "commit": "34295c1168857cc794a50b24c861c2bee3c4a93d",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47524969166",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47527544274",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -102,8 +102,8 @@
       "id": "PLA-004",
       "name": "Chat-first",
       "status": "PARTIAL",
-      "implemented": "Chat, @agent, tiến trình checkpoint, họp đa nhân sự với điều phối độc lập và quyết định owner",
-      "remaining": "File đính kèm đầy đủ vào ngữ cảnh và phê duyệt chung trong chat",
+      "implemented": "Chat, @agent, checkpoint, họp đa nhân sự; đính kèm toàn văn UTF-8 được xác minh SHA-256 và ghi nhận/bác bỏ bản tư vấn trong chat (candidate)",
+      "remaining": "Trích xuất tài liệu PDF/Office/ảnh và mở rộng ngữ cảnh tệp ngoài định dạng văn bản được hỗ trợ",
       "checkpoints": [
         {
           "name": "Chat-first scoped conversation and @agent",
@@ -120,11 +120,12 @@
         {
           "name": "Multi-agent meeting workflow",
           "status": "IMPLEMENTED",
-          "verification": "candidate: integration/browser tests included; verify against this candidate CI run"
+          "verification": "CI #72 success (47527544274)"
         },
         {
           "name": "Complete file context and inline approvals in chat",
-          "status": "OPEN"
+          "status": "OPEN",
+          "verification": "candidate: exact UTF-8 file context and inline advisory decisions; binary document extraction and broader format coverage remain open"
         }
       ]
     },
