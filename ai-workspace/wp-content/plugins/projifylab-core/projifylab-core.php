@@ -393,7 +393,7 @@ final class PLA_Core {
         $key = self::secret('openrouter_key');
         if (!$key) return self::err('Cần cấu hình OpenRouter trong Cài đặt.');
         $guard = self::ai_budget($key);
-        if (is_wp_error($guard)) return $guard;
+        if (is_wp_error($guard)) {$meta=$guard->get_error_data();$guard->add_data((is_array($meta)?$meta:[])+['phase'=>'preflight']);return $guard;}
         $budget = PLA_Advanced::reserve();
         if (is_wp_error($budget)) return $budget;
         $model = $override ?: (self::config()['model'] ?? 'openrouter/auto');
@@ -405,7 +405,7 @@ final class PLA_Core {
         ], wp_json_encode($payload), 25);
         if (is_wp_error($response)) return $response;
         $content = $response['choices'][0]['message']['content'] ?? '';
-        if (!is_string($content) || trim($content) === '' || !is_string($response['model'] ?? null)) return self::err('OpenRouter không trả nội dung hoặc ID model hợp lệ.',502);
+        if (!is_string($content) || trim($content) === '' || !is_string($response['model'] ?? null)) return new WP_Error('pla_invalid_ai_response','OpenRouter không trả nội dung hoặc ID model hợp lệ.',['status'=>502]);
         return ['content'=>$content,'model'=>self::text($response['model'],200),'usage'=>$response['usage']??[],
             'generation'=>$response['id']??null,'latency_ms'=>(int)round((hrtime(true)-$start)/1e6)];
     }
@@ -425,6 +425,7 @@ final class PLA_Core {
         PLA_Workspace::locked('worker', function () {
             global $wpdb;
             PLA_Evolution_Monitor::tick();
+            PLA_Model_Guard::tick();
             $table = self::table();
             $wpdb->query($wpdb->prepare("UPDATE $table SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'interrupted' END WHERE kind='task' AND state IN ('running','cancelling') AND updated<%s", gmdate('Y-m-d H:i:s', time()-600)));
             PLA_Objective_Tasks::dispatch_waiting();
@@ -569,6 +570,7 @@ require_once __DIR__.'/self-fix.php';
 require_once __DIR__.'/system-health.php';
 require_once __DIR__.'/performance-optimization.php';
 require_once __DIR__.'/model-trials.php';
+require_once __DIR__.'/model-guardrails.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

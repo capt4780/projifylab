@@ -119,8 +119,10 @@ final class PLA_System_Health {
         $terminal=$failed+($task_states['done']??0);$alerts=[];
         if($failed>=3&&$terminal>0&&$failed/$terminal>=0.2)$alerts[]=['code'=>'repeated_task_failure','count'=>$failed,'denominator'=>$terminal,'severity'=>'review'];
         if($gate['checked_fail']>=2)$alerts[]=['code'=>'quality_checks_failed','count'=>$gate['checked_fail'],'denominator'=>$gate['checked_pass']+$gate['checked_fail'],'severity'=>'review'];
+        $suspended=PLA_Model_Guard::count_suspended($project,$since);
+        if($suspended)$alerts[]=['code'=>'policy_suspended','count'=>$suspended,'severity'=>'review'];
         if($uncertain)$alerts[]=['code'=>'uncertain_execution','count'=>$uncertain,'severity'=>'review'];
-        if($all['calls']>$all['token_calls']||$all['calls']>$all['latency_calls']||$unknown_agent_calls||$unlogged||$logs_partial||$payload_skipped||$partial)$alerts[]=['code'=>'telemetry_incomplete','count'=>$all['calls']-$all['token_calls'],'severity'=>'info'];
+        if($suspended===null||$all['calls']>$all['token_calls']||$all['calls']>$all['latency_calls']||$unknown_agent_calls||$unlogged||$logs_partial||$payload_skipped||$partial)$alerts[]=['code'=>'telemetry_incomplete','count'=>$all['calls']-$all['token_calls'],'severity'=>'info'];
         uasort($agents,fn($a,$b)=>($b['calls']<=>$a['calls'])?:($b['assigned']<=>$a['assigned'])?:($a['id']<=>$b['id']));
         uasort($models,fn($a,$b)=>($b['calls']<=>$a['calls'])?:strcmp($a['model'],$b['model']));
         uasort($stages,fn($a,$b)=>($b['calls']<=>$a['calls'])?:strcmp($a['stage'].'|'.$a['model'],$b['stage'].'|'.$b['model']));

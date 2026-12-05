@@ -281,6 +281,7 @@ async function checkLayout(page, label) {
         await checkLayout(page,'Performance evidence desktop');
         await healthDialog.getByRole('button',{name:'Thử nghiệm A/B & điều phối model',exact:true}).click();
         await healthDialog.getByText('Lịch sử thử nghiệm',{exact:true}).waitFor();
+        await healthDialog.getByText('Bảo vệ điều phối tự động',{exact:true}).waitFor();
         await page.setViewportSize({width:390,height:844});
         await healthDialog.getByText('Xem 3 nhiệm vụ giả lập',{exact:true}).click();
         await checkLayout(page,'A/B trial preview mobile');

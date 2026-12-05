@@ -1797,6 +1797,59 @@ try {
     $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$lostid]);
     verify(PLA_Model_Trials::step($lostid)&&PLA_Core::get($lostid)['state']==='interrupted'&&!PLA_Model_Trials::step($lostid)&&count($trial_calls)===6,'A/B interrupted checkpoint never repeats model call');
     remove_filter('pre_http_request',$trial_mock,15);
+    // Runtime guardrails: actual Objective Planner with mocked provider; no automatic reactivation.
+    verify(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$done_trial['digest']]))->get_status()===409,'Guardrails require a new trial after policy rollback');
+    $new_trial=function()use($done_trial,$op_project,$accepted,$enterprise,$tr_approve){
+        // Separate already-validated synthetic trial fixture; policy activation still uses the real REST gate.
+        $d=$done_trial['data'];$pid=PLA_Core::create('model_trial',$op_project,'Guardrail trial fixture',$d,'done');
+        $n=PLA_Model_Trials::describe(PLA_Core::get($pid));
+        $p=ok(request('POST','/model-trials/'.$pid.'/decision',array_replace($tr_approve,['digest'=>$n['digest']])));
+        return [$pid,$p,$n];
+    };
+    [$guard_trial,$guard_policy,$guard_source]=$new_trial();
+    $guard_calls=[];$guard_mode='valid';
+    $guard_mock=function($pre,$args,$url)use(&$guard_calls,&$guard_mode){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$input=json_decode($payload['messages'][1]['content'],true);$guard_calls[]=$payload['model'];
+        $id=$input['roster'][0]['id'];
+        $steps=[['key'=>'T1','title'=>'Test plan','instructions'=>'Synthetic result','critical'=>false,'depends_on'=>[],'raci'=>['R'=>[$id],'A'=>[$id]],'criteria'=>[['field'=>'output','op'=>'exists']]]];
+        if($guard_mode==='invalid')$steps=[];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$guard_mode==='mismatch'?'openai/gpt-4.1-mini':$payload['model'],'id'=>'guard-gen-'.count($guard_calls),'usage'=>['total_tokens'=>40],'choices'=>[['message'=>['content'=>wp_json_encode(['steps'=>$steps])]]]])];
+    };
+    add_filter('pre_http_request',$guard_mock,15,3);
+    $guard_run=function()use($op_conv){
+        $t=ok(request('POST','/objective-plan',['conversation'=>$op_conv,'goal'=>'PRIVATE_GUARD_GOAL','share_planning'=>true]));
+        PLA_Core::run($t['id']);return PLA_Core::get($t['id']);
+    };
+    $guard_valid=$guard_run();
+    verify($guard_valid['state']==='needs_review'&&$guard_calls===['google/gemini-2.5-flash'],'Guardrail monitors actual approved planner route without weakening owner approval');
+    $guard_mode='invalid';
+    verify($guard_run()['state']==='failed'&&PLA_Core::get($guard_policy['id'])['state']==='active','Guardrail tolerates one structural failure');
+    verify($guard_run()['state']==='failed'&&PLA_Core::get($guard_policy['id'])['state']==='suspended','Guardrail suspends after two structural failures');
+    $gs=PLA_Core::get($guard_policy['id']);
+    verify($gs['data']['guardrail']['reason']==='repeated_invalid_plan'&&$gs['data']['guardrail']['metrics']['valid']===1&&$gs['data']['guardrail']['metrics']['invalid']===2&&$gs['data']['guardrail']['metrics']['tokens']===120,'Guardrail records exact bounded metric snapshot');
+    $guard_mode='valid';$default_guard=$guard_run();
+    verify($default_guard['state']==='needs_review'&&$guard_calls===['google/gemini-2.5-flash','google/gemini-2.5-flash','google/gemini-2.5-flash','openai/gpt-4.1-mini'],'Guardrail returns to default only for subsequent calls; no silent retry');
+    $gp=ok(request('GET','/model-trials',[],$op_scope));
+    verify($gp['policy']===null&&$gp['guardrails'][0]['guardrail']['reason']==='repeated_invalid_plan'&&!str_contains(wp_json_encode($gp['guardrails']),'PRIVATE_GUARD_GOAL'),'Guardrail history exposes aggregate reasons, not goal content');
+    $gh=ok(request('GET','/system-health',[],$op_scope));
+    verify(in_array('policy_suspended',array_column($gh['signals'],'code'),true)&&in_array('policy_suspended',array_column(ok(request('GET','/performance-optimization',[],$op_scope))['evidence']['signals'],'code'),true),'Guardrail suspension feeds health and performance optimization evidence');
+    verify(request('POST','/model-trials/'.$guard_trial.'/decision',array_replace($tr_approve,['digest'=>$guard_source['digest']]))->get_status()===409,'Guardrail cannot reactivate suspended policy with the same trial');
+    [$guard_trial2,$guard_policy2]=$new_trial();$guard_mode='mismatch';
+    verify($guard_run()['state']==='failed'&&PLA_Core::get($guard_policy2['id'])['data']['guardrail']['reason']==='model_mismatch','Guardrail suspends immediately when actual model mismatches approved model');
+    [$guard_trial3,$guard_policy3]=$new_trial();$guard_mode='valid';
+    // A persisted intent without result blocks candidate immediately, then automatically suspends.
+    $obs=PLA_Core::create('model_observation',$guard_policy3['id'],'Lost intent fixture',['task'=>$guard_valid['id'],'project'=>$op_project,'enterprise'=>$enterprise,'requested_model'=>'google/gemini-2.5-flash','started_at'=>time(),'outcome'=>'pending'],'running');
+    verify(PLA_Model_Trials::route($chain,[])===null&&PLA_Core::get($guard_policy3['id'])['state']==='active','Guardrail blocks concurrent candidate while intent is unconfirmed');
+    $obs_data=PLA_Core::get($obs)['data'];$obs_data['started_at']=time()-180;PLA_Core::update($obs,$obs_data,'running');
+    update_option('pla_guard_cursor',0,false);$before_guard_calls=count($guard_calls);PLA_Model_Guard::tick();
+    verify(PLA_Core::get($guard_policy3['id'])['data']['guardrail']['reason']==='lost_checkpoint'&&count($guard_calls)===$before_guard_calls,'Guardrail Cron suspends lost intent without remote call');
+    $slow=[];for($i=0;$i<3;$i++)$slow[]=['data'=>['outcome'=>'valid_plan','ms'=>20000,'tokens'=>10]];
+    verify(PLA_Model_Guard::assess($slow,time())['suspend_reason']==='repeated_slow_response','Guardrail absolute latency threshold');
+    $remote=[];for($i=0;$i<3;$i++)$remote[]=['data'=>['outcome'=>'provider_error']];
+    verify(PLA_Model_Guard::assess($remote,time())['suspend_reason']==='repeated_unavailable_response'&&PLA_Model_Guard::error_outcome(new WP_Error('pla_provider','fixture',['phase'=>'preflight','remote_status'=>429]))==='local_or_unknown','Guardrail separates preflight/budget errors from response availability');
+    verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'Guardrail never modifies global config');
+    remove_filter('pre_http_request',$guard_mock,15);
     update_option('pla_advanced',$optimization_old,false);
     // Preflight: no generation, no remote file/repository writes, no secret leakage.
     $pf_old=get_option(PLA_Preflight::OPTION,[]);delete_option(PLA_Preflight::OPTION);

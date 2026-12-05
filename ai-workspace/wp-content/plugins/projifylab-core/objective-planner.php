@@ -78,20 +78,23 @@ final class PLA_Objective_Planner {
         $roster=array_slice(PLA_Advanced::roster($chain[1],$chain[2]),0,100);
         if(!$roster){PLA_Advanced::fail($id,$data,'Không còn nhân sự hoạt động.');return;}
         $roles=array_map(fn($a)=>['id'=>$a['id'],'code'=>$a['data']['code']??'','role'=>$a['title']],$roster);
-        $routing=PLA_Model_Trials::route($chain,$data)??PLA_Advanced::route_model('plan',$data);$data['routing']=$routing;$data['attempted_model']=$routing['model'];
+        $routing=PLA_Model_Trials::route($chain,$data);$observation=null;
+        if($routing){$observation=PLA_Model_Guard::begin($chain,$id,$routing);if(!$observation)$routing=null;}
+        $routing=$routing??PLA_Advanced::route_model('plan',$data);$data['routing']=$routing;$data['attempted_model']=$routing['model'];
         $answer=PLA_Advanced::ai(
             self::SYSTEM,
             ['goal'=>$data['goal'],'roster'=>$roles],$routing['model'],true);
-        if(is_wp_error($answer)){PLA_Advanced::fail($id,$data,$answer);return;}
+        if(is_wp_error($answer)){PLA_Model_Guard::finish($observation,PLA_Model_Guard::error_outcome($answer),$answer);PLA_Advanced::fail($id,$data,$answer);return;}
         PLA_Advanced::log($data,$answer,'objective_planning',0);
-        if(($routing['reason']??'')==='owner_approved_paired_trial'&&$answer['model']!==$routing['model']){PLA_Advanced::fail($id,$data,'Model thực tế khác chính sách A/B đã duyệt; cần đối soát.');return;}
+        if(($routing['reason']??'')==='owner_approved_paired_trial'&&$answer['model']!==$routing['model']){PLA_Model_Guard::finish($observation,'model_mismatch',$answer);PLA_Advanced::fail($id,$data,'Model thực tế khác chính sách A/B đã duyệt; cần đối soát.');return;}
         $fresh=PLA_Core::chain($task['parent']);
-        if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])){PLA_Advanced::fail($id,$data,'Quyền AI đã thay đổi.');return;}
+        if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])){PLA_Model_Guard::finish($observation,'scope_changed',$answer);PLA_Advanced::fail($id,$data,'Quyền AI đã thay đổi.');return;}
         $decoded=json_decode($answer['content'],true);
         $exposed=array_column($roster,'id');
         $live=array_values(array_filter(PLA_Advanced::roster($fresh[1],$fresh[2]),fn($a)=>in_array($a['id'],$exposed,true)));
         $steps=self::validate($decoded['steps']??null,$live);
-        if(is_wp_error($steps)){PLA_Advanced::fail($id,$data,$steps->get_error_message());return;}
+        if(is_wp_error($steps)){PLA_Model_Guard::finish($observation,count($live)===count($roster)?'invalid_plan':'scope_changed',$answer);PLA_Advanced::fail($id,$data,$steps->get_error_message());return;}
+        if(!PLA_Model_Guard::finish($observation,'valid_plan',$answer)){PLA_Advanced::fail($id,$data,'Không xác nhận được nhật ký giám sát chính sách.');return;}
         $data['steps']=$steps;$data['approval_digest']=self::digest($id,$data);
         $data['stage']='objective_plan_proposed';$data['gate']='awaiting_plan_approval';$data['error']='';
         PLA_Workspace::checkpoint($id,$data,'needs_review');

@@ -68,7 +68,7 @@ final class PLA_Model_Trials {
         if($get){
             $policy=self::active_policy($project);if(is_wp_error($policy))return $policy;
             return ['suite'=>self::SUITE,'cases'=>array_map(fn($c)=>$c['goal'],self::cases()),'calls'=>2*count(self::cases()),'models'=>self::models(),'default_model'=>PLA_Advanced::route_model('plan')['model'],
-                'trials'=>array_map([self::class,'describe'],PLA_Core::rows('model_trial',$project,10)),'policy'=>$policy?self::describe($policy):null];
+                'trials'=>array_map([self::class,'describe'],PLA_Core::rows('model_trial',$project,10)),'policy'=>$policy?self::describe($policy):null,'guardrails'=>PLA_Model_Guard::history($project)];
         }
         if(($x['confirm']??null)!==true||!is_string($x['plan_digest']??null)||!is_int($x['finding']??null)||$x['finding']<0||$x['finding']>4)
             return PLA_Core::err('Cần xác nhận kế hoạch, mục thử nghiệm và tối đa 6 lượt AI.',422);
@@ -188,6 +188,10 @@ final class PLA_Model_Trials {
                 return PLA_Core::err('Chưa đủ bằng chứng hoặc model/quyền không còn phù hợp.',409);
             $active=self::active_policy($project);if(is_wp_error($active))return $active;
             if($active)return PLA_Core::err('Cần khôi phục chính sách đang hoạt động trước.',409);
+            global $wpdb;$table=PLA_Core::table();
+            $used=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE parent=%d AND kind='model_route' AND JSON_VALID(payload) AND CAST(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.trial')) AS UNSIGNED)=%d LIMIT 1",$project,$id));
+            if($wpdb->last_error)return PLA_Workspace::write_error();
+            if($used)return PLA_Core::err('Thử nghiệm này đã từng áp dụng. Cần bằng chứng thử nghiệm mới.',409);
             $p=['enterprise'=>$enterprise,'project'=>$project,'trial'=>$id,'trial_digest'=>self::digest($d),'model'=>$d['candidate'],'baseline'=>$d['baseline'],
                 'stage'=>'objective_planning','expires_at'=>$d['completed_at']+self::POLICY_TTL,'reason'=>$reason,'actor'=>get_current_user_id()];
             $pid=PLA_Core::create('model_route',$project,'Chính sách điều phối lập kế hoạch',$p,'active');
@@ -195,13 +199,14 @@ final class PLA_Model_Trials {
             return self::describe(PLA_Core::get($pid));
         }));
     }
-    static function route(array $chain,array $data):?array {
+    static function route(array $chain,array $data,bool $guard=true):?array {
         if(!empty($data['model_override'])||!PLA_Workspace::allows_ai($chain[2]))return null;
         $p=self::active_policy($chain[1]['id']);if(!$p||is_wp_error($p))return null;
         $d=$p['data'];if(($d['enterprise']??null)!==$chain[2]['id']||($d['stage']??'')!=='objective_planning'||time()>=($d['expires_at']??0)||!self::pair($d['baseline']??null,$d['model']??null)||PLA_Advanced::route_model('plan')['model']!==$d['baseline'])return null;
         $t=PLA_Core::get((int)$d['trial']);
         if(!$t||$t['kind']!=='model_trial'||$t['state']!=='done'||$t['parent']!==$chain[1]['id']||($t['data']['suite']??null)!==self::SUITE||
             !hash_equals($d['trial_digest'],self::digest($t['data']))||!self::summarize($t['data'])['recommend_candidate']||($t['data']['candidate']??null)!==$d['model'])return null;
+        if($guard&&!PLA_Model_Guard::allowed($p))return null;
         return ['model'=>$d['model'],'reason'=>'owner_approved_paired_trial','policy'=>$p['id'],'trial'=>$t['id']];
     }
 }
