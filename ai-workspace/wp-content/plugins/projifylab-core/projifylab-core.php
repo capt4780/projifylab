@@ -304,10 +304,10 @@ final class PLA_Core {
         if (($data['type']??'')==='objective') {
             try {
                 if(($data['stage']??'')==='objective_draft'&&!empty($data['auto_execute']))PLA_Objective_Tasks::run_draft($id,$task,$data);
-                elseif(in_array($data['stage']??'',['tool_prepare','tool_execute','tool_reconcile'],true))PLA_Objective_Tools::run($id,$task,$data);
+                elseif(in_array($data['stage']??'',['tool_prepare','tool_execute','tool_reconcile','tool_office_create','tool_office_reconcile'],true))PLA_Objective_Tools::run($id,$task,$data);
                 else PLA_Objective_Tasks::run_review($id,$task,$data);
             }
-            catch(Throwable $error){if(in_array($data['stage']??'',['tool_prepare','tool_execute','tool_reconcile'],true))PLA_Objective_Tools::fail($id,$data,'Lỗi công cụ: '.get_class($error),!empty($data['tool_intent']['drive_id']));else PLA_Advanced::fail($id,$data,'Lỗi kiểm định tác vụ: '.get_class($error));}
+            catch(Throwable $error){if(in_array($data['stage']??'',['tool_prepare','tool_execute','tool_reconcile','tool_office_create','tool_office_reconcile'],true))PLA_Objective_Tools::fail($id,$data,'Lỗi công cụ: '.get_class($error),!empty($data['tool_intent']));else PLA_Advanced::fail($id,$data,'Lỗi kiểm định tác vụ: '.get_class($error));}
             return;
         }
         $chain = self::chain($task['parent']);

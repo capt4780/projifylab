@@ -888,6 +888,63 @@ try {
     PLA_Core::run($denied_id);
     verify(PLA_Core::get($denied_id)['state']==='interrupted'&&$upload_attempts===$writes_before+2,'PLA-014 revoked capability after allocation blocks external write');
     remove_filter('pre_http_request',$tool_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
+    // Native office tool uses independent capability, semantic readback and durable idempotency key.
+    $native_plan=array_replace($auto_plan,['title'=>'Native tool fixture','depends_on'=>[],'allow_office_tool'=>true]);
+    verify(request('POST','/task-plan',$native_plan)->get_status()===403,'PLA-008 Workspace capability is independent and default off');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true,'tool'=>'workspace.create_native']));
+    verify(!PLA_Objective_Tools::allowed($agent['id'])&&PLA_Objective_Tools::allowed($agent['id'],PLA_Objective_Tools::OFFICE),'PLA-014 enabling Workspace does not enable Drive text writes');
+    verify(is_wp_error(PLA_Objective_Tools::proposal(['name'=>PLA_Objective_Tools::OFFICE,'title'=>'Unsafe','format'=>'sheets'],'[{"not":"a row"}]')),'PLA-009 invalid native tool input rejected');
+    $make_native=function($kind,$content)use($native_plan){
+        $mock=function($pre,$args,$url)use($kind,$content){
+            if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+            return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'native-tool-fixture','model'=>'test/native','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['draft'=>$content,'tool'=>['name'=>'workspace.create_native','title'=>'Native '.$kind,'format'=>$kind]])]]]])];
+        };
+        $id=ok(request('POST','/task-plan',$native_plan))['id'];
+        update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+        add_filter('pre_http_request',$mock,11,3);PLA_Core::run($id);remove_filter('pre_http_request',$mock,11);
+        $task=PLA_Core::get($id);
+        verify($task['state']==='needs_review'&&$task['data']['stage']==='tool_proposed'&&$task['data']['tool_proposal']['format']===$kind,'PLA-008 native '.$kind.' proposal awaits owner approval');
+        return $task;
+    };
+    $approve_native=function($task){
+        return ok(request('POST','/task-plan/'.$task['id'].'/tool-decision',['digest'=>$task['data']['tool_digest'],'decision'=>'approve','confirm_write'=>true]));
+    };
+    $native_creates=0;$revoke_native=false;
+    $native_drive_fixture=function($pre,$args,$url)use(&$native_creates,&$revoke_native,$agent){
+        if(parse_url($url,PHP_URL_HOST)==='www.googleapis.com'&&parse_url($url,PHP_URL_PATH)==='/drive/v3/files'&&$args['method']==='POST'&&in_array(json_decode($args['body'],true)['mimeType']??'',PLA_Office::MIME,true)){
+            $native_creates++;
+            if($revoke_native)ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false,'tool'=>'workspace.create_native']));
+        }
+        return $pre;
+    };
+    set_transient('pla_google_access','fixture-drive-token',60);$drive_mode='online';
+    add_filter('pre_http_request',$drive,20,3);add_filter('pre_http_request',$native_drive_fixture,21,3);add_filter('pre_http_request',$office_mock,11,3);
+    $native_before=$office_writes;
+    foreach(['docs'=>'Native document fixture','sheets'=>[['Name',0,false,'=1+1'],['Data',12.5]],'slides'=>[['title'=>'Native title','body'=>'Slide content']]] as $kind=>$expected){
+        $office_kind=$kind;$office_expected=$expected;$office_mode='normal';
+        $content=is_string($expected)?$expected:wp_json_encode($expected);
+        $native_task=$make_native($kind,$content);
+        verify($office_writes===$native_before+$native_creates,'PLA-008 native proposal has not written before approval');
+        $native_approved=$approve_native($native_task);
+        verify(wp_is_uuid($native_approved['data']['tool_intent']['request_key'],4)&&$native_approved['data']['stage']==='tool_office_create','PLA-008 native request intent is durable before remote creation');
+        PLA_Core::run($native_task['id']);PLA_Core::run($native_task['id']);
+        $native_done=PLA_Core::get($native_task['id']);$file=PLA_Core::get($native_done['data']['tool_result']['file']??0);
+        verify($native_done['state']==='needs_review'&&$file&&$file['data']['office_kind']===$kind&&$file['data']['origin_task']===$native_task['id']&&$file['data']['office_status']==='verified','PLA-009 AI tool creates verified '.$kind.' without bypassing Quality Gate');
+        if($kind==='sheets')verify($office_payload['values'][0][3]==='=1+1','PLA-014 AI Sheets text uses RAW, not formula execution');
+    }
+    verify($native_creates===3&&$office_writes===$native_before+3,'PLA-009 each approved native tool creates and writes once');
+    $office_kind='docs';$office_expected='Reconcile native fixture';$office_mode='mismatch';
+    $native_uncertain=$make_native('docs',$office_expected);$approve_native($native_uncertain);PLA_Core::run($native_uncertain['id']);
+    verify(PLA_Core::get($native_uncertain['id'])['state']==='interrupted'&&$native_creates===4,'PLA-009 native mismatch requires read-only reconciliation');
+    $office_mode='normal';
+    ok(request('POST','/task-plan/'.$native_uncertain['id'].'/tool-reconcile',['confirm_read_only'=>true]));
+    PLA_Core::run($native_uncertain['id']);
+    verify(PLA_Core::get($native_uncertain['id'])['state']==='needs_review'&&$native_creates===4&&$office_writes===$native_before+4,'PLA-009 native reconciliation verifies existing file without replay');
+    $office_expected='Revoked native fixture';$native_revoked=$make_native('docs',$office_expected);$approve_native($native_revoked);
+    $revoke_native=true;PLA_Core::run($native_revoked['id']);$revoke_native=false;
+    $revoked_native_task=PLA_Core::get($native_revoked['id']);$revoked_native_file=PLA_Objective_Tools::office_record($revoked_native_task['data']);
+    verify($native_creates===5&&$office_writes===$native_before+4&&$revoked_native_task['state']==='interrupted'&&$revoked_native_file['data']['office_status']==='needs_review','PLA-014 revoke during document creation stops native content write');
+    remove_filter('pre_http_request',$office_mock,11);remove_filter('pre_http_request',$native_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];
     verify(request('POST','/objective-plan',array_replace($plan_request,['share_planning'=>false]))->get_status()===403,'PLA-008 AI planner requires explicit sharing consent');

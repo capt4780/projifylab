@@ -117,7 +117,7 @@ final class PLA_Office {
         }
         return $result;
     }
-    static function sheet_grid(string $fid,array $headers,bool $expand=false) {
+    static function sheet_grid(string $fid,array $headers,bool $expand=false,?callable $authorize=null) {
         $url='https://sheets.googleapis.com/v4/spreadsheets/'.rawurlencode($fid);
         $response=PLA_Core::request($url.'?fields=sheets(properties(sheetId,index,sheetType,gridProperties))','GET',$headers,null,15);
         if(is_wp_error($response))return $response;
@@ -129,6 +129,7 @@ final class PLA_Office {
         $rows=$sheet['gridProperties']['rowCount'];$cols=$sheet['gridProperties']['columnCount'];
         if($rows<100||$cols<30){
             if(!$expand)return PLA_Core::err('Kích thước trang tính đã thay đổi.',409);
+            if($authorize&&!$authorize())return PLA_Core::err('Quyền ghi công cụ đã thay đổi.',403);
             $resize=PLA_Core::request($url.':batchUpdate','POST',$headers,wp_json_encode(['requests'=>[['updateSheetProperties'=>[
                 'properties'=>['sheetId'=>$sheet['sheetId'],'gridProperties'=>['rowCount'=>max(100,$rows),'columnCount'=>max(30,$cols)]],
                 'fields'=>'gridProperties(rowCount,columnCount)'
@@ -163,7 +164,7 @@ final class PLA_Office {
             return ['file'=>$id,'status'=>$meta['office_status']];
         });
     }
-    static function create($request){
+    static function create($request,?callable $authorize=null){
         $x=$request->get_json_params()??[];
         $project=(int)($x['project']??0);
         $scope=PLA_Advanced::project($project);
@@ -173,7 +174,7 @@ final class PLA_Office {
         $key=$x['request_key']??wp_generate_uuid4();
         if(!is_string($key)||!wp_is_uuid($key,4))return PLA_Core::err('Mã yêu cầu không hợp lệ.',422);
         $hash=self::digest($data);
-        return PLA_Workspace::locked('office:'.$project, function()use($project,$scope,$kind,$title,$data,$key,$hash){
+        return PLA_Workspace::locked('office:'.$project, function()use($project,$scope,$kind,$title,$data,$key,$hash,$authorize){
             global $wpdb;
             $table=PLA_Core::table();
             $existing=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$project,$key),ARRAY_A));
@@ -182,12 +183,20 @@ final class PLA_Office {
                     ($existing['data']['content_sha256']??'')!==$hash)return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.',409);
                 return ['file'=>$existing['id'],'drive_id'=>$existing['data']['drive_id']??'','status'=>$existing['data']['office_status']];
             }
+            if($authorize&&!$authorize())return PLA_Core::err('Quyền ghi công cụ đã thay đổi.',403);
             $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+            if($authorize&&!$authorize())return PLA_Core::err('Quyền ghi công cụ đã thay đổi.',403);
             $folder=PLA_Core::drive_folder($token,$scope[1],$scope[0]);if(is_wp_error($folder))return $folder;
+            if($authorize&&!$authorize())return PLA_Core::err('Quyền ghi công cụ đã thay đổi.',403);
             $meta=['category'=>'artifact','mime'=>self::MIME[$kind],'office_kind'=>$kind,'office_status'=>'creating',
                 'content_sha256'=>$hash,'request_key'=>$key];
             $idx=PLA_Core::create('file',$project,$title,$meta,'active',$key);
             if(!$idx)return PLA_Workspace::write_error();
+            if($authorize&&!$authorize()){
+                $meta['office_status']='creation_unconfirmed';$meta['error']='Quyền đã thu hồi trước khi tạo.';
+                if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
+                return ['file'=>$idx,'drive_id'=>'','status'=>$meta['office_status']];
+            }
             $file=PLA_Core::drive($token,'drive/v3/files?fields=id,webViewLink','POST',
                 wp_json_encode(['name'=>$title,'mimeType'=>self::MIME[$kind],'parents'=>[$folder]]));
             if(is_wp_error($file)||!is_string($file['id']??null)||$file['id']===''){
@@ -199,8 +208,13 @@ final class PLA_Office {
             if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
             $plan=self::plan($kind,$fid,$data);
             $headers=['Authorization'=>'Bearer '.$token,'Content-Type'=>'application/json'];
+            if($authorize&&!$authorize()){
+                $meta['office_status']='needs_review';$meta['error']='Quyền ghi đã thu hồi; không điền nội dung.';
+                if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
+                return ['file'=>$idx,'drive_id'=>$fid,'status'=>$meta['office_status']];
+            }
             if($kind==='sheets'){
-                $grid=self::sheet_grid($fid,$headers,true);
+                $grid=self::sheet_grid($fid,$headers,true,$authorize);
                 if(is_wp_error($grid)){
                     $meta['office_status']='needs_review';$meta['error']='Chưa xác nhận được kích thước trang tính. Không tự ghi lại.';
                     if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
@@ -208,6 +222,11 @@ final class PLA_Office {
                 }
                 $meta['sheet_id']=$grid;
                 if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
+            }
+            if($authorize&&!$authorize()){
+                $meta['office_status']='needs_review';$meta['error']='Quyền ghi đã thu hồi; không điền nội dung.';
+                if(!PLA_Core::update($idx,$meta))return PLA_Workspace::write_error();
+                return ['file'=>$idx,'drive_id'=>$fid,'status'=>$meta['office_status']];
             }
             $write=PLA_Core::request($plan['url'],$plan['method'],$headers,wp_json_encode($plan['body']),20);
             // Reconcile even a timeout: never retry insertText blindly.

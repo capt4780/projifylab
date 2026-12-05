@@ -244,3 +244,10 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Chủ sở hữu xem chính xác nội dung, định dạng và checksum rồi duyệt hoặc bỏ qua; duyệt được gắn digest, task, dự án, R và byte nội dung. Kiểm tra lại quyền nhân sự, tiền đề, bàn giao và phạm vi trước khi ghi.
 - Worker cấp ID Drive trước, lưu intent rồi thực thi ghi file mới và đọc lại kiểm tra SHA-256. Nếu mất phản hồi, đối soát bằng cùng ID chỉ đọc, không phát lại POST. Sản phẩm chỉ đăng ký khi đã xác minh; tác vụ vẫn cần bằng chứng và nghiệm thu. Quá trình bị gián đoạn có thể cần đối soát thủ công; thu hồi không xóa dữ liệu đã ghi.
 - Chưa tự cấp quyền cho kế hoạch AI, chưa thực thi GitHub/Google Workspace native qua engine, chưa có kiểm thử API thật.
+
+### AI Tool Execution — Google Workspace native
+
+- Hồ sơ Công cụ cấp quyền Workspace độc lập với quyền tạo file văn bản. Tác vụ tự động có thể bật quyền đề xuất Docs (văn bản), Sheets (JSON mảng dòng), Slides (JSON title/body), tối đa 16.000 byte. AI chỉ chọn một công cụ có trong danh sách được cấp.
+- Chủ sở hữu duyệt đúng digest chứa cả SHA bản nháp và digest nội dung chuẩn hóa. Worker lưu request key trước khi tạo; dùng native Office API, Sheets RAW, kiểm tra quyền trước tạo file/resize/điền nội dung và đọc lại xác minh.
+- Nếu tạo hoặc ghi chưa xác nhận, không tự phát lại. Đối soát chỉ đọc theo file đã ghi nhận bằng request key. Khi chưa xác định ID từ nhà cung cấp, cần đối chiếu ngoài ứng dụng; không tạo bản trùng. Thu hồi quyền trong lúc tạo sẽ chặn các thao tác điền nội dung tiếp theo.
+- Kết quả xác minh được liên kết vào tác vụ, file native nằm trong Kho kiến thức; vẫn cần Quality Gate và nghiệm thu. Chưa có chỉnh sửa tài liệu native bất kỳ, tự tích hợp GitHub, hoặc nghiệm thu API thật.
