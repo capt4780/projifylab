@@ -76,7 +76,7 @@ final class PLA_Developer_Studio {
     private static function read(string $token,string $file) {
         return PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($file).'?alt=media','GET',['Authorization'=>'Bearer '.$token],null,15,false,self::MAX_JSON+1);
     }
-    static function save(int $project,int $id,array $x) {
+    static function save(int $project,int $id,array $x,?callable $authorize=null,bool $read_only=false) {
         $title=PLA_Core::text($x['title']??'',180);$key=$x['request_key']??null;$base=$x['base_version']??null;
         if(!$title||!is_string($key)||!wp_is_uuid($key,4)||!is_int($base)||$base<0||(!$id&&$base!==0))
             return PLA_Core::err('Cần tên, mã yêu cầu và phiên bản gốc hợp lệ.',422);
@@ -84,7 +84,7 @@ final class PLA_Developer_Studio {
         if(!is_int($snapshot)||$snapshot<0||($restore&&$snapshot))return PLA_Core::err('Nguồn GitHub không hợp lệ.',422);
         if(!is_int($restore)||$restore<0||($restore&&(!$id||$restore>=$base||($x['confirm']??null)!==true)))
             return PLA_Core::err('Chọn phiên bản cũ và xác nhận khôi phục.',422);
-        return PLA_Workspace::locked('code-bundle:'.$project,function()use($project,$id,$title,$key,$base,$restore,$snapshot,$x){
+        return PLA_Workspace::locked('code-bundle:'.$project,function()use($project,$id,$title,$key,$base,$restore,$snapshot,$x,$authorize,$read_only){
             global $wpdb;$table=PLA_Core::table();
             $scope=PLA_Advanced::project($project);if(!$scope)return PLA_Core::err('Dự án không khả dụng.',404);
             $node=$id?self::target($id,$project):null;
@@ -108,6 +108,7 @@ final class PLA_Developer_Studio {
                 foreach($node['data']['versions']??[] as $v)if(($v['request_key']??'')===$key){
                     if($v['sha256']!==$sha||$v['version']!==$base+1||($v['title']??'')!==$title||($v['restored_from']??0)!==$restore||($v['github_origin']??null)!==$origin)
                         return PLA_Core::err('Mã yêu cầu đã dùng cho dữ liệu khác.',409);
+                    if($read_only||$authorize){$verified=self::load($node,$v['version']);if(is_wp_error($verified))return $verified;}
                     return $node;
                 }
                 if($node['data']['version']!==$base)return PLA_Core::err('Có phiên bản mới. Mở lại gói mã.',409);
@@ -115,7 +116,9 @@ final class PLA_Developer_Studio {
             if($base>=self::MAX_REVISIONS)return PLA_Core::err('Gói đạt 30 phiên bản; tạo gói mới để tiếp tục.',409);
             // Reserve a durable local index before any remote write, so a timed-out upload
             // can be reconciled by its exact Drive ID on an explicit retry.
+            if($authorize&&!$authorize())return PLA_Core::err('Quyền tạo gói mã không còn hiệu lực.',403);
             if(!$node){
+                if($read_only)return PLA_Core::err('Chưa có gói mã để đối soát.',409);
                 $id=PLA_Core::create('code_bundle',$project,$title,['version'=>0,'versions'=>[]],'active',$key);
                 if(!$id)return PLA_Workspace::write_error();
                 $node=PLA_Core::get($id);
@@ -127,6 +130,7 @@ final class PLA_Developer_Studio {
                 if($rev['kind']!=='code_revision'||$rev['state']!=='pending'||($rev['data']['intent']??null)!==$intent)
                     return PLA_Core::err('Lần lưu trước không khớp yêu cầu.',409);
             }else{
+                if($read_only)return PLA_Core::err('Chưa có phiên bản để đối soát.',409);
                 $rid=PLA_Core::create('code_revision',$id,'v'.($base+1),['intent'=>$intent],'pending',$key);
                 if(!$rid)return PLA_Workspace::write_error();
                 $rev=PLA_Core::get($rid);
@@ -134,7 +138,8 @@ final class PLA_Developer_Studio {
             $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
             $meta=$rev['data'];
             if(empty($meta['drive_id'])){
-                $folder=PLA_Core::drive_folder($token,$scope[1],$scope[0]);if(is_wp_error($folder))return $folder;
+                if($read_only)return PLA_Core::err('Chưa có Drive ID; không tạo lại.',409);
+                $folder=PLA_Core::drive_folder($token,$scope[1],$scope[0],$authorize);if(is_wp_error($folder))return $folder;
                 $ids=PLA_Core::drive($token,'drive/v3/files/generateIds?count=1&space=drive');
                 if(is_wp_error($ids))return $ids;
                 $file=$ids['ids'][0]??null;
@@ -144,6 +149,8 @@ final class PLA_Developer_Studio {
             }
             $file=$meta['drive_id'];$remote=self::read($token,$file);
             if(is_wp_error($remote)&&($remote->get_error_data()['remote_status']??null)===404){
+                if($read_only)return $remote;
+                if($authorize&&!$authorize())return PLA_Core::err('Quyền ghi mã đã bị thu hồi.',403);
                 $uploaded=PLA_Core::drive_file($token,'SRC-'.$id.'-v'.($base+1).'.json','application/json',$raw,$meta['folder'],'',$file);
                 if(is_wp_error($uploaded)&&empty($uploaded->get_error_data()['uncertain'])&&($uploaded->get_error_data()['remote_status']??null)!==409)return $uploaded;
                 $remote=self::read($token,$file);

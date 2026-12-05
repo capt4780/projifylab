@@ -251,3 +251,9 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 - Chủ sở hữu duyệt đúng digest chứa cả SHA bản nháp và digest nội dung chuẩn hóa. Worker lưu request key trước khi tạo; dùng native Office API, Sheets RAW, kiểm tra quyền trước tạo file/resize/điền nội dung và đọc lại xác minh.
 - Nếu tạo hoặc ghi chưa xác nhận, không tự phát lại. Đối soát chỉ đọc theo file đã ghi nhận bằng request key. Khi chưa xác định ID từ nhà cung cấp, cần đối chiếu ngoài ứng dụng; không tạo bản trùng. Thu hồi quyền trong lúc tạo sẽ chặn các thao tác điền nội dung tiếp theo.
 - Kết quả xác minh được liên kết vào tác vụ, file native nằm trong Kho kiến thức; vẫn cần Quality Gate và nghiệm thu. Chưa có chỉnh sửa tài liệu native bất kỳ, tự tích hợp GitHub, hoặc nghiệm thu API thật.
+
+### AI Developer Execution — gói mã mới
+
+- Hồ sơ nhân sự > Công cụ: quyền tạo gói mã mặc định tắt, độc lập với Drive văn bản và Workspace. Tác vụ tự động phải bật quyền tương ứng. AI chỉ đề xuất JSON mảng `path/content` tối đa 16.000 byte; dùng bộ kiểm tra đường dẫn, trùng tên và UTF-8 của Developer Studio.
+- Chủ sở hữu duyệt đúng digest bản nháp và checksum gói mã chuẩn hóa. Worker giữ request key cố định, kiểm tra quyền trước tạo thư mục và ghi, lưu phiên bản v1 vào Drive, đọc lại SHA-256 rồi liên kết ID gói với tác vụ. Gói nằm trong Developer Studio của dự án. Việc mất phản hồi chỉ được đối soát đọc lại theo intent đã lưu, không tự tạo hay tải lên bản trùng.
+- Chỉ tạo gói mới, chưa sửa gói cũ từ AI, chưa thực thi mã hay tạo commit GitHub từ tác vụ. Không chuyển trạng thái tác vụ thành done; vẫn phải có Quality Gate và nghiệm thu. Chưa kiểm thử API thật.

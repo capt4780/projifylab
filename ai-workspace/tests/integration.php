@@ -945,6 +945,44 @@ try {
     $revoked_native_task=PLA_Core::get($native_revoked['id']);$revoked_native_file=PLA_Objective_Tools::office_record($revoked_native_task['data']);
     verify($native_creates===5&&$office_writes===$native_before+4&&$revoked_native_task['state']==='interrupted'&&$revoked_native_file['data']['office_status']==='needs_review','PLA-014 revoke during document creation stops native content write');
     remove_filter('pre_http_request',$office_mock,11);remove_filter('pre_http_request',$native_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
+    // AI source bundle is an independently permissioned, approved, immutable Developer Studio revision.
+    $code_plan=array_replace($auto_plan,['title'=>'Code tool fixture','depends_on'=>[],'allow_code_tool'=>true]);
+    verify(request('POST','/task-plan',$code_plan)->get_status()===403,'PLA-008 source tool defaults to denied');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true,'tool'=>'developer.create_code_bundle']));
+    verify(is_wp_error(PLA_Objective_Tools::proposal(['name'=>PLA_Objective_Tools::CODE,'title'=>'Unsafe','format'=>'bundle'],'[{"path":"../unsafe.php","content":"x"}]')),'PLA-009 source tool rejects traversal');
+    $code_draft=wp_json_encode([['path'=>'src/index.js','content'=>'export const answer = 42;'],['path'=>'README.md','content'=>'Fixture']]);
+    $make_code=function()use($code_plan,$code_draft){
+        $mock=function($pre,$args,$url)use($code_draft){
+            if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+            return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'source-tool-fixture','model'=>'test/source','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['draft'=>$code_draft,'tool'=>['name'=>'developer.create_code_bundle','title'=>'AI source','format'=>'bundle']])]]]])];
+        };
+        $id=ok(request('POST','/task-plan',$code_plan))['id'];
+        update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
+        add_filter('pre_http_request',$mock,11,3);PLA_Core::run($id);remove_filter('pre_http_request',$mock,11);
+        $task=PLA_Core::get($id);
+        verify($task['state']==='needs_review'&&$task['data']['stage']==='tool_proposed','PLA-008 source proposal requires approval');
+        return $task;
+    };
+    set_transient('pla_google_access','fixture-drive-token',60);$drive_mode='online';
+    add_filter('pre_http_request',$drive,20,3);add_filter('pre_http_request',$tool_drive_fixture,21,3);
+    $source_before=$upload_attempts;
+    $code_task=$make_code();
+    verify($upload_attempts===$source_before,'PLA-008 no code upload before approval');
+    $approved_code=$approve_native($code_task);
+    verify($approved_code['data']['stage']==='tool_code_create'&&wp_is_uuid($approved_code['data']['tool_intent']['request_key'],4),'PLA-008 durable source intent');
+    PLA_Core::run($code_task['id']);PLA_Core::run($code_task['id']);
+    $code_done=PLA_Core::get($code_task['id']);$bundle=PLA_Core::get($code_done['data']['tool_result']['bundle']??0);
+    verify($code_done['state']==='needs_review'&&$bundle&&$bundle['kind']==='code_bundle'&&$bundle['data']['version']===1&&$bundle['data']['versions'][0]['sha256']===$code_done['data']['tool_proposal']['content_sha256']&&$upload_attempts===$source_before+1,'PLA-009 approved AI source creates one verified Studio revision; Quality Gate remains');
+    $code_uncertain=$make_code();$approve_native($code_uncertain);$tool_read_fail=true;PLA_Core::run($code_uncertain['id']);
+    verify(PLA_Core::get($code_uncertain['id'])['state']==='interrupted'&&$upload_attempts===$source_before+2,'PLA-008 source readback outage interrupts');
+    $tool_read_fail=false;ok(request('POST','/task-plan/'.$code_uncertain['id'].'/tool-reconcile',['confirm_read_only'=>true]));
+    PLA_Core::run($code_uncertain['id']);
+    verify(PLA_Core::get($code_uncertain['id'])['state']==='needs_review'&&$upload_attempts===$source_before+2,'PLA-009 source reconcile reads exact Drive bytes without replay');
+    $code_denied=$make_code();$approve_native($code_denied);
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false,'tool'=>'developer.create_code_bundle']));
+    PLA_Core::run($code_denied['id']);
+    verify(PLA_Core::get($code_denied['id'])['state']==='interrupted'&&$upload_attempts===$source_before+2,'PLA-014 revoked source grant blocks external write');
+    remove_filter('pre_http_request',$tool_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];
     verify(request('POST','/objective-plan',array_replace($plan_request,['share_planning'=>false]))->get_status()===403,'PLA-008 AI planner requires explicit sharing consent');
