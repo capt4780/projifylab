@@ -2027,6 +2027,7 @@ try {
     $octx=json_decode($native_calls[0]['messages'][1]['content'],true)['context']['attachments'][0];
     verify(PLA_Core::get($ot)['state']==='done'&&$octx['content']===$exdoc&&$octx['basis']==='owner_selected_ooxml_text_only'&&!str_contains(wp_json_encode($native_calls[0]),base64_encode($doc)),'PLA-004 Office sends only confirmed extracted text');
     $nt=ok(request('POST','/chat',array_replace($base,['request_key'=>wp_generate_uuid4(),'attachment_refs'=>[$pr,$ir]])))['task'];PLA_Core::run($nt);
+    $native_task=PLA_Core::get($nt);verify(count($native_calls)===2,'PLA-004 native dispatch state: '.$native_task['state'].'; error: '.($native_task['data']['error']??'').' ; model: '.($native_task['data']['attempted_model']??''));
     $payload=$native_calls[1];$parts=$payload['messages'][1]['content'];
     verify(PLA_Core::get($nt)['state']==='done'&&array_column($parts,'type')===['text','text','file','text','image_url']&&$parts[2]['file']['file_data']===$pp['data_uri']&&$parts[4]['image_url']['url']===$ip['data_uri']&&$payload['plugins']===[['id'=>'file-parser','pdf'=>['engine'=>'native']]],'PLA-004 sends exact PDF/image in native content parts, explicit native parser');
     verify(!str_contains(wp_json_encode(PLA_Core::get($nt)),'data:application/pdf')&&!str_contains(wp_json_encode(PLA_Core::get($nt)),'data:image/png'),'PLA-004 binary contents not persisted in task');
