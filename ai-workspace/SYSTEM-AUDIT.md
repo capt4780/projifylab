@@ -1,12 +1,12 @@
 # ProjifyLab — System Audit
 
-**Phát hành v1.0.0: BLOCKED.** Báo cáo rà soát hiện tại không phải chứng nhận toàn bộ chức năng. Baseline CI đã xác minh: `7e22f1072214e9b98777da5fdf59206931fd3295`, [run 47635121405](https://github.com/capt4780/projifylab/actions/runs/47635121405). Các thay đổi sau baseline cần CI riêng. Kết quả provider giả lập không phải nghiệm thu live.
+**Phát hành v1.0.0: BLOCKED.** Báo cáo rà soát hiện tại không phải chứng nhận toàn bộ chức năng. Baseline CI đã xác minh: `9c100d112a57f267876103da299a136f59b99acd`, [run 47636509462](https://github.com/capt4780/projifylab/actions/runs/47636509462). Các thay đổi sau baseline cần CI riêng. Kết quả provider giả lập không phải nghiệm thu live.
 
 | Mã | Phần đã có | Còn thiếu |
 |---|---|---|
 | PLA-001 | Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con | Vòng đời tác vụ và mọi kiểu đối tượng |
 | PLA-002 | Wizard, nháp, nguồn được phép, duyệt trước kích hoạt | Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng |
-| PLA-003 | UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công theo hồ sơ và tải dự án (CI #79); lịch sử bằng chứng thực thi (CI #80); ứng viên bộ đề giả lập theo chức danh, chấm máy chủ và phản biện chéo | Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn |
+| PLA-003 | UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công theo hồ sơ và tải dự án (CI #79); lịch sử bằng chứng thực thi (CI #80); bộ đề giả lập theo chức danh (CI #81); ứng viên kiến thức riêng có pin và consent cho một R | Quyền, quan hệ, retrieval Drive chuyên sâu và benchmark chuyên môn |
 | PLA-004 | Chat, @agent, tiến trình checkpoint | Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat |
 | PLA-005 | Benchmark JSON, chọn model dựa bằng chứng, đối chứng và kiểm định song song cURL multi (CI 47279866286 đạt); ứng viên họp song song tối đa 2 lượt cùng vòng | Song song các tác vụ khác, benchmark chuyên ngành và API thật |
 | PLA-006 | Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive, đọc archive theo đoạn, giải phóng bản sao có xác nhận và restore | Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ, backup/restore thật, retrieval lịch sử dài hạn vào AI |
@@ -27,3 +27,7 @@ Manifest CI ghi mã nguồn, checksum, trạng thái chỉ dành cho CI và tr�
 Lượt audit này bổ sung kiểm soát yêu cầu khóa: nếu yêu cầu không có đủ trong ngữ cảnh AI hoặc thay đổi giữa các checkpoint, không được báo ai_review_pass. Không mở rộng quyền chia sẻ hay gửi yêu cầu riêng tư. 
 
 Các blocker live: OpenRouter, Google OAuth/Workspace, GitHub App staging, staging deployment/rollback, kiểm định bảo mật và hiệu năng. Xem [release-audit.json](release-audit.json). Tiếp tục phát triển các mục còn thiếu, không gắn tag v1.0.0 chỉ vì CI đạt.
+
+### Kiến thức riêng — ứng viên tiếp theo
+
+Tab Kiến thức cung cấp ghi chú văn bản ngắn theo nhân sự và dự án (50 ghi chú/nhân sự, 4.000 ký tự/ghi chú, 10 phiên bản cũ). Không lập chỉ mục embedding hay đưa vào chat/họp/planner. Chủ sở hữu cấp quyền, chọn tối đa 3 phiên bản và xác nhận gửi OpenRouter trong tác vụ một R; chỉ GPT/Gemini, không tool, không nhận bàn giao, không chạy song song. Kiểm tra quyền trước và sau lượt AI; thu hồi không thể thu lại dữ liệu đã được gửi, nhưng không lưu kết quả nếu quyền thay đổi trong lượt. Bản nháp có thể chứa dữ liệu nguồn; chủ sở hữu quyết định chia sẻ tiếp qua nghiệm thu. Ghi chú nhỏ lưu WordPress, chưa phải kho file dài hạn trên Drive. CI với mock chưa tương đương nghiệm thu API thật.

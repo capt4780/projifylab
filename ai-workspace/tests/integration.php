@@ -2287,6 +2287,51 @@ try {
     remove_filter('pre_http_request',$pf_fixture,11);
     update_option(PLA_Preflight::OPTION,$pf_old,false);
     delete_transient('pla_google_access');
+    // Personal knowledge: private by default, explicit pin, no parallel/tools, revoked at execution.
+    $kn_ent=PLA_Core::create('enterprise',0,'Knowledge fixture',['ai_allowed'=>true]);
+    $kn_agent=PLA_Core::create('agent',$kn_ent,'Writer',['code'=>'PLA-CRE99']);
+    $kn_other=PLA_Core::create('agent',$kn_ent,'Reviewer',['code'=>'PLA-EXE99']);
+    $kn_project=PLA_Core::create('project',$kn_ent,'Knowledge project',['team'=>[$kn_agent,$kn_other]]);
+    $kn_project2=PLA_Core::create('project',$kn_ent,'Other project',['team'=>[$kn_agent]]);
+    $kn_conv=PLA_Core::create('conversation',$kn_project,'Knowledge conversation',[]);
+    $kn_path='/agent-knowledge/'.$kn_agent;$kn_scope=['enterprise'=>$kn_ent,'project'=>$kn_project];
+    $kn_input=$kn_scope+['title'=>'Reference','source'=>'Fixture handbook','content'=>'KNOWLEDGE_PRIVATE_SENTINEL'];
+    $kn=ok(request('POST',$kn_path,$kn_input));
+    verify(!$kn['data']['share_ai']&&count(ok(request('GET',$kn_path,[],$kn_scope))['notes'])===1,'PLA-003 private knowledge defaults to no AI');
+    verify(ok(request('GET',$kn_path,[],['enterprise'=>$kn_ent,'project'=>$kn_project2]))['notes']===[]&&
+        ok(request('GET','/agent-knowledge/'.$kn_other,[],$kn_scope))['notes']===[]&&request('GET',$kn_path,[],['enterprise'=>$foreign,'project'=>$foreign_project])->get_status()===404,'PLA-003 notes scoped to agent, project and enterprise');
+    wp_set_current_user($other);verify(request('GET',$kn_path,[],$kn_scope)->get_status()===403,'PLA-014 knowledge owner only');wp_set_current_user($owner);
+    verify(is_wp_error(PLA_Agent_Knowledge::resolve([$kn['pin']],$kn_agent,$kn_project,$kn_ent)),'PLA-003 private pin denied');
+    $kn_edit=$kn_input+['id'=>$kn['pin']['id'],'expected'=>$kn['pin'],'share_ai'=>true];
+    $kn2=ok(request('POST',$kn_path,$kn_edit));
+    verify($kn2['pin']['version']===2&&$kn2['data']['history'][0]['pin']===$kn['pin']&&request('POST',$kn_path,$kn_edit)->get_status()===409,'PLA-003 history plus optimistic version check');
+    verify(is_wp_error(PLA_Agent_Knowledge::resolve([$kn2['pin']],$kn_other,$kn_project,$kn_ent))&&is_wp_error(PLA_Agent_Knowledge::resolve([$kn2['pin']],$kn_agent,$kn_project2,$kn_ent))&&is_wp_error(PLA_Agent_Knowledge::resolve([$kn['pin']],$kn_agent,$kn_project,$kn_ent)),'PLA-003 reject other R, other project and stale version');
+    $kn_cfg=get_option('pla_advanced');$kn_base=get_option('pla_config');
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['models'=>'openai/gpt-4.1-mini','paused'=>false,'daily_calls'=>10000]),false);
+    update_option('pla_config',array_replace(PLA_Core::config(),['model'=>'openai/gpt-4.1-mini']),false);
+    $kn_task=['conversation'=>$kn_conv,'title'=>'Knowledge draft','raci'=>['R'=>[$kn_agent],'A'=>[$kn_agent]],'criteria'=>[['field'=>'failures','op'=>'equals','value'=>0]],'auto_execute'=>true,'share_execution'=>true,'instructions'=>'Summarize selected reference','knowledge_refs'=>[$kn2['pin']],'share_knowledge'=>true];
+    verify(request('POST','/task-plan',array_replace($kn_task,['share_knowledge'=>false]))->get_status()===403&&
+        request('POST','/task-plan',$kn_task+['receive_handoffs'=>true])->get_status()===403&&
+        request('POST','/task-plan',array_replace($kn_task,['raci'=>['R'=>[$kn_other],'A'=>[$kn_other]]]))->get_status()===409,'PLA-003 task selection requires consent, isolated execution and exact R');
+    $kn_queue=function($body){$n=ok(request('POST','/task-plan',$body));PLA_Core::update($n['id'],array_replace($n['data'],['stage'=>'objective_draft']),'queued');return $n['id'];};
+    $kn_calls=[];$kn_revoke=false;
+    $kn_mock=function($pre,$args,$url)use(&$kn_calls,&$kn_revoke,$kn2,$kn_input,$kn_path){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $kn_calls[]=json_decode($args['body'],true);
+        if($kn_revoke)ok(request('POST',$kn_path,$kn_input+['id'=>$kn2['pin']['id'],'expected'=>$kn2['pin'],'share_ai'=>false]));
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'knowledge-fixture','model'=>'openai/gpt-4.1-mini','usage'=>['total_tokens'=>5],'choices'=>[['message'=>['content'=>'Knowledge fixture output']]]])];
+    };
+    add_filter('pre_http_request',$kn_mock,18,3);
+    $kn_id=$kn_queue($kn_task);PLA_Core::run($kn_id);
+    $kn_sent=json_decode($kn_calls[0]['messages'][1]['content'],true);
+    verify(count($kn_calls)===1&&$kn_sent['selected_knowledge'][0]['content']===$kn_input['content']&&
+        PLA_Core::get($kn_id)['state']==='needs_review'&&!str_contains(wp_json_encode(PLA_Core::get($kn_id)),$kn_input['content']),'PLA-003 exact note dispatched only to R; only pins persisted on task');
+    $kn_id2=$kn_queue($kn_task);$kn_id3=$kn_queue($kn_task);$kn_revoke=true;PLA_Core::run($kn_id2);PLA_Core::run($kn_id3);
+    verify(count($kn_calls)===2&&PLA_Core::get($kn_id2)['state']==='failed'&&empty(PLA_Core::get($kn_id2)['data']['draft'])&&PLA_Core::get($kn_id3)['state']==='failed','PLA-003 revocation during call discards result; queued pin cannot make a further network call');
+    verify(!str_contains(wp_json_encode(PLA_Advanced::context(PLA_Core::get($kn_project),PLA_Core::get($kn_ent),PLA_Core::get($kn_conv),'Knowledge')),$kn_input['content'])&&
+        request('GET','/items',[],['kind'=>'agent_knowledge','parent'=>$kn_agent])->get_status()===400,'PLA-003 notes excluded from ordinary context and generic items');
+    remove_filter('pre_http_request',$kn_mock,18);
+    update_option('pla_advanced',$kn_cfg,false);update_option('pla_config',$kn_base,false);
 } finally {
     wp_set_current_user($owner);
     remove_filter('pre_http_request',$network,10);

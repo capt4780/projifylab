@@ -14,7 +14,7 @@ final class PLA_Objective_Parallel {
         if($task['kind']!=='task'||$task['state']!==$state||($d['type']??'')!=='objective'||($d['stage']??'')!=='objective_draft'||
             empty($d['auto_execute'])||empty($d['require_signoff'])||count($d['raci']['R']??[])!==1||
             !empty($d['not_before'])||!empty($d['parallel_dispatch'])||!empty($d['model_override']))return null;
-        foreach(['code_pin','repair','allow_drive_tool','allow_office_tool','allow_code_tool'] as $key)if(!empty($d[$key]))return null;
+        foreach(['knowledge_refs','code_pin','repair','allow_drive_tool','allow_office_tool','allow_code_tool'] as $key)if(!empty($d[$key]))return null;
         $chain=PLA_Objective_Tasks::validate_execution($task);
         if(is_wp_error($chain)||!PLA_Workspace::allows_ai($chain[2])||$chain[1]['id']!==($d['project']??null)||$chain[2]['id']!==($d['enterprise']??null))return null;
         $agent=PLA_Core::get($d['raci']['R'][0]);
