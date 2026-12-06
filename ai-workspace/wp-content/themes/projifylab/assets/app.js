@@ -890,7 +890,7 @@ async function openAgentKnowledge(id){
         <form id="agent-knowledge-recommend" class="stack card"><h3>Đề xuất kiến thức theo nhiệm vụ</h3><p class="muted">Tìm theo tiêu đề, nhãn chuyên môn, nguồn và ghi chú. Không đọc hàng loạt Drive hay gọi AI; chỉ gợi ý nguồn được cấp quyền và còn hiệu lực.</p>
         <label>Mô tả nhiệm vụ<textarea name="query" maxlength="600" required placeholder="Ví dụ: quy trình chăm sóc khách hàng"></textarea></label>
         <button type="submit" class="btn">Tìm nguồn phù hợp</button>
-        <div id="knowledge-recommendations" aria-live="polite"></div></form>
+        <div id="knowledge-recommendations" aria-live="polite" tabindex="-1"></div></form>
         <form id="agent-knowledge-task" class="stack card"><h3>Giao tác vụ với kiến thức</h3><p class="muted">Chọn từ 1 đến 3 nguồn đang có quyền. Đầu ra có thể chứa nội dung đã chọn.</p>
         ${v.notes.filter(n=>n.availability==='available').map(n=>`<label class="checkline"><input type="checkbox" name="knowledge" value="${n.pin.id}"> ${esc(n.title)} · v${n.pin.version}</label>`).join('')||'<p>Chưa có nguồn được cấp quyền.</p>'}
         <button class="btn primary" type="submit">Lập tác vụ</button></form>
@@ -1288,6 +1288,7 @@ case 'agent-knowledge-recommend':{
         ${r.duplicate_count?`<p class="muted">Có ${r.duplicate_count} nguồn trùng nội dung.</p>`:''}
         ${r.title_conflict?'<p class="muted">Cùng tiêu đề nhưng khác nội dung: cần đối chiếu, không khẳng định mâu thuẫn.</p>':''}</div>`).join('')||'<p>Không tìm thấy nguồn phù hợp hoặc danh sách đã thay đổi.</p>'}
         <p class="muted">Loại trừ: ${x.excluded.expired} hết hạn, ${x.excluded.stale} metadata thay đổi, ${x.excluded.private} riêng tư, ${x.excluded.archived} lưu trữ.</p>`;
+    target.focus({preventScroll:true});
     // Move existing checkboxes to recommendation order, never change consent/selection.
     for(const r of [...available].reverse()){
         const label=Array.from(taskForm.querySelectorAll('input[name="knowledge"]')).find(el=>Number(el.value)===r.pin.id)?.closest('label');
