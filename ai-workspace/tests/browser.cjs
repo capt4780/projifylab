@@ -473,6 +473,30 @@ async function checkLayout(page, label) {
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:false});
         await page.unroute(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id));
         console.log('PASS PLA-UI scoped archive index and long content on mobile and desktop');
+        // Explicit carryover picker: same-project source, full preview, selection and removal.
+        const carrySource=await rest(page,'conversation','POST',{project:started.projects[0],title:'Carry source browser fixture'});
+        const carryText='Nội dung kế thừa '+('dài-'.repeat(100));
+        await page.route(url=>url.pathname.endsWith('/pla/v1/conversation-context/'+conversation.id),async route=>{
+            assert.equal(new URL(route.request().url()).searchParams.get('source'),String(carrySource.id));
+            return route.fulfill({json:{target:conversation.id,source:carrySource.id,messages:[{reference:{source:carrySource.id,message:420010,sha256:'c'.repeat(64)},role:'user',content:carryText,created:'2026-12-06 12:00:00',model:''}],max_messages:3,max_bytes:9000}});
+        });
+        await page.reload();await page.locator('.composer').waitFor();
+        await page.setViewportSize({width:320,height:640});
+        await page.getByRole('button',{name:'Kế thừa hội thoại',exact:true}).click();
+        const carryDialog=page.getByRole('dialog');
+        await carryDialog.getByText('Carry source browser fixture',{exact:true}).locator('..').getByRole('button',{name:'Xem tin nhắn'}).click();
+        await carryDialog.getByText(carryText,{exact:true}).waitFor();
+        await checkLayout(page,'Carry preview mobile');
+        await carryDialog.locator('input[name=carry]').check();
+        await carryDialog.locator('input[name=confirm]').check();
+        await carryDialog.getByRole('button',{name:'Dùng ngữ cảnh đã chọn'}).click();
+        await page.locator('.composer').getByText('1 tin nhắn kế thừa · yêu cầu tiếp theo',{exact:true}).waitFor();
+        await checkLayout(page,'Carry selection mobile');
+        await page.getByRole('button',{name:'Bỏ kế thừa'}).click();
+        assert.equal(await page.getByRole('button',{name:'Bỏ kế thừa'}).count(),0);
+        await page.setViewportSize({width:1440,height:900});
+        await page.unroute(url=>url.pathname.endsWith('/pla/v1/conversation-context/'+conversation.id));
+        console.log('PASS PLA-UI explicit conversation carryover picker');
         // Exercise real Developer Studio draft editing and isolated static preview.
         await page.reload();
         await page.locator('[data-act="nav"][data-id="artifacts"]').click();

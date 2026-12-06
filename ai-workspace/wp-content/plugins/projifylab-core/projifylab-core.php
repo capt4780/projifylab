@@ -263,7 +263,10 @@ final class PLA_Core {
         if(is_wp_error($reference))return $reference;
         $refs=PLA_Chat_Context::references($conversation,$input['attachment_refs']??null);
         if(is_wp_error($refs))return $refs;
+        $carry=PLA_Conversation_Context::references($conversation,$input['conversation_refs']??null);
+        if(is_wp_error($carry))return $carry;
         $extra=$reference?['archive_reference'=>$reference]:[];
+        if($carry)$extra['conversation_refs']=$carry;
         if($refs)$extra['attachment_refs']=$refs;
         $result = PLA_Workspace::enqueue($conversation, trim($text), (int)($input['agent'] ?? 0), $key,$extra);
         if (!is_wp_error($result)) PLA_Workspace::wake();
@@ -325,6 +328,10 @@ final class PLA_Core {
             return;
         }
         try {
+            if(!empty($data['conversation_refs'])&&is_wp_error(PLA_Conversation_Context::hydrate($chain[0]['id'],$data['conversation_refs']))){
+                unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);$data['stage']='context_invalid';
+                return PLA_Advanced::fail($id,$data,'Ngữ cảnh hội thoại nguồn đã đổi hoặc hết quyền.');
+            }
             if(!empty($data['archive_reference'])){
                 $cached=PLA_Memory_Store::cached_context($id,$chain[0]['id'],$data['archive_reference']);
                 if(is_wp_error($cached))return PLA_Advanced::fail($id,$data,'Lịch sử Drive đã chọn không còn hợp lệ; không gửi yêu cầu AI.');
@@ -593,6 +600,7 @@ require_once __DIR__.'/customer-simulation.php';
 require_once __DIR__.'/meetings.php';
 require_once __DIR__.'/chat-office.php';
 require_once __DIR__.'/chat-context.php';
+require_once __DIR__.'/conversation-context.php';
 require_once __DIR__.'/parallel-review.php';
 add_action('init', function () {
     if ((int)get_option('pla_schema', 0) < 3 && get_option('pla_owner')) {

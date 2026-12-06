@@ -127,12 +127,17 @@ final class PLA_Workspace {
                 $refs=PLA_Chat_Context::references($conversation,$extra['attachment_refs']);
                 if(is_wp_error($refs))return $refs;
             }
+            if(!empty($extra['conversation_refs'])){
+                $carry=PLA_Conversation_Context::references($conversation,$extra['conversation_refs']);
+                if(is_wp_error($carry))return $carry;
+            }
             if ($previous) {
                 if (($previous['data']['type']??'chat')!==($extra['type']??'chat')||
                     ($previous['data']['meeting_digest']??null)!==($extra['meeting_digest']??null)||
                     ($previous['data']['prompt'] ?? null) !== $text || (int)($previous['data']['requested_agent'] ?? 0) !== $agent ||
                     ($previous['data']['archive_reference']??null)!==($extra['archive_reference']??null)||
-                    ($previous['data']['attachment_refs']??[])!==($extra['attachment_refs']??[])) {
+                    ($previous['data']['attachment_refs']??[])!==($extra['attachment_refs']??[])||
+                    ($previous['data']['conversation_refs']??[])!==($extra['conversation_refs']??[])) {
                     return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.', 409);
                 }
                 return ['task' => $previous['id']];
@@ -162,6 +167,14 @@ final class PLA_Workspace {
                 unset($data['draft'], $data['result']);
                 $state = 'cancelled';
                 $answer = null;
+            }
+            if($current['state']!=='cancelling'&&!empty($current['data']['conversation_refs'])&&($answer!==null||$state==='queued')){
+                $chain=PLA_Core::chain($current['parent']);
+                if(!$chain||!self::allows_ai($chain[2])||is_wp_error(PLA_Conversation_Context::hydrate($current['parent'],$current['data']['conversation_refs']))){
+                    $data['error']='Ngữ cảnh hội thoại nguồn đã đổi hoặc hết quyền trong lúc thực thi.';
+                    unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);
+                    $data['stage']='context_invalid';$state='failed';$answer=null;
+                }
             }
             if ($answer !== null) {
                 $chain = PLA_Core::chain($current['parent']);

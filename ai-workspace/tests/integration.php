@@ -2394,6 +2394,47 @@ try {
     verify($kr_stale['excluded']['stale']===1&&!in_array($kd_note['pin'],array_column($kr_stale['recommendations'],'pin'),true),'PLA-003 changed Drive metadata excluded from discovery');
     remove_filter('pre_http_request',$kd_mock,18);delete_transient('pla_google_access');
 
+    // Same-project conversation carryover is exact, explicit and single-request.
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['mode'=>'quick','embedding_model'=>'','models'=>'openai/gpt-4.1-mini']),false);
+    $cc_source=PLA_Core::create('conversation',$kn_project,'Carry source',[]);
+    $cc_target=PLA_Core::create('conversation',$kn_project,'Carry target',[]);
+    $cc_other=PLA_Core::create('conversation',$kn_project2,'Carry foreign project',[]);
+    PLA_Core::message($cc_source,'user','CARRY_EXACT_SENTINEL');
+    PLA_Core::message($cc_source,'assistant','CARRY_SECOND_SENTINEL','openai/gpt-4.1-mini');
+    PLA_Core::message($cc_source,'user',str_repeat('a',4001));
+    $cc_path='/conversation-context/'.$cc_target;
+    $cc_preview=ok(request('GET',$cc_path,[],['source'=>$cc_source]));
+    verify(count($cc_preview['messages'])===2&&$cc_preview['messages'][0]['content']==='CARRY_EXACT_SENTINEL'&&
+        request('GET',$cc_path,[],['source'=>$cc_other])->get_status()===404&&request('GET',$cc_path,[],['source'=>$cc_target])->get_status()===404,
+        'PLA-006 same-project carry preview, complete bounded messages only');
+    wp_set_current_user($other);verify(request('GET',$cc_path,[],['source'=>$cc_source])->get_status()===403,'PLA-014 carry owner only');wp_set_current_user($owner);
+    $cc_ref=$cc_preview['messages'][0]['reference']+['confirm'=>true];
+    $cc_body=['conversation'=>$cc_target,'text'=>'Continue prior work','request_key'=>wp_generate_uuid4(),'conversation_refs'=>[$cc_ref]];
+    verify(request('POST','/chat',array_replace($cc_body,['conversation_refs'=>[array_replace($cc_ref,['confirm'=>false])]]))->get_status()===422&&
+        request('POST','/chat',array_replace($cc_body,['conversation_refs'=>[array_replace($cc_ref,['sha256'=>str_repeat('0',64)])]]))->get_status()===409&&
+        request('POST','/chat',array_replace($cc_body,['conversation_refs'=>[$cc_ref,$cc_ref]]))->get_status()===422,'PLA-006 explicit exact consent and duplicate rejection');
+    $cc_calls=[];$cc_revoke=false;
+    $cc_mock=function($pre,$args,$url)use(&$cc_calls,&$cc_revoke,$cc_source){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $cc_calls[]=json_decode(json_decode($args['body'],true)['messages'][1]['content'],true);
+        if($cc_revoke){$n=PLA_Core::get($cc_source);PLA_Core::update($cc_source,$n['data'],'archived');}
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'carry-fixture','model'=>'openai/gpt-4.1-mini','usage'=>['total_tokens'=>5],'choices'=>[['message'=>['content'=>'Carry fixture output']]]])];
+    };
+    add_filter('pre_http_request',$cc_mock,18,3);
+    $cc_task=ok(request('POST','/chat',$cc_body))['task'];
+    verify(ok(request('POST','/chat',$cc_body))['task']===$cc_task&&request('POST','/chat',array_replace($cc_body,['conversation_refs'=>[]]))->get_status()===409,'PLA-008 carry references bind idempotency');
+    PLA_Core::run($cc_task);
+    verify(count($cc_calls)===1&&$cc_calls[0]['context']['carried_history'][0]['content']==='CARRY_EXACT_SENTINEL'&&
+        !str_contains(wp_json_encode($cc_calls[0]),'CARRY_SECOND_SENTINEL')&&PLA_Core::get($cc_task)['state']==='done'&&
+        !str_contains(wp_json_encode(PLA_Core::get($cc_task)),'CARRY_EXACT_SENTINEL'),'PLA-006 exact selected context only, pins persisted');
+    $cc_plain=ok(request('POST','/chat',array_replace($cc_body,['request_key'=>wp_generate_uuid4(),'conversation_refs'=>[]])))['task'];PLA_Core::run($cc_plain);
+    verify(count($cc_calls)===2&&!isset($cc_calls[1]['context']['carried_history']),'PLA-006 no implicit carry to later requests');
+    $cc_rev=ok(request('POST','/chat',array_replace($cc_body,['request_key'=>wp_generate_uuid4()])))['task'];
+    $cc_revoke=true;PLA_Core::run($cc_rev);
+    verify(count($cc_calls)===3&&PLA_Core::get($cc_rev)['state']==='failed'&&empty(PLA_Core::get($cc_rev)['data']['answer_message'])&&
+        request('POST','/chat',array_replace($cc_body,['request_key'=>wp_generate_uuid4()]))->get_status()===404,
+        'PLA-006 source archive during provider call discards answer and blocks future usage');
+    remove_filter('pre_http_request',$cc_mock,18);
     update_option('pla_advanced',$kn_cfg,false);update_option('pla_config',$kn_base,false);
     // Project-specific RACI eligibility and descriptive organizational relations.
     $wp_project=PLA_Core::create('project',$kn_ent,'Policy project',['team'=>[$kn_agent,$kn_other]]);
