@@ -252,6 +252,25 @@ async function checkLayout(page, label) {
         await page.setViewportSize({width:1440,height:900});
         await checkLayout(page,'Objective tasks desktop');
         console.log('PASS PLA-UI objective RACI-VS, measured evidence and explicit signoff on mobile');
+        // Owner can edit a scoped matrix and see the policy revision using the real UI.
+        await page.locator('[data-act="nav"][data-id="workforce"]').first().click();
+        await page.getByRole('button',{name:'Ma trận quyền',exact:true}).click();
+        const policyDialog=page.getByRole('dialog');
+        await policyDialog.locator('#workforce-policy-form').waitFor();
+        await page.setViewportSize({width:390,height:844});
+        await policyDialog.locator('[data-policy-member]').first().locator('summary').click();
+        await checkLayout(page,'Workforce permission editor mobile');
+        await policyDialog.getByRole('button',{name:'Dùng gợi ý chức danh'}).first().click();
+        await policyDialog.locator('[name="confirm"]').check();
+        await policyDialog.getByRole('button',{name:'Lưu ma trận'}).click();
+        await policyDialog.locator('#workforce-policy-form').waitFor();
+        await policyDialog.getByText('Phiên bản',{exact:true}).waitFor();
+        // Wait for the persisted revision, not the original form.
+        await policyDialog.locator('.detailrow').filter({hasText:'Phiên bản'}).getByText('1',{exact:true}).waitFor();
+        const policy=await rest(page,'workforce-policy/'+started.projects[0]+'?enterprise='+started.enterprise);
+        assert.equal(policy.revision,1);assert.equal(policy.enabled,false);
+        await page.keyboard.press('Escape');
+        console.log('PASS PLA-UI workforce matrix editing and versioning');
         // Manual knowledge evolution with the real REST API, exact approval and rollback.
         const evoRecord=await rest(page,'records','POST',{project:started.projects[0],kind:'skill',title:'UI evolution fixture',content:'Original procedure',share_ai:false});
         await page.setViewportSize({width:390,height:844});

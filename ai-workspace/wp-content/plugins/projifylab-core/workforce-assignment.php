@@ -48,24 +48,27 @@ final class PLA_Workforce_Assignment {
         foreach($rank as $r)if($r['selected']===$original)return $r;
         return $rank[0];
     }
-    static function assign(array $steps,array $roster,array $load):array {
+    static function assign(array $steps,array $roster,array $load,?array $project=null):array {
         $profiles=[];foreach($roster as $a)$profiles[$a['id']]=self::profile($a);
+        $rprofiles=$project?array_filter($profiles,fn($id)=>in_array('R',PLA_Workforce_Policy::roles($project,$id),true),ARRAY_FILTER_USE_KEY):$profiles;
+        $vprofiles=$project?array_filter($profiles,fn($id)=>in_array('V',PLA_Workforce_Policy::roles($project,$id),true),ARRAY_FILTER_USE_KEY):$profiles;
         $counts=$load['known']?$load['counts']:[];
         $evidence=['version'=>1,'load_known'=>$load['known'],'steps'=>[],'profiles'=>[]];
         foreach($steps as &$step){
             $terms=array_slice(self::terms($step['title'].' '.$step['instructions']),0,160);
             $old=$step['raci']['R'][0];
-            $r=self::pick(self::candidates($profiles,$terms,$counts,$old),$old);
+            $r=self::pick(self::candidates($rprofiles,$terms,$counts,$old),$old);
             $v=null;
             if($step['critical']){
                 $old_v=$step['raci']['V'][0];
-                $rank=self::candidates($profiles,$terms,$counts,$old_v,$r['selected']);
+                $rank=self::candidates($vprofiles,$terms,$counts,$old_v,$r['selected']);
+                if(!$rank){$r=self::pick(self::candidates($rprofiles,$terms,$counts,$old,$old_v),$old);$rank=self::candidates($vprofiles,$terms,$counts,$old_v,$r['selected']);}
                 $v=self::pick($rank,$old_v);
                 // No specialist fit and old verifier would become executor: preserve
                 // original independent allocation rather than invent a qualified reviewer.
                 if($v['score']===0&&$old_v===$r['selected']){
-                    $r=self::pick(self::candidates($profiles,$terms,$counts,$old,$old_v),$old);
-                    foreach(self::candidates($profiles,$terms,$counts,$old_v,$r['selected']) as $candidate)if($candidate['selected']===$old_v){$v=$candidate;break;}
+                    $r=self::pick(self::candidates($rprofiles,$terms,$counts,$old,$old_v),$old);
+                    foreach(self::candidates($vprofiles,$terms,$counts,$old_v,$r['selected']) as $candidate)if($candidate['selected']===$old_v){$v=$candidate;break;}
                 }
                 $step['raci']['V']=[$v['selected']];
             }

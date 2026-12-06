@@ -17,11 +17,13 @@ final class PLA_Objective_Planner {
         if(($input['share_planning']??null)!==true||!PLA_Workspace::allows_ai($chain[2])||!PLA_Core::secret('openrouter_key')||PLA_Advanced::cfg()['paused'])
             return PLA_Core::err('Cần quyền AI và xác nhận chia sẻ mục tiêu/đội ngũ với OpenRouter.',403);
         if(!PLA_Advanced::roster($chain[1],$chain[2]))return PLA_Core::err('Cần đội ngũ dự án đang hoạt động.',422);
+        $share_policy=($input['share_policy']??null)===true;
+        if(!empty(PLA_Workforce_Policy::policy($chain[1])['enabled'])&&!$share_policy)return PLA_Core::err('Cần đồng ý gửi vai trò RACI được phép trong dự án.',403);
         $smart=($input['smart_assignment']??null)===true;
-        $result=PLA_Workspace::transaction(function()use($chain,$goal,$smart){
+        $result=PLA_Workspace::transaction(function()use($chain,$goal,$smart,$share_policy){
             $id=PLA_Core::create('task',$chain[0]['id'],mb_substr($goal,0,180),[
                 'type'=>'objective_plan','project'=>$chain[1]['id'],'enterprise'=>$chain[2]['id'],
-                'goal'=>$goal,'stage'=>'objective_planning','planning_consent'=>true,'smart_assignment'=>$smart,
+                'goal'=>$goal,'stage'=>'objective_planning','planning_consent'=>true,'share_policy'=>$share_policy,'smart_assignment'=>$smart,
             ],'queued');
             if(!$id||!PLA_Workspace::audit('objective.plan_queued',$id))return PLA_Workspace::write_error();
             return PLA_Core::get($id);
@@ -81,11 +83,14 @@ final class PLA_Objective_Planner {
         $roster=array_slice(PLA_Advanced::roster($chain[1],$chain[2]),0,100);
         if(!$roster){PLA_Advanced::fail($id,$data,'Không còn nhân sự hoạt động.');return;}
         $roles=array_map(fn($a)=>['id'=>$a['id'],'code'=>$a['data']['code']??'','role'=>$a['title']],$roster);
+        $policy=PLA_Workforce_Policy::policy($chain[1]);
+        if(!empty($policy['enabled'])&&empty($data['share_policy'])){PLA_Advanced::fail($id,$data,'Cần xác nhận chia sẻ ma trận quyền trước khi lập kế hoạch mới.');return;}
+        if(!empty($policy['enabled']))foreach($roles as &$role)$role['allowed_raci']=PLA_Workforce_Policy::roles($chain[1],$role['id']);unset($role);
         $routing=PLA_Model_Trials::route($chain,$data);$observation=null;
         if($routing){$observation=PLA_Model_Guard::begin($chain,$id,$routing);if(!$observation)$routing=null;}
         $routing=$routing??PLA_Advanced::route_model('plan',$data);$data['routing']=$routing;$data['attempted_model']=$routing['model'];
         $answer=PLA_Advanced::ai(
-            self::SYSTEM,
+            self::SYSTEM.(!empty($policy['enabled'])?' Chỉ phân vai trong allowed_raci của từng nhân sự; danh sách rỗng không được phân vai.':''),
             ['goal'=>$data['goal'],'roster'=>$roles],$routing['model'],true);
         if(is_wp_error($answer)){PLA_Model_Guard::finish($observation,PLA_Model_Guard::error_outcome($answer),$answer);PLA_Advanced::fail($id,$data,$answer);return;}
         PLA_Advanced::log($data,$answer,'objective_planning',0);
@@ -97,14 +102,18 @@ final class PLA_Objective_Planner {
         $live=array_values(array_filter(PLA_Advanced::roster($fresh[1],$fresh[2]),fn($a)=>in_array($a['id'],$exposed,true)));
         $steps=self::validate($decoded['steps']??null,$live);
         if(is_wp_error($steps)){PLA_Model_Guard::finish($observation,count($live)===count($roster)?'invalid_plan':'scope_changed',$answer);PLA_Advanced::fail($id,$data,$steps->get_error_message());return;}
+        foreach($steps as $step)if(!PLA_Workforce_Policy::permits($fresh[1],$step['raci'])){
+            PLA_Model_Guard::finish($observation,'invalid_plan',$answer);PLA_Advanced::fail($id,$data,'Kế hoạch có vai trò ngoài ma trận quyền.');return;
+        }
         if(!PLA_Model_Guard::finish($observation,'valid_plan',$answer)){PLA_Advanced::fail($id,$data,'Không xác nhận được nhật ký giám sát chính sách.');return;}
         if(!empty($data['smart_assignment'])){
             $load=PLA_Workforce_Assignment::workload($fresh[1]['id']);
-            $assigned=PLA_Workforce_Assignment::assign($steps,$live,$load);
+            $assigned=PLA_Workforce_Assignment::assign($steps,$live,$load,$fresh[1]);
             $steps=self::validate($assigned['steps'],$live);
             if(is_wp_error($steps)){PLA_Advanced::fail($id,$data,'Không xác nhận được đề xuất phân công.');return;}
             $data['assignment']=$assigned['evidence'];
         }
+        foreach($steps as $step)if(!PLA_Workforce_Policy::permits($fresh[1],$step['raci'])){PLA_Advanced::fail($id,$data,'Đề xuất ngoài ma trận quyền.');return;}
         $data['steps']=$steps;$data['approval_digest']=self::digest($id,$data);
         $data['stage']='objective_plan_proposed';$data['gate']='awaiting_plan_approval';$data['error']='';
         PLA_Workspace::checkpoint($id,$data,'needs_review');
@@ -127,6 +136,7 @@ final class PLA_Objective_Planner {
             if(is_wp_error($steps))return $steps;
             if(!empty($data['smart_assignment'])&&!PLA_Workforce_Assignment::current($data['assignment']??[],$steps,$roster))
                 return PLA_Core::err('Hồ sơ chuyên môn đã thay đổi kể từ lúc đề xuất. Tạo kế hoạch mới để phân công lại.',409);
+            foreach($steps as $step)if(!PLA_Workforce_Policy::permits($chain[1],$step['raci']))return PLA_Core::err('Ma trận quyền đã đổi; tạo kế hoạch mới.',409);
             $ids=[];
             foreach($steps as $step){
                 $child=PLA_Core::create('task',$chain[0]['id'],$step['title'],[

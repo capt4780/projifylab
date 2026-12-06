@@ -567,6 +567,7 @@ require_once __DIR__.'/objective-tasks.php';
 require_once __DIR__.'/objective-parallel.php';
 require_once __DIR__.'/objective-tools.php';
 require_once __DIR__.'/workforce-assignment.php';
+require_once __DIR__.'/workforce-policy.php';
 require_once __DIR__.'/workforce-evidence.php';
 require_once __DIR__.'/workforce-benchmark.php';
 require_once __DIR__.'/agent-knowledge.php';

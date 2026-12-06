@@ -31,6 +31,7 @@ final class PLA_Objective_Tasks {
             $racivs[$role] = array_values(array_unique(array_map('intval', (array)($data['raci'][$role] ?? []))));
             if (array_diff($racivs[$role], $roster)) return PLA_Core::err('Nhân sự phải đang hoạt động và thuộc đội dự án.', 422);
         }
+        if(!PLA_Workforce_Policy::permits($project,$racivs))return PLA_Core::err('Ma trận dự án không cho phép vai trò đã chọn.',403);
         $critical = ($data['critical'] ?? null) === true;
         if (!$racivs['R'] || count($racivs['A']) !== 1 || ($critical && (count($racivs['V']) !== 1 || array_intersect($racivs['V'], $racivs['R'])))) {
             return PLA_Core::err('Cần ít nhất một R, đúng một A và V độc lập cho tác vụ quan trọng.', 422);
@@ -94,6 +95,12 @@ final class PLA_Objective_Tasks {
             $queued=PLA_Workspace::locked('task:'.$id,fn()=>PLA_Workspace::transaction(function()use($id){
                 $task=PLA_Core::get($id);
                 if(!$task||$task['state']!=='waiting'||empty($task['data']['auto_execute']))return false;
+                $scope=PLA_Core::chain($task['parent']);
+                if($scope&&!PLA_Workforce_Policy::permits($scope[1],$task['data']['raci'])){
+                    $d=$task['data'];$d['error']='Ma trận quyền dự án đã thay đổi; cần phân công lại.';
+                    if(!PLA_Core::update($id,$d,'failed')||!PLA_Workspace::audit('objective.permission_blocked',$id))return PLA_Workspace::write_error();
+                    return false;
+                }
                 $chain=self::validate_execution($task);
                 if(is_wp_error($chain)||!PLA_Workspace::allows_ai($chain[2])||!PLA_Core::secret('openrouter_key'))return false;
                 $data=$task['data'];$data['stage']='objective_draft';
@@ -340,6 +347,7 @@ final class PLA_Objective_Tasks {
         foreach(['R','A','C','I','V','S'] as $role) {
             if(array_diff((array)($data['raci'][$role]??[]),$roster)) return PLA_Core::err('Nhân sự được phân công không còn trong đội dự án.',409);
         }
+        if(!PLA_Workforce_Policy::permits($chain[1],$data['raci']))return PLA_Core::err('Ma trận quyền dự án đã thay đổi.',409);
         if(!empty($data['critical'])&&(count($data['raci']['V']??[])!==1||array_intersect($data['raci']['V'],$data['raci']['R']))) return PLA_Core::err('Cần kiểm định viên độc lập.',409);
         foreach($data['depends_on'] as $dependency){
             $parent=PLA_Core::get($dependency);
