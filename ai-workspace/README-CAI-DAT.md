@@ -324,3 +324,9 @@ Bật trong Cài đặt điều phối AI. Worker ghép hai tác vụ đầu hà
 ### Phân công theo chuyên môn và tải dự án
 
 Trong AI phân rã mục tiêu, tùy chọn tối ưu phân công đối chiếu từ khóa tiêu đề/chức danh, kỹ năng và nhiệm vụ của đội dự án đã được cấp. Từ khóa phù hợp ưu tiên hơn số tác vụ đang mở; nếu tương đương xét tải hiện tại và các R đã phân trong kế hoạch. R và V của tác vụ critical luôn độc lập; không thay đổi A/C/I/S. Không có từ khóa phù hợp thì giữ đề xuất AI thay vì khẳng định năng lực. Chỉ đọc tối đa 500 tác vụ mở cùng dự án; vượt giới hạn thì bỏ tiêu chí tải. Không gửi tải hoặc hồ sơ kỹ năng sang provider để xếp hạng. Chủ sở hữu duyệt đúng kế hoạch và căn cứ; nếu hồ sơ đã đổi phải tạo kế hoạch mới. Đây là heuristic, chưa phải benchmark chuyên môn.
+
+### Bằng chứng thực thi của nhân sự AI
+
+Mở Nhân sự AI → Hồ sơ → Hoạt động → Bằng chứng thực thi. Phạm vi dự án được chọn (hoặc chọn Xem toàn doanh nghiệp), chỉ tác vụ objective có đúng một R, các cấp cha hoạt động. Đọc tối đa 50 bản ghi mới nhất theo ID, báo nếu còn lịch sử; payload vượt 350 KB được đánh dấu không đối soát được. Phân biệt bản nháp có log model thực tế, thiếu bản nháp AI, dừng/lỗi, kiểm định chưa đạt, đạt tiêu chí chưa nghiệm thu và nghiệm thu đúng digest. Kiểm tra lại kết quả tiêu chí từ bằng chứng chủ sở hữu cung cấp; critical phải có V độc lập đúng digest và log thực thi.
+
+Chỉ trả metadata tác vụ/dự án, model, trạng thái, thống kê; không trả bản nháp, nội dung bằng chứng hay bàn giao. Không gọi provider, không thay đổi hồ sơ, điểm mặc định, phân công hoặc Quality Gate. Bản ghi lịch sử có thể không đầy đủ; kiểm định bằng chứng không chứng minh kết quả bên ngoài hay năng lực chuyên ngành, không suy kết luận về lỗi chuyên môn hay xếp hạng nhân sự từ mẫu khác nhau. Cần benchmark chuyên ngành riêng có kiểm soát để đánh giá năng lực.

@@ -748,6 +748,44 @@ try {
     $auto_signed=ok(request('POST','/task-plan/'.$auto_id.'/signoff',$handoff_signoff+['handoff_content'=>'APPROVED_HANDOFF_TEXT <tag>']));
     verify($auto_signed['data']['handoff']['content']==='APPROVED_HANDOFF_TEXT <tag>'&&hash_equals(PLA_Objective_Tasks::handoff_digest($auto_id,$auto_signed['data']['handoff']),$auto_signed['data']['handoff']['digest']),'PLA-008 released exact owner-approved output with digest');
     verify($auto_signed['state']==='done','PLA-008 autonomous objective completes only after verified owner signoff');
+    // Historical evidence is read-only and distinct from skill scoring.
+    $we_route='/workforce-evidence/'.$agent['id'];
+    $we_scope=['enterprise'=>$enterprise,'project'=>$project];
+    $we=ok(request('GET',$we_route,[],$we_scope));
+    $we_records=array_column($we['records'],null,'task');
+    verify($we_records[$auto_id]['outcome']==='signed_off'&&$we_records[$auto_id]['model']==='test/draft'&&
+        $we_records[$critical]['outcome']==='no_draft'&&$we_records[$critical]['model']===null,
+        'PLA-003 actual AI draft plus owner signoff counts, manual objective and reviewer do not count as AI draft');
+    verify(!str_contains(wp_json_encode($we),'PRIVATE_HANDOFF_OWNER_EVIDENCE')&&!str_contains(wp_json_encode($we),'Fixture report draft')&&
+        !str_contains(wp_json_encode($we),'APPROVED_HANDOFF_TEXT'),'PLA-003 workforce summary exposes no raw evidence, draft or handoff');
+    verify(request('GET',$we_route,[],['enterprise'=>$foreign])->get_status()===404&&
+        request('GET',$we_route,[],['enterprise'=>$enterprise,'project'=>$foreign_project])->get_status()===404,
+        'PLA-003 workforce evidence denies cross-enterprise and mismatched project');
+    wp_set_current_user($other);verify(request('GET',$we_route,[],$we_scope)->get_status()===403,'PLA-014 workforce evidence owner-only');wp_set_current_user($owner);
+    $wdata=$auto_signed['data'];$wdata['signoff']['digest']=str_repeat('0',64);
+    verify(PLA_Workforce_Evidence::record($auto_id,$project,'done',$wdata,$agent['id'],$enterprise)['outcome']==='unverified',
+        'PLA-003 invalid signoff digest cannot count as acceptance');
+    $wdata=$auto_signed['data'];$wdata['attempts']=[];unset($wdata['signoff']);
+    verify(PLA_Workforce_Evidence::record($auto_id,$project,'needs_review',$wdata,$agent['id'],$enterprise)['outcome']==='draft_only'&&
+        PLA_Workforce_Evidence::record($auto_id,$project,'interrupted',$wdata,$agent['id'],$enterprise)['outcome']==='stopped',
+        'PLA-003 separates unchecked drafts and interrupted tasks from checked results');
+    $wdata=$auto_signed['data'];$wdata['attempts'][0]['evidence']['failures']=10;
+    $wdata['attempts'][0]['results']=PLA_Objective_Tasks::evaluate($wdata['checks'],$wdata['attempts'][0]['evidence']);
+    $wdata['gate']='failed_objective_checks';$wdata['evidence_digest']=PLA_Objective_Tasks::evidence_digest($auto_id,$wdata);
+    verify(PLA_Workforce_Evidence::record($auto_id,$project,'needs_review',$wdata,$agent['id'],$enterprise)['outcome']==='checks_failed',
+        'PLA-003 failed owner evidence distinguished without claiming professional failure');
+    $we_project=PLA_Core::create('project',$enterprise,'Evidence scope fixture');
+    $we_con=PLA_Core::create('conversation',$we_project,'Evidence scope conversation');
+    $we_data=['type'=>'objective','enterprise'=>$enterprise,'project'=>$we_project,'raci'=>['R'=>[$agent['id']]],'auto_execute'=>false];
+    for($w=0;$w<51;$w++)PLA_Core::create('task',$we_con,'Bounded evidence sample',$we_data,'cancelled');
+    PLA_Core::create('task',$we_con,'Multiple R excluded',array_replace($we_data,['raci'=>['R'=>[$agent['id'],$other_agent['id']]]]),'cancelled');
+    $we_limit=ok(request('GET',$we_route,[],['enterprise'=>$enterprise,'project'=>$we_project]));
+    verify($we_limit['sample_size']===50&&$we_limit['truncated']&&$we_limit['counts']['stopped']===50&&array_sum($we_limit['counts'])===50,
+        'PLA-003 evidence sample bounded and single R only');
+    PLA_Core::update($we_project,PLA_Core::get($we_project)['data'],'archived');
+    verify(request('GET',$we_route,[],['enterprise'=>$enterprise,'project'=>$we_project])->get_status()===404&&
+        !in_array($we_project,array_column(ok(request('GET',$we_route,[],['enterprise'=>$enterprise]))['records'],'project'),true),
+        'PLA-003 inactive project excluded from enterprise evidence');
     $auto_cancel=ok(request('POST','/task-plan',array_replace($auto_plan,['depends_on'=>[]])))['id'];
     ok(request('PATCH','/task/'.$auto_cancel,['action'=>'cancel']));
     update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();

@@ -94,6 +94,17 @@ async function checkLayout(page, label) {
                 await page.getByRole('button', { name: 'Xem hồ sơ' }).click();
                 assert.equal(await page.locator('.panel .tabs button').count(), 8);
                 await checkLayout(page, 'Workforce profile');
+                if ((width === 320 && mode === 'light') || (width === 1440 && mode === 'dark')) {
+                    await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
+                    await page.getByRole('button', { name: 'Bằng chứng thực thi', exact: true }).click();
+                    const evidence = page.getByRole('dialog');
+                    await evidence.getByText('Chưa có dữ liệu phù hợp.').waitFor();
+                    await checkLayout(page, 'Workforce evidence');
+                    await evidence.getByRole('button', { name: 'Xem toàn doanh nghiệp' }).click();
+                    await evidence.getByRole('button', { name: 'Xem dự án hiện tại' }).waitFor();
+                    await page.keyboard.press('Escape');
+                    assert.equal(await evidence.count(), 0);
+                }
                 await page.locator('.panel [data-act="close-panel"]').click();
                 if (width <= 760) await page.locator('.mobile-only').click();
                 await page.locator('[data-act="nav"][data-id="enterprises"]').first().click();

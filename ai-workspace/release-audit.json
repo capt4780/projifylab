@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "333a834ecf9e3776257f08325f04d6d01a7a8681",
+  "reviewed_baseline": "b108a292415ccb0a12bcb8aaf3fdac3fb8834b59",
   "last_verified_ci": {
-    "run_id": 47632507945,
-    "commit": "333a834ecf9e3776257f08325f04d6d01a7a8681",
+    "run_id": 47634224886,
+    "commit": "b108a292415ccb0a12bcb8aaf3fdac3fb8834b59",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47632507945",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47634224886",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -73,8 +73,8 @@
       "id": "PLA-003",
       "name": "AI Workforce",
       "status": "PARTIAL",
-      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; đề xuất R/V theo từ khóa chuyên môn và tải tác vụ cùng dự án, có căn cứ và duyệt digest (ứng viên CI)",
-      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn",
+      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án (CI #79); ứng viên đối soát bằng chứng hoạt động AI theo task/model, tiêu chí và nghiệm thu (không chấm điểm)",
+      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn có ca đối chứng",
       "checkpoints": [
         {
           "name": "Immutable staff code and UUID",
