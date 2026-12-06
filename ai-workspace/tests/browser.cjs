@@ -115,6 +115,30 @@ async function checkLayout(page, label) {
                     await page.keyboard.press('Escape');
                     assert.equal(await evidence.count(), 0);
                 }
+                if ((width === 320 && mode === 'light') || (width === 1440 && mode === 'dark')) {
+                    await page.locator('.panel .tabs button').filter({hasText:'Kiến thức'}).click();
+                    await page.getByRole('button',{name:'Quản lý kiến thức',exact:true}).click();
+                    const kd=page.getByRole('dialog');
+                    await kd.getByRole('button',{name:'Tìm nguồn phù hợp'}).waitFor();
+                    if(width===320){
+                        await kd.getByText('Thêm ghi chú chuyên môn',{exact:true}).click();
+                        const form=kd.locator('#agent-knowledge-save-0');
+                        await form.locator('[name=title]').fill('Chăm sóc khách hàng');
+                        await form.locator('[name=source]').fill('Fixture');
+                        await form.locator('[name=content]').fill('Quy trình chăm sóc');
+                        await form.locator('[name=tags]').fill('chăm sóc, vận hành');
+                        await form.locator('[name=share_ai]').check();
+                        await form.getByRole('button',{name:'Thêm ghi chú',exact:true}).click();
+                        await kd.locator('#agent-knowledge-task input[name=knowledge]').waitFor();
+                    }
+                    await kd.locator('#agent-knowledge-recommend [name=query]').fill('CHAM SOC');
+                    await kd.getByRole('button',{name:'Tìm nguồn phù hợp'}).click();
+                    await kd.locator('#knowledge-recommendations').getByText('Chăm sóc khách hàng',{exact:true}).waitFor();
+                    assert.equal(await kd.locator('#agent-knowledge-task input[name=knowledge]:checked').count(),0);
+                    await checkLayout(page,'Private knowledge recommendation');
+                    await page.keyboard.press('Escape');
+                    assert.equal(await kd.count(),0);
+                }
                 await page.locator('.panel [data-act="close-panel"]').click();
                 if (width <= 760) await page.locator('.mobile-only').click();
                 await page.locator('[data-act="nav"][data-id="enterprises"]').first().click();

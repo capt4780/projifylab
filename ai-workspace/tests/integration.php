@@ -2332,11 +2332,12 @@ try {
         request('GET','/items',[],['kind'=>'agent_knowledge','parent'=>$kn_agent])->get_status()===400,'PLA-003 notes excluded from ordinary context and generic items');
     remove_filter('pre_http_request',$kn_mock,18);
     // Drive-backed knowledge keeps bytes out of notes and task metadata.
-    $kd_body='DRIVE_KNOWLEDGE_SENTINEL';$kd_calls=0;$kd_sent=[];$kd_mutate=false;
+    $kd_body='DRIVE_KNOWLEDGE_SENTINEL';$kd_calls=0;$kd_reads=0;$kd_sent=[];$kd_mutate=false;
     $kd_file=PLA_Core::create('file',$kn_project,'Drive handbook',['category'=>'knowledge','mime'=>'text/plain','drive_id'=>'knowledge-drive-fixture','size'=>strlen($kd_body)]);
-    $kd_mock=function($pre,$args,$url)use(&$kd_body,&$kd_calls,&$kd_sent,&$kd_mutate){
-        if($url==='https://www.googleapis.com/drive/v3/files/knowledge-drive-fixture?alt=media')
-            return ['response'=>['code'=>200],'headers'=>[],'body'=>$kd_body];
+    $kd_mock=function($pre,$args,$url)use(&$kd_body,&$kd_calls,&$kd_reads,&$kd_sent,&$kd_mutate){
+        if($url==='https://www.googleapis.com/drive/v3/files/knowledge-drive-fixture?alt=media'){
+            $kd_reads++;return ['response'=>['code'=>200],'headers'=>[],'body'=>$kd_body];
+        }
         if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
         $kd_calls++;$kd_sent[]=json_decode(json_decode($args['body'],true)['messages'][1]['content'],true);
         if($kd_mutate)$kd_body=str_repeat('Z',strlen($kd_body));
@@ -2351,6 +2352,35 @@ try {
     $kd_note=ok(request('POST',$kn_path,$kd_input+['confirm_drive'=>true]));
     verify($kd_note['data']['content']===''&&!str_contains(wp_json_encode($kd_note),$kd_body)&&
         is_wp_error(PLA_Agent_Knowledge::resolve([$kd_note['pin']],$kn_other,$kn_project,$kn_ent)),'PLA-003 stores only Drive reference; another R denied');
+    // Discovery uses metadata and short notes only; no provider calls, no implicit sharing.
+    $kr_path=$kn_path.'/recommend';$kr_query=$kn_scope+['query'=>'CHĂM SÓC'];
+    $kr_make=function($title,$content,$tags,$until='',$share=true,$archive=false)use($kn_path,$kn_scope){
+        return ok(request('POST',$kn_path,$kn_scope+['title'=>$title,'content'=>$content,'source'=>'Handbook','share_ai'=>$share,'archive'=>$archive,
+            'classification'=>['tags'=>$tags,'valid_until'=>$until]]));
+    };
+    $kr1=$kr_make('Chăm sóc khách hàng','Exact handbook',['chăm sóc']);
+    $kr2=$kr_make('Chăm sóc khách hàng','Different instructions',['chăm sóc']);
+    $kr_dup=$kr_make('Chăm sóc khách hàng','Exact handbook',['chăm sóc']);
+    $kr_exp=$kr_make('Chăm sóc khách hàng','Expired source',['chăm sóc'],'2000-01-01');
+    $kr_private=$kr_make('Chăm sóc khách hàng','Private sentinel',['chăm sóc'],'',false);
+    $kr_archived=$kr_make('Chăm sóc khách hàng','Archive sentinel',['chăm sóc'],'',true,true);
+    $kr_before=[$kd_reads,$kd_calls];
+    $kr=ok(request('POST',$kr_path,$kr_query));
+    verify(count($kr['recommendations'])===2&&$kr['recommendations'][0]['pin']===$kr_dup['pin']&&$kr['recommendations'][0]['duplicate_count']===1&&
+        $kr['recommendations'][0]['title_conflict']&&$kr['recommendations'][1]['title_conflict']&&$kr['excluded']['expired']===1&&
+        $kr['excluded']['archived']===1&&$kr['excluded']['private']>=1&&!str_contains(wp_json_encode($kr),'Private sentinel'),
+        'PLA-003 accent-insensitive ranking, exact duplicate collapse, title collision and exclusions');
+    $kr_drive=ok(request('POST',$kr_path,$kn_scope+['query'=>'Drive handbook']));
+    verify($kr_drive['recommendations'][0]['pin']===$kd_note['pin']&&[$kd_reads,$kd_calls]===$kr_before&&
+        !str_contains(wp_json_encode($kr_drive),$kd_body),'PLA-003 metadata-only Drive discovery, zero external calls');
+    verify(is_wp_error(PLA_Agent_Knowledge::resolve([$kr_exp['pin']],$kn_agent,$kn_project,$kn_ent))&&
+        request('POST','/task-plan',array_replace($kn_task,['knowledge_refs'=>[$kr_exp['pin']]]))->get_status()===409,
+        'PLA-003 expired reference cannot execute even when explicitly shared');
+    verify(ok(request('POST','/agent-knowledge/'.$kn_other.'/recommend',$kr_query))['recommendations']===[]&&
+        ok(request('POST',$kr_path,['enterprise'=>$kn_ent,'project'=>$kn_project2,'query'=>'Chăm sóc']))['recommendations']===[]&&
+        request('POST',$kr_path,$kn_scope+['query'=>'và của'])->get_status()===422,'PLA-003 discovery isolated by agent/project and rejects empty term set');
+    wp_set_current_user($other);verify(request('POST',$kr_path,$kr_query)->get_status()===403,'PLA-014 discovery owner only');wp_set_current_user($owner);
+    verify(request('POST',$kn_path,$kn_scope+['title'=>'Bad date','source'=>'Fixture','content'=>'Data','classification'=>['tags'=>[],'valid_until'=>'2026-02-30']])->get_status()===422,'PLA-003 invalid calendar date rejected');
     $kd_task=array_replace($kn_task,['knowledge_refs'=>[$kd_note['pin']]]);
     $kd_id=$kn_queue($kd_task);PLA_Core::run($kd_id);
     verify($kd_calls===1&&$kd_sent[0]['selected_knowledge'][0]['content']===$kd_body&&
@@ -2359,6 +2389,9 @@ try {
     PLA_Core::run($kd_id2);PLA_Core::run($kd_id3);
     verify($kd_calls===2&&PLA_Core::get($kd_id2)['state']==='failed'&&empty(PLA_Core::get($kd_id2)['data']['draft'])&&
         PLA_Core::get($kd_id3)['state']==='failed','PLA-003 same-length Drive mutation during AI discards draft and blocks later dispatch');
+    $kd_node=PLA_Core::get($kd_file);PLA_Core::update($kd_file,$kd_node['data'],'active','Renamed file');
+    $kr_stale=ok(request('POST',$kr_path,$kn_scope+['query'=>'Drive handbook']));
+    verify($kr_stale['excluded']['stale']===1&&!in_array($kd_note['pin'],array_column($kr_stale['recommendations'],'pin'),true),'PLA-003 changed Drive metadata excluded from discovery');
     remove_filter('pre_http_request',$kd_mock,18);delete_transient('pla_google_access');
 
     update_option('pla_advanced',$kn_cfg,false);update_option('pla_config',$kn_base,false);

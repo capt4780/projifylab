@@ -8,6 +8,7 @@ final class PLA_Agent_Knowledge {
     static function register():void {
         PLA_Core::route('/agent-knowledge/(?P<agent>\d+)','GET,POST',[self::class,'endpoint']);
         PLA_Core::route('/agent-knowledge/(?P<agent>\d+)/drive-preview','GET',[self::class,'preview']);
+        PLA_Core::route('/agent-knowledge/(?P<agent>\d+)/recommend','POST',[self::class,'recommend']);
     }
     static function scope(int $agent,int $project,int $enterprise):bool {
         $p=PLA_Core::get($project);$e=PLA_Core::get($enterprise);
@@ -25,10 +26,81 @@ final class PLA_Agent_Knowledge {
             $n['id'],$n['parent'],$n['state'],$n['title'],$d['project'],$d['enterprise'],$d['version'],$d['content'],$d['source'],$d['share_ai']
         ];
         if(isset($d['drive']))$fields[]=$d['drive'];
+        if(isset($d['classification']))$fields[]=$d['classification'];
         return ['id'=>$n['id'],'version'=>$d['version'],'digest'=>hash('sha256',wp_json_encode($fields,JSON_UNESCAPED_UNICODE))];
     }
     static function view(array $n):array {
-        return ['pin'=>self::pin($n),'title'=>$n['title'],'state'=>$n['state'],'data'=>$n['data']];
+        return ['pin'=>self::pin($n),'title'=>$n['title'],'state'=>$n['state'],'data'=>$n['data'],'availability'=>self::availability($n)];
+    }
+    // No AI or Drive traffic for discovery: only existing scoped metadata and short notes.
+    static function terms(string $text):array {
+        $text=mb_strtolower(remove_accents($text),'UTF-8');
+        $words=preg_split('/[^\p{L}\p{N}]+/u',$text,-1,PREG_SPLIT_NO_EMPTY)?:[];
+        $stop=['va','cua','cho','voi','mot','cac','nhung','duoc','trong','theo','tren','tu','de','la','ve','the','and','for','with','from','this','that'];
+        return array_values(array_unique(array_filter($words,fn($w)=>mb_strlen($w)>=2&&!in_array($w,$stop,true))));
+    }
+    static function classification($input) {
+        if(!is_array($input)||!is_array($input['tags']??null)||!array_is_list($input['tags'])||count($input['tags'])>8||!is_string($input['valid_until']??null))
+            return PLA_Core::err('Tối đa 8 nhãn và ngày hiệu lực hợp lệ.',422);
+        $tags=[];
+        foreach($input['tags'] as $tag){
+            if(!is_string($tag)||mb_strlen($tag)>40||!trim($tag))return PLA_Core::err('Nhãn tối đa 40 ký tự.',422);
+            $tag=trim(PLA_Core::text($tag,40));if(!$tag)return PLA_Core::err('Nhãn không hợp lệ.',422);
+            $tags[$tag]=$tag;
+        }
+        $date=$input['valid_until'];
+        if($date!==''&&(!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D',$date,$m)||!checkdate((int)$m[2],(int)$m[3],(int)$m[1])))
+            return PLA_Core::err('Ngày hiệu lực không hợp lệ.',422);
+        return ['tags'=>array_values($tags),'valid_until'=>$date];
+    }
+    static function availability(array $n):string {
+        $d=$n['data'];
+        if($n['state']!=='active')return 'archived';
+        if(empty($d['share_ai']))return 'private';
+        $until=$d['classification']['valid_until']??'';
+        if($until!==''&&$until<wp_date('Y-m-d'))return 'expired';
+        if(isset($d['drive'])&&!self::metadata_valid($d['project'],$d['drive']))return 'stale';
+        return 'available';
+    }
+    static function content_digest(array $n):string {
+        return $n['data']['drive']['view_sha256']??hash('sha256',$n['data']['content']);
+    }
+    static function recommend($r) {
+        $x=$r->get_json_params()??[];$a=(int)$r['agent'];$p=(int)($x['project']??0);$e=(int)($x['enterprise']??0);
+        if(!self::scope($a,$p,$e))return PLA_Core::err('Phạm vi không hợp lệ.',404);
+        if(!is_string($x['query']??null)||mb_strlen($x['query'])>600)return PLA_Core::err('Mô tả tác vụ tối đa 600 ký tự.',422);
+        $terms=array_slice(self::terms($x['query']),0,40);
+        if(!$terms)return PLA_Core::err('Nhập từ khóa chuyên môn cụ thể.',422);
+        $matches=[];$by_title=[];$by_digest=[];$excluded=['archived'=>0,'private'=>0,'expired'=>0,'stale'=>0];
+        foreach(PLA_Core::rows('agent_knowledge',$a,self::LIMIT) as $n){
+            if(!self::belongs($n,$a,$p,$e))continue;
+            $status=self::availability($n);
+            if($status!=='available'){$excluded[$status]++;continue;}
+            $d=$n['data'];$digest=self::content_digest($n);
+            $title_key=implode(' ',self::terms($n['title']));
+            if($title_key!=='')$by_title[$title_key][$digest]=true;
+            $by_digest[$digest]=($by_digest[$digest]??0)+1;
+            $fields=[[self::terms($n['title']),5],[self::terms(implode(' ',$d['classification']['tags']??[])),4],[self::terms($d['source']),2],[self::terms($d['content']),1]];
+            $score=0;$hit=[];
+            foreach($fields as [$words,$weight]){
+                $common=array_intersect($terms,$words);$score+=count($common)*$weight;$hit=array_merge($hit,$common);
+            }
+            if(!$score)continue;
+            $matches[]=['pin'=>self::pin($n),'title'=>$n['title'],'score'=>$score,'matched'=>array_values(array_unique($hit)),
+                'tags'=>$d['classification']['tags']??[],'valid_until'=>$d['classification']['valid_until']??'',
+                'kind'=>isset($d['drive'])?'drive':'note','digest'=>$digest,'title_key'=>$title_key];
+        }
+        usort($matches,fn($l,$r)=>($r['score']<=>$l['score'])?:($r['pin']['id']<=>$l['pin']['id']));
+        $out=[];$seen=[];
+        foreach($matches as $m){
+            if(isset($seen[$m['digest']]))continue;
+            $seen[$m['digest']]=true;
+            $m['duplicate_count']=$by_digest[$m['digest']]-1;
+            $m['title_conflict']=count($by_title[$m['title_key']]??[])>1;
+            unset($m['digest'],$m['title_key']);$out[]=$m;
+            if(count($out)>=10)break;
+        }
+        return ['agent'=>$a,'project'=>$p,'enterprise'=>$e,'recommendations'=>$out,'excluded'=>$excluded,'method'=>'local-keyword-v1'];
     }
     static function drive_metadata(int $project,int $id) {
         $node=PLA_Core::get($id);$m=PLA_Chat_Context::project_metadata($project,$id);
@@ -105,15 +177,20 @@ final class PLA_Agent_Knowledge {
             $ref=$drive??($old['data']['drive']??null);
             if($ref)$content='';
             if(!$title||(!$content&&!$ref)||!$source)return PLA_Core::err('Cần tiêu đề, nội dung và nguồn tham chiếu.',422);
+            $classification=$old['data']['classification']??null;
+            if(array_key_exists('classification',$x)){
+                $classification=self::classification($x['classification']);if(is_wp_error($classification))return $classification;
+            }
             $archive=($x['archive']??false)===true;
             $share=!$archive&&($x['share_ai']??false)===true;
             if(!$id&&count(PLA_Core::rows('agent_knowledge',$a,self::LIMIT))>=self::LIMIT)return PLA_Core::err('Giới hạn 50 ghi chú cho mỗi nhân sự.',409);
             $d=['project'=>$p,'enterprise'=>$e,'version'=>($old['data']['version']??0)+1,'content'=>$content,'source'=>$source,'share_ai'=>$share];
             if($ref)$d['drive']=$ref;
+            if($classification!==null)$d['classification']=$classification;
             $state=$archive?'archived':'active';
             if($old){
                 // Retain only the last ten versions as owner-readable reference history, never dispatch them.
-                $d['history']=array_slice(array_merge([['pin'=>self::pin($old),'title'=>$old['title'],'state'=>$old['state'],'content'=>$old['data']['content'],'source'=>$old['data']['source'],'share_ai'=>$old['data']['share_ai']]+(isset($old['data']['drive'])?['drive'=>$old['data']['drive']]:[])],$old['data']['history']??[]),0,10);
+                $d['history']=array_slice(array_merge([['pin'=>self::pin($old),'title'=>$old['title'],'state'=>$old['state'],'content'=>$old['data']['content'],'source'=>$old['data']['source'],'share_ai'=>$old['data']['share_ai']]+(isset($old['data']['drive'])?['drive'=>$old['data']['drive']]:[])+(isset($old['data']['classification'])?['classification'=>$old['data']['classification']]:[])],$old['data']['history']??[]),0,10);
                 if(!PLA_Core::update($id,$d,$state,$title))return PLA_Workspace::write_error();
             }else $id=PLA_Core::create('agent_knowledge',$a,$title,$d,$state);
             if(!$id||!PLA_Workspace::audit('agent_knowledge.saved',$id,['agent'=>$a,'project'=>$p,'version'=>$d['version'],'share_ai'=>$share,'state'=>$state]))return PLA_Workspace::write_error();
@@ -130,9 +207,8 @@ final class PLA_Agent_Knowledge {
             if(!is_array($pin)||!is_int($pin['id']??null)||!is_int($pin['version']??null)||!is_string($pin['digest']??null)||isset($seen[$pin['id']]))
                 return PLA_Core::err('Tham chiếu kiến thức không hợp lệ.',422);
             $n=PLA_Core::get($pin['id']);
-            if(!$n||!self::belongs($n,$agent,$project,$enterprise)||$n['state']!=='active'||empty($n['data']['share_ai'])||self::pin($n)!==$pin)
+            if(!$n||!self::belongs($n,$agent,$project,$enterprise)||self::availability($n)!=='available'||self::pin($n)!==$pin)
                 return PLA_Core::err('Nguồn kiến thức không còn được cấp quyền hoặc phiên bản đã thay đổi.',409);
-            if(isset($n['data']['drive'])&&!self::metadata_valid($project,$n['data']['drive']))return PLA_Core::err('Tệp Drive đã đổi hoặc không còn thuộc dự án.',409);
             $seen[$pin['id']]=true;
             $out[]=['ref'=>'knowledge:'.$pin['id'].'@'.$pin['version'].'#'.$pin['digest'],'title'=>$n['title'],'source'=>$n['data']['source'],'content'=>$n['data']['content']]+(isset($n['data']['drive'])?['drive'=>$n['data']['drive']]:[]);
         }
