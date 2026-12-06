@@ -241,7 +241,7 @@ function objectivePlanForm(){
     show('AI phân rã mục tiêu',`<form id="objective-plan-create" class="stack">
         ${area('Mục tiêu lớn','goal','','Mô tả mục tiêu và đầu ra cần đạt')}
         <small>AI đề xuất tối đa 10 tác vụ có RACI-VS, tiêu chí và tiền đề. Bạn xem và duyệt trước khi tạo tác vụ thực thi.</small>
-        <label class="checkline"><input type="checkbox" name="share_planning" required> Tôi đồng ý gửi mục tiêu, ID, mã và chức danh đội dự án đến OpenRouter; phát sinh chi phí lập kế hoạch.</label>
+        <label class="checkline"><input type="checkbox" name="smart_assignment" checked> Tối ưu R và V của tác vụ quan trọng theo chức danh, kỹ năng, nhiệm vụ và số tác vụ đang mở trong dự án. Chỉ là đề xuất, không phải điểm năng lực.</label><label class="checkline"><input type="checkbox" name="share_planning" required> Tôi đồng ý gửi mục tiêu, ID, mã và chức danh đội dự án đến OpenRouter; phát sinh chi phí lập kế hoạch.</label>
         <button class="btn primary" type="submit">Yêu cầu AI lập kế hoạch</button></form>`);
 }
 function objectivePlanDetail(t){
@@ -254,6 +254,7 @@ function objectivePlanDetail(t){
             ${detail('Chỉ dẫn',step.instructions)}${detail('Tiền đề',step.depends_on.join(', ')||'Không có')}
             ${detail('Mức quan trọng',step.critical?'Critical · cần V độc lập':'Thông thường')}
             ${Object.entries(step.raci).map(([k,v])=>detail(k,v.map(i=>find('agent',i)?.data.code||i).join(', ')||'—')).join('')}
+            ${d.assignment?.steps?.[step.key]?`<section class="card stack"><strong>Căn cứ phân công</strong><small>Đối chiếu từ khóa hồ sơ (không phải điểm năng lực). ${d.assignment.load_known?"Tải dự án tại thời điểm lập kế hoạch, gồm tác vụ đã phân trong kế hoạch.":"Không đủ dữ liệu tải; chỉ xét chuyên môn."}</small>${["R","V"].filter(k=>d.assignment.steps[step.key][k]).map(k=>{const a=d.assignment.steps[step.key][k];return detail(k+" · "+(find("agent",a.selected)?.data.code||a.selected),(a.matched.join(", ")||"Chưa có từ khóa phù hợp; giữ đề xuất AI")+(d.assignment.load_known?" · "+a.open+" tác vụ mở / đã phân":"")+(a.changed?" · Đã tối ưu":" · Giữ đề xuất"));}).join("")}</section>`:""}
             ${step.criteria.map(c=>detail(c.field,c.op+' '+JSON.stringify(c.value??''))).join('')}
             ${d.children?.[step.key]?btn('Mở tác vụ con','task-detail','file','outline',d.children[step.key]):''}</section>`).join('')}
         ${t.state==='needs_review'&&d.approval_digest?`<form id="objective-plan-approve" class="stack" data-id="${attr(t.id)}" data-digest="${attr(d.approval_digest)}">
@@ -1224,7 +1225,7 @@ case 'benchmark-form':
     await api('benchmark','POST',{model:d.model,approved:!!d.approved});
     await refresh();await advancedAction('benchmark');return true;
 case 'objective-plan-create':{
-    const task=await api('objective-plan','POST',{conversation:cid,goal:d.goal,share_planning:!!d.share_planning});
+    const task=await api('objective-plan','POST',{conversation:cid,goal:d.goal,share_planning:!!d.share_planning,smart_assignment:!!d.smart_assignment});
     await refresh();taskDetail(task.id);return true;
 }
 case 'objective-plan-approve':{

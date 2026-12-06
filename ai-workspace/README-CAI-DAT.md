@@ -320,3 +320,7 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 ### Điều phối hai bản nháp tác vụ song song (tùy chọn)
 
 Bật trong Cài đặt điều phối AI. Worker ghép hai tác vụ đầu hàng đợi nếu cùng dự án, khác R, đã hoàn tất tiền đề và chỉ cần bản nháp văn bản dùng GPT/Gemini cụ thể. Không ghép tác vụ có công cụ, sửa mã, báo cáo sửa lỗi hoặc bàn giao nội dung/file. Mỗi payload độc lập, tối đa hai kết nối và hai lượt gọi; nếu không đủ điều kiện sử dụng luồng tuần tự. Sau khi ghi intent không tự phát lại; từng bản nháp cần bằng chứng và chủ sở hữu duyệt như trước. Hosting cần cURL multi, CA WordPress và không cấu hình proxy. CI không thay nghiệm thu API thật.
+
+### Phân công theo chuyên môn và tải dự án
+
+Trong AI phân rã mục tiêu, tùy chọn tối ưu phân công đối chiếu từ khóa tiêu đề/chức danh, kỹ năng và nhiệm vụ của đội dự án đã được cấp. Từ khóa phù hợp ưu tiên hơn số tác vụ đang mở; nếu tương đương xét tải hiện tại và các R đã phân trong kế hoạch. R và V của tác vụ critical luôn độc lập; không thay đổi A/C/I/S. Không có từ khóa phù hợp thì giữ đề xuất AI thay vì khẳng định năng lực. Chỉ đọc tối đa 500 tác vụ mở cùng dự án; vượt giới hạn thì bỏ tiêu chí tải. Không gửi tải hoặc hồ sơ kỹ năng sang provider để xếp hạng. Chủ sở hữu duyệt đúng kế hoạch và căn cứ; nếu hồ sơ đã đổi phải tạo kế hoạch mới. Đây là heuristic, chưa phải benchmark chuyên môn.

@@ -17,10 +17,11 @@ final class PLA_Objective_Planner {
         if(($input['share_planning']??null)!==true||!PLA_Workspace::allows_ai($chain[2])||!PLA_Core::secret('openrouter_key')||PLA_Advanced::cfg()['paused'])
             return PLA_Core::err('Cần quyền AI và xác nhận chia sẻ mục tiêu/đội ngũ với OpenRouter.',403);
         if(!PLA_Advanced::roster($chain[1],$chain[2]))return PLA_Core::err('Cần đội ngũ dự án đang hoạt động.',422);
-        $result=PLA_Workspace::transaction(function()use($chain,$goal){
+        $smart=($input['smart_assignment']??null)===true;
+        $result=PLA_Workspace::transaction(function()use($chain,$goal,$smart){
             $id=PLA_Core::create('task',$chain[0]['id'],mb_substr($goal,0,180),[
                 'type'=>'objective_plan','project'=>$chain[1]['id'],'enterprise'=>$chain[2]['id'],
-                'goal'=>$goal,'stage'=>'objective_planning','planning_consent'=>true,
+                'goal'=>$goal,'stage'=>'objective_planning','planning_consent'=>true,'smart_assignment'=>$smart,
             ],'queued');
             if(!$id||!PLA_Workspace::audit('objective.plan_queued',$id))return PLA_Workspace::write_error();
             return PLA_Core::get($id);
@@ -68,7 +69,9 @@ final class PLA_Objective_Planner {
     }
 
     static function digest($id,array $data): string {
-        return hash('sha256',wp_json_encode(['id'=>$id,'project'=>$data['project'],'goal'=>$data['goal'],'steps'=>$data['steps']??[]]));
+        $bound=['id'=>$id,'project'=>$data['project'],'goal'=>$data['goal'],'steps'=>$data['steps']??[]];
+        if(!empty($data['smart_assignment']))$bound['assignment']=$data['assignment']??null;
+        return hash('sha256',wp_json_encode($bound));
     }
     static function run(int $id,array $task,array $data): void {
         $chain=PLA_Core::chain($task['parent']);
@@ -95,6 +98,13 @@ final class PLA_Objective_Planner {
         $steps=self::validate($decoded['steps']??null,$live);
         if(is_wp_error($steps)){PLA_Model_Guard::finish($observation,count($live)===count($roster)?'invalid_plan':'scope_changed',$answer);PLA_Advanced::fail($id,$data,$steps->get_error_message());return;}
         if(!PLA_Model_Guard::finish($observation,'valid_plan',$answer)){PLA_Advanced::fail($id,$data,'Không xác nhận được nhật ký giám sát chính sách.');return;}
+        if(!empty($data['smart_assignment'])){
+            $load=PLA_Workforce_Assignment::workload($fresh[1]['id']);
+            $assigned=PLA_Workforce_Assignment::assign($steps,$live,$load);
+            $steps=self::validate($assigned['steps'],$live);
+            if(is_wp_error($steps)){PLA_Advanced::fail($id,$data,'Không xác nhận được đề xuất phân công.');return;}
+            $data['assignment']=$assigned['evidence'];
+        }
         $data['steps']=$steps;$data['approval_digest']=self::digest($id,$data);
         $data['stage']='objective_plan_proposed';$data['gate']='awaiting_plan_approval';$data['error']='';
         PLA_Workspace::checkpoint($id,$data,'needs_review');
@@ -112,8 +122,11 @@ final class PLA_Objective_Planner {
             $chain=PLA_Core::chain($task['parent']);
             if(!$chain||!PLA_Workspace::allows_ai($chain[2])||!PLA_Core::secret('openrouter_key')||PLA_Advanced::cfg()['paused'])
                 return PLA_Core::err('Quyền AI hoặc phạm vi không còn hợp lệ.',403);
-            $steps=self::validate($data['steps'],PLA_Advanced::roster($chain[1],$chain[2]));
+            $roster=PLA_Advanced::roster($chain[1],$chain[2]);
+            $steps=self::validate($data['steps'],$roster);
             if(is_wp_error($steps))return $steps;
+            if(!empty($data['smart_assignment'])&&!PLA_Workforce_Assignment::current($data['assignment']??[],$steps,$roster))
+                return PLA_Core::err('Hồ sơ chuyên môn đã thay đổi kể từ lúc đề xuất. Tạo kế hoạch mới để phân công lại.',409);
             $ids=[];
             foreach($steps as $step){
                 $child=PLA_Core::create('task',$chain[0]['id'],$step['title'],[
@@ -122,6 +135,7 @@ final class PLA_Objective_Planner {
                     'raci'=>$step['raci'],'critical'=>$step['critical'],'checks'=>$step['criteria'],
                     'attempts'=>[],'require_signoff'=>true,'auto_execute'=>true,'receive_handoffs'=>($input['receive_handoffs']??null)===true,'receive_artifacts'=>($input['receive_artifacts']??null)===true,'instructions'=>$step['instructions'],
                     'stage'=>'waiting_dependencies','origin_plan'=>$id,'plan_key'=>$step['key'],
+                    'assignment_source'=>!empty($data['smart_assignment'])?($data['assignment']['steps'][$step['key']]??null):null,
                 ],'waiting');
                 if(!$child||!PLA_Workspace::audit('objective.plan_child_created',$child,['plan'=>$id]))return PLA_Workspace::write_error();
                 $ids[$step['key']]=$child;

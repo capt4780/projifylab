@@ -6,7 +6,7 @@
 |---|---|---|
 | PLA-001 | Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con | Vòng đời tác vụ và mọi kiểu đối tượng |
 | PLA-002 | Wizard, nháp, nguồn được phép, duyệt trước kích hoạt | Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng |
-| PLA-003 | UUID, mã bất biến, profile tám tab, Evolution hồ sơ | Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn |
+| PLA-003 | UUID, mã bất biến, profile tám tab, Evolution hồ sơ; ứng viên phân công theo hồ sơ và tải dự án | Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn |
 | PLA-004 | Chat, @agent, tiến trình checkpoint | Họp, file đính kèm vào ngữ cảnh và phê duyệt trong chat |
 | PLA-005 | Benchmark JSON, chọn model dựa bằng chứng, đối chứng và kiểm định song song cURL multi (CI 47279866286 đạt); ứng viên họp song song tối đa 2 lượt cùng vòng | Song song các tác vụ khác, benchmark chuyên ngành và API thật |
 | PLA-006 | Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive, đọc archive theo đoạn, giải phóng bản sao có xác nhận và restore | Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ, backup/restore thật, retrieval lịch sử dài hạn vào AI |

@@ -1059,6 +1059,47 @@ try {
     // Isolate later existing worker tests from the new fixture queue.
     ok(request('PATCH','/task/'.$children['T1'],['action'=>'cancel']));
     ok(request('PATCH','/task/'.$children['T2'],['action'=>'cancel']));
+    // Local assignment uses only scoped profile terms and current bounded R workload.
+    $as_ent=PLA_Core::create('enterprise',0,'Assignment fixture',['ai_allowed'=>true]);
+    $as_a=PLA_Core::create('agent',$as_ent,'PHP developer',['code'=>'PLA-DEV91','skills'=>['PHP','WordPress'],'duties'=>['PHP']]);
+    $as_b=PLA_Core::create('agent',$as_ent,'PHP developer',['code'=>'PLA-DEV92','skills'=>['PHP','WordPress'],'duties'=>['PHP']]);
+    $as_c=PLA_Core::create('agent',$as_ent,'Marketing',['code'=>'PLA-MKT91','skills'=>['SEO'],'duties'=>['Marketing']]);
+    $as_outside=PLA_Core::create('agent',$as_ent,'PHP WordPress developer',['code'=>'PLA-DEV93','skills'=>['PHP','WordPress'],'duties'=>['PHP']]);
+    $as_project=PLA_Core::create('project',$as_ent,'Assignment project',['team'=>[$as_a,$as_b,$as_c]]);
+    $as_con=PLA_Core::create('conversation',$as_project,'Assignment chat');
+    $as_other=PLA_Core::create('project',$as_ent,'Other workload');
+    $as_other_con=PLA_Core::create('conversation',$as_other,'Other chat');
+    PLA_Core::create('task',$as_con,'Busy A',['type'=>'objective','raci'=>['R'=>[$as_a]]],'waiting');
+    PLA_Core::create('task',$as_other_con,'Off scope',['type'=>'objective','raci'=>['R'=>[$as_b]]],'waiting');
+    $as_load=PLA_Workforce_Assignment::workload($as_project);
+    verify($as_load['known']&&($as_load['counts'][$as_a]??0)===1&&empty($as_load['counts'][$as_b]),'PLA-003 assignment workload is project-scoped');
+    $as_step=['key'=>'T1','title'=>'PHP WordPress','instructions'=>'PHP WordPress','critical'=>true,'depends_on'=>[],'raci'=>['R'=>[$as_c],'A'=>[$as_c],'V'=>[$as_a]],'criteria'=>[['field'=>'output','op'=>'exists']]];
+    $as_steps=[$as_step,array_replace($as_step,['key'=>'T2','critical'=>false,'raci'=>['R'=>[$as_c],'A'=>[$as_c]],'depends_on'=>['T1']])];
+    $as_mock=function($pre,$args,$url)use($as_steps){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>wp_generate_uuid4(),'model'=>'test/planner','usage'=>[],'choices'=>[['message'=>['content'=>wp_json_encode(['steps'=>$as_steps])]]]])];
+    };
+    $as_input=['conversation'=>$as_con,'goal'=>'PHP WordPress project','share_planning'=>true,'smart_assignment'=>true];
+    add_filter('pre_http_request',$as_mock,11,3);
+    $as_plan=ok(request('POST','/objective-plan',$as_input))['id'];PLA_Core::run($as_plan);
+    $as_result=PLA_Core::get($as_plan);$as_d=$as_result['data'];
+    verify($as_result['state']==='needs_review'&&$as_d['steps'][0]['raci']['R']===[$as_b]&&$as_d['steps'][0]['raci']['V']===[$as_a]&&$as_d['steps'][0]['raci']['A']===[$as_c]&&empty($as_d['children'])&&$as_d['assignment']['steps']['T1']['R']['open']===0,'PLA-003 workload breaks equally qualified tie without changing A or independent V');
+    verify($as_d['steps'][1]['raci']['R']===[$as_a]&&!isset($as_d['assignment']['profiles'][$as_outside]),'PLA-003 planned load balances remaining steps and excludes outside team');
+    $as_roster=PLA_Advanced::roster(PLA_Core::get($as_project),PLA_Core::get($as_ent));
+    $unknown=PLA_Workforce_Assignment::assign([array_replace($as_step,['title'=>'Unmatched','instructions'=>'Unmatched','critical'=>false])],$as_roster,['known'=>false,'counts'=>[]]);
+    verify($unknown['steps'][0]['raci']['R']===[$as_c]&&!$unknown['evidence']['load_known'],'PLA-003 weak evidence keeps original AI selection without claiming expertise');
+    $as_approve=['digest'=>$as_d['approval_digest'],'share_execution'=>true];
+    $as_profile=PLA_Core::get($as_b);
+    PLA_Core::update($as_b,array_replace($as_profile['data'],['skills'=>['SEO']]));
+    verify(request('POST','/objective-plan/'.$as_plan.'/approve',$as_approve)->get_status()===409,'PLA-003 changed selected profile invalidates assignment approval');
+    PLA_Core::update($as_b,$as_profile['data']);
+    $as_approved=ok(request('POST','/objective-plan/'.$as_plan.'/approve',$as_approve));
+    $as_child=PLA_Core::get($as_approved['data']['children']['T1']);
+    verify($as_child['data']['raci']['R']===[$as_b]&&$as_child['data']['assignment_source']['R']['selected']===$as_b&&$as_child['data']['require_signoff'],'PLA-003 exact owner-approved assignment carried to child');
+    foreach($as_approved['data']['children'] as $child)ok(request('PATCH','/task/'.$child,['action'=>'cancel']));
+    remove_filter('pre_http_request',$as_mock,11);
+    // Cancel synthetic workload to avoid affecting subsequent worker tests.
+    foreach([[$as_con],[$as_other_con]] as [$conv])foreach(PLA_Core::rows('task',$conv,100) as $node)if($node['state']==='waiting')PLA_Core::update($node['id'],$node['data'],'cancelled');
     // Bounded parallel scheduling: two separate approved text tasks, no tools or shared payloads.
     $parallel_old=PLA_Advanced::cfg();
     update_option('pla_advanced',array_replace($parallel_old,['parallel_objectives'=>true,'paused'=>false,'key_budget'=>0,'models'=>"openai/gpt-4.1-mini\ngoogle/gemini-2.5-flash",'daily_calls'=>1000]),false);
