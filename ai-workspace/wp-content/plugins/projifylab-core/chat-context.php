@@ -19,8 +19,13 @@ final class PLA_Chat_Context {
     }
     // Metadata is deliberately resolved again at every AI checkpoint, not trusted from the client.
     static function metadata(int $conversation,int $id) {
-        $chain=PLA_Core::chain($conversation);$node=PLA_Core::get($id);
-        if(!$chain||!$node||$node['state']!=='active'||$node['parent']!==$chain[1]['id']||!in_array($node['kind'],['file','artifact'],true))
+        $chain=PLA_Core::chain($conversation);
+        if(!$chain)return PLA_Core::err('Hội thoại không hoạt động.',404);
+        return self::project_metadata($chain[1]['id'],$id);
+    }
+    static function project_metadata(int $project,int $id) {
+        $node=PLA_Core::get($id);
+        if(!$node||$node['state']!=='active'||$node['parent']!==$project||!in_array($node['kind'],['file','artifact'],true))
             return PLA_Core::err('Tệp không thuộc dự án của hội thoại đang hoạt động.',404);
         $d=$node['data'];$format=$node['kind']==='file'?(in_array($d['category']??'',['knowledge','brand'],true)?(self::MIME[$d['mime']??'']??null):null):($d['format']??null);
         $mode=in_array($format,self::FORMATS,true)?'text':(in_array($format,PLA_Chat_Office::TYPES,true)?'office':(isset(self::NATIVE[$format])?'native':null));

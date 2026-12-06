@@ -144,7 +144,12 @@ final class PLA_Objective_Tasks {
             if(is_wp_error($knowledge)||!$knowledge||!PLA_Workspace::audit('objective.knowledge_dispatch',$id,['refs'=>$data['knowledge_refs'],'agent'=>$agent['id']])){
                 PLA_Advanced::fail($id,$data,'Quyền kiến thức đã đổi hoặc không ghi được nhật ký.');return;
             }
-            $payload['selected_knowledge']=$knowledge;
+            $hydrated=PLA_Agent_Knowledge::hydrate($knowledge,$live_chain[1]['id']);
+            $live=PLA_Core::get($id);$live_chain=$live?self::validate_execution($live):null;
+            if(is_wp_error($hydrated)||!$live_chain||is_wp_error($live_chain)||$live['state']!=='running'||!PLA_Workspace::allows_ai($live_chain[2])){
+                PLA_Advanced::fail($id,$data,'Không đọc được kiến thức chính xác hoặc quyền AI đã đổi.');return;
+            }
+            $payload['selected_knowledge']=$hydrated;
         }
         if($source_files!==null){
             if(!PLA_Objective_Tools::pin_valid($live['data'])||!PLA_Workspace::audit('objective.code_read_dispatch',$id,['pin'=>$data['code_pin']])){
@@ -199,7 +204,7 @@ final class PLA_Objective_Tasks {
         }
         if(!empty($data['knowledge_refs'])){
             $check=PLA_Agent_Knowledge::resolve($current['data']['knowledge_refs']??[],$agent['id'],$fresh[1]['id'],$fresh[2]['id']);
-            if(is_wp_error($check)||!$check||$check!==$knowledge){
+            if(is_wp_error($check)||!$check||$check!==$knowledge||PLA_Agent_Knowledge::hydrate($check,$fresh[1]['id'])!==$hydrated){
                 PLA_Advanced::fail($id,$data,'Quyền kiến thức thay đổi trong lượt AI; không lưu bản kết quả.');return;
             }
         }
@@ -229,6 +234,8 @@ final class PLA_Objective_Tasks {
             $saved=PLA_Workspace::locked('agent-knowledge:'.$agent['id'],function()use($id,$data,$agent,$fresh,$knowledge){
                 if(PLA_Agent_Knowledge::resolve($data['knowledge_refs'],$agent['id'],$fresh[1]['id'],$fresh[2]['id'])!==$knowledge)
                     return PLA_Core::err('Quyền kiến thức đã đổi trước checkpoint.',409);
+                $current=PLA_Core::get($id);$chain=$current?self::validate_execution($current):null;
+                if(!$chain||is_wp_error($chain)||$current['state']!=='running'||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền thực thi đã đổi.',409);
                 return PLA_Workspace::checkpoint($id,$data,'needs_review');
             });
             if(is_wp_error($saved)){unset($data['draft']);PLA_Advanced::fail($id,$data,'Không thể lưu kết quả với quyền kiến thức hiện tại.');}

@@ -35,3 +35,7 @@ Tab Kiến thức cung cấp ghi chú văn bản ngắn theo nhân sự và dự
 ### Ma trận quyền nhân sự theo dự án — ứng viên tiếp theo
 
 Ma trận RACI-VS tùy chọn (tối đa 100 thành viên) bắt buộc với objective và planner khi bật; đội cũ mặc định giữ cách phân vai trước đây. Chủ sở hữu lưu toàn bộ ma trận có digest và phiên bản; thành viên mới chưa cấp quyền mặc định bị từ chối khi bật. Quan hệ báo cáo trực tiếp không vòng lặp, phối hợp cùng đội tối đa 20 người; không kế thừa quyền. Gợi ý theo mã chức danh chỉ là đề xuất. Bộ lập kế hoạch chỉ gửi quyền RACI với xác nhận riêng, không gửi sơ đồ quan hệ. Kiểm tra lại quyền khi duyệt, xếp hàng, thực thi và nghiệm thu; quyền công cụ riêng vẫn có hiệu lực. Chưa mở rộng ma trận này sang chat/họp hoặc quyền trên toàn hệ thống.
+
+### Tài liệu Drive cho kiến thức riêng — ứng viên tiếp theo
+
+Chủ sở hữu chọn tệp kiến thức TXT/CSV hoặc DOCX/XLSX/PPTX của đúng dự án; xem trước nội dung và xác nhận checksum. WordPress lưu tham chiếu, digest metadata và digest văn bản, không sao chép nội dung tệp vào ghi chú hoặc task. Tối đa 3 nguồn và 30 KB văn bản cho một tác vụ R riêng lẻ; kiểm tra lại nội dung Drive trước/sau lượt GPT/Gemini và quyền trước checkpoint. Nếu tài liệu thay đổi, lưu trữ tham chiếu cũ và thêm phiên bản mới. Không tự truy xuất toàn bộ Drive, không embedding, không PDF/ảnh trong luồng này. Bản nháp có thể chứa nội dung nguồn. Chưa nghiệm thu Drive/OpenRouter thật.

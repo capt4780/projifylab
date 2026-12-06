@@ -2331,6 +2331,36 @@ try {
     verify(!str_contains(wp_json_encode(PLA_Advanced::context(PLA_Core::get($kn_project),PLA_Core::get($kn_ent),PLA_Core::get($kn_conv),'Knowledge')),$kn_input['content'])&&
         request('GET','/items',[],['kind'=>'agent_knowledge','parent'=>$kn_agent])->get_status()===400,'PLA-003 notes excluded from ordinary context and generic items');
     remove_filter('pre_http_request',$kn_mock,18);
+    // Drive-backed knowledge keeps bytes out of notes and task metadata.
+    $kd_body='DRIVE_KNOWLEDGE_SENTINEL';$kd_calls=0;$kd_sent=[];$kd_mutate=false;
+    $kd_file=PLA_Core::create('file',$kn_project,'Drive handbook',['category'=>'knowledge','mime'=>'text/plain','drive_id'=>'knowledge-drive-fixture','size'=>strlen($kd_body)]);
+    $kd_mock=function($pre,$args,$url)use(&$kd_body,&$kd_calls,&$kd_sent,&$kd_mutate){
+        if($url==='https://www.googleapis.com/drive/v3/files/knowledge-drive-fixture?alt=media')
+            return ['response'=>['code'=>200],'headers'=>[],'body'=>$kd_body];
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $kd_calls++;$kd_sent[]=json_decode(json_decode($args['body'],true)['messages'][1]['content'],true);
+        if($kd_mutate)$kd_body=str_repeat('Z',strlen($kd_body));
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'drive-knowledge-fixture','model'=>'openai/gpt-4.1-mini','usage'=>['total_tokens'=>5],'choices'=>[['message'=>['content'=>'Drive knowledge fixture output']]]])];
+    };
+    set_transient('pla_google_access','knowledge-drive-token',60);add_filter('pre_http_request',$kd_mock,18,3);
+    $kd_preview=ok(request('GET',$kn_path.'/drive-preview',[],$kn_scope+['file'=>$kd_file]));
+    verify($kd_preview['content']===$kd_body&&count(ok(request('GET',$kn_path,[],$kn_scope))['files'])===1&&
+        request('GET',$kn_path.'/drive-preview',[],['enterprise'=>$kn_ent,'project'=>$kn_project2,'file'=>$kd_file])->get_status()===404,'PLA-003 exact Drive preview and project isolation');
+    $kd_input=$kn_scope+['title'=>'Drive handbook','source'=>'Project file','drive'=>$kd_preview['reference'],'share_ai'=>true];
+    verify(request('POST',$kn_path,$kd_input)->get_status()===422,'PLA-003 Drive pin requires explicit confirmation');
+    $kd_note=ok(request('POST',$kn_path,$kd_input+['confirm_drive'=>true]));
+    verify($kd_note['data']['content']===''&&!str_contains(wp_json_encode($kd_note),$kd_body)&&
+        is_wp_error(PLA_Agent_Knowledge::resolve([$kd_note['pin']],$kn_other,$kn_project,$kn_ent)),'PLA-003 stores only Drive reference; another R denied');
+    $kd_task=array_replace($kn_task,['knowledge_refs'=>[$kd_note['pin']]]);
+    $kd_id=$kn_queue($kd_task);PLA_Core::run($kd_id);
+    verify($kd_calls===1&&$kd_sent[0]['selected_knowledge'][0]['content']===$kd_body&&
+        PLA_Core::get($kd_id)['state']==='needs_review'&&!str_contains(wp_json_encode(PLA_Core::get($kd_id)),$kd_body),'PLA-003 exact Drive bytes sent; no raw persistence');
+    $kd_id2=$kn_queue($kd_task);$kd_id3=$kn_queue($kd_task);$kd_mutate=true;
+    PLA_Core::run($kd_id2);PLA_Core::run($kd_id3);
+    verify($kd_calls===2&&PLA_Core::get($kd_id2)['state']==='failed'&&empty(PLA_Core::get($kd_id2)['data']['draft'])&&
+        PLA_Core::get($kd_id3)['state']==='failed','PLA-003 same-length Drive mutation during AI discards draft and blocks later dispatch');
+    remove_filter('pre_http_request',$kd_mock,18);delete_transient('pla_google_access');
+
     update_option('pla_advanced',$kn_cfg,false);update_option('pla_config',$kn_base,false);
     // Project-specific RACI eligibility and descriptive organizational relations.
     $wp_project=PLA_Core::create('project',$kn_ent,'Policy project',['team'=>[$kn_agent,$kn_other]]);

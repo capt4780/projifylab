@@ -860,7 +860,7 @@ async function openWorkforcePolicy(id){
        <label class="checkline"><input type="checkbox" name="confirm" required> Tôi đã kiểm tra toàn bộ ma trận; đồng ý áp dụng thay đổi quyền và quan hệ, kể cả tác vụ đang chờ.</label>
        <button type="submit" class="btn primary" ${v.roster.length>v.limit?'disabled':''}>Lưu ma trận</button></form>`);
 }
-let knowledgeView=null;
+let knowledgeView=null,knowledgeDrivePreview=null;
 async function openAgentKnowledge(id){
     const agent=Number(id),enterprise=eid,project=pid;
     if(!project)throw Error('Chọn dự án trước khi quản lý kiến thức riêng.');
@@ -869,17 +869,20 @@ async function openAgentKnowledge(id){
     if(modal!==pending||eid!==enterprise||pid!==project)return;
     knowledgeView=v;
     const edit=n=>`<form class="stack card" id="agent-knowledge-save-${n?.pin.id||0}" data-form="agent-knowledge-save" data-id="${n?.pin.id||0}">
-        ${field('Tiêu đề','title',n?.title||'')}${area('Nguồn tham chiếu','source',n?.data.source||'')}${area('Nội dung (tối đa 4.000 ký tự)','content',n?.data.content||'')}
+        ${field('Tiêu đề','title',n?.title||'')}${area('Nguồn tham chiếu','source',n?.data.source||'')}${n?.data.drive?detail('Tài liệu Drive · SHA-256',n.data.drive.sha256):area('Nội dung (tối đa 4.000 ký tự)','content',n?.data.content||'')}
         <label class="checkline"><input type="checkbox" name="share_ai" ${n?.data.share_ai?'checked':''}> Cho phép chọn nội dung này cho tác vụ AI (vẫn cần xác nhận riêng mỗi lần).</label>
         ${n?`<label class="checkline"><input type="checkbox" name="archive" ${n.state==='archived'?'checked':''}> Lưu trữ và thu hồi quyền chia sẻ ngay khi lưu</label>`:''}
         <button class="btn primary" type="submit">${n?'Lưu phiên bản mới':'Thêm ghi chú'}</button></form>`;
-    show('Kiến thức riêng · '+(find('agent',agent)?.data.code||agent),`<div class="stack"><p class="muted">Phạm vi: ${esc(prj()?.title||project)}. Ghi chú văn bản nhỏ chỉ chủ sở hữu quản lý. Không nhập mật khẩu, khóa API hay dữ liệu nhạy cảm. Không tự truy xuất trong chat, họp hoặc lập kế hoạch.</p>
+    show('Kiến thức riêng · '+(find('agent',agent)?.data.code||agent),`<div class="stack"><p class="muted">Phạm vi: ${esc(prj()?.title||project)}. Ghi chú và tài liệu Drive chỉ chủ sở hữu quản lý. Nội dung Drive không sao chép vào kho ghi chú. Không nhập mật khẩu, khóa API hay dữ liệu nhạy cảm. Không tự truy xuất trong chat, họp hoặc lập kế hoạch.</p>
         <details class="card"><summary>Thêm ghi chú chuyên môn</summary>${edit(null)}</details>
+        <form id="agent-knowledge-drive-preview" class="stack card"><h3>Thêm tài liệu Drive</h3><p class="muted">TXT/CSV và DOCX/XLSX/PPTX đã tải vào kho kiến thức dự án. Nếu tệp đổi, lưu trữ tham chiếu cũ và thêm phiên bản mới.</p>
+        <label>Tài liệu<select name="file" required><option value="">Chọn tài liệu</option>${(v.files||[]).map(x=>`<option value="${x.id}">${esc(x.title)} · ${esc(x.format)}</option>`).join('')}</select></label>
+        <button class="btn" type="submit">Xem trước phiên bản</button></form>
         <form id="agent-knowledge-task" class="stack card"><h3>Giao tác vụ với kiến thức</h3><p class="muted">Chọn từ 1 đến 3 nguồn đang có quyền. Đầu ra có thể chứa nội dung đã chọn.</p>
         ${v.notes.filter(n=>n.state==='active'&&n.data.share_ai).map(n=>`<label class="checkline"><input type="checkbox" name="knowledge" value="${n.pin.id}"> ${esc(n.title)} · v${n.pin.version}</label>`).join('')||'<p>Chưa có nguồn được cấp quyền.</p>'}
         <button class="btn primary" type="submit">Lập tác vụ</button></form>
         <h3>Kho ghi chú · ${v.notes.length}</h3>${v.notes.map(n=>`<details class="card"><summary>${esc(n.title)} · v${n.pin.version} · ${n.state==='archived'?'Đã lưu trữ':n.data.share_ai?'Cho phép chọn':'Riêng tư'}</summary>${edit(n)}
-        ${(n.data.history||[]).map(h=>`<details><summary>Phiên bản ${h.pin.version} · ${esc(h.title)}</summary>${detail('Nguồn',h.source)}${detail('Nội dung',h.content)}</details>`).join('')}</details>`).join('')||'<p class="muted">Chưa có ghi chú.</p>'}</div>`);
+        ${(n.data.history||[]).map(h=>`<details><summary>Phiên bản ${h.pin.version} · ${esc(h.title)}</summary>${detail('Nguồn',h.source)}${h.drive?detail('SHA-256',h.drive.sha256):detail('Nội dung',h.content)}</details>`).join('')}</details>`).join('')||'<p class="muted">Chưa có ghi chú.</p>'}</div>`);
 }
 let workforceBenchmarkView=null;
 async function openWorkforceBenchmark(id){
@@ -1243,11 +1246,35 @@ case 'agent-knowledge-save':{
     await api('agent-knowledge/'+v.agent,'POST',{enterprise:v.enterprise,project:v.project,id,expected:note?.pin,title:d.title,content:d.content,source:d.source,share_ai:!!d.share_ai,archive:!!d.archive});
     await openAgentKnowledge(v.agent);return true;
 }
+case 'agent-knowledge-drive-preview':{
+    const v=knowledgeView;if(!v||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    const pending=modal,x=await api('agent-knowledge/'+v.agent+'/drive-preview?'+new URLSearchParams({enterprise:v.enterprise,project:v.project,file:d.file}));
+    if(modal!==pending||v.project!==pid||v.enterprise!==eid)return true;
+    knowledgeDrivePreview={...x,agent:v.agent,enterprise:v.enterprise,project:v.project};
+    show('Xác nhận tài liệu Drive',`<form id="agent-knowledge-drive-save" class="stack card">${field('Tiêu đề','title',x.title)}${area('Nguồn tham chiếu','source',x.title)}
+        ${detail('SHA-256',x.reference.sha256)}<pre class="artifact-pre">${esc(x.content)}</pre>
+        <label class="checkline"><input type="checkbox" name="confirm" required> Lưu đúng phiên bản đã xem.</label>
+        <label class="checkline"><input type="checkbox" name="share_ai"> Cho phép chọn cho tác vụ AI; vẫn phải xác nhận từng tác vụ.</label>
+        <button class="btn primary" type="submit">Lưu tham chiếu</button></form>`);return true;
+}
+case 'agent-knowledge-drive-save':{
+    const x=knowledgeDrivePreview;if(!x||!d.confirm||x.project!==pid||x.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    await api('agent-knowledge/'+x.agent,'POST',{enterprise:x.enterprise,project:x.project,title:d.title,source:d.source,drive:x.reference,confirm_drive:true,share_ai:!!d.share_ai});
+    knowledgeDrivePreview=null;await openAgentKnowledge(x.agent);return true;
+}
 case 'agent-knowledge-task':{
     const v=knowledgeView;if(!v||v.project!==pid||v.enterprise!==eid||!cid)throw Error('Mở hội thoại đúng dự án.');
     const ids=new FormData(f).getAll('knowledge').map(Number),notes=v.notes.filter(n=>ids.includes(n.pin.id)&&n.state==='active'&&n.data.share_ai);
     if(!notes.length||notes.length>3||notes.length!==ids.length)throw Error('Chọn 1–3 nguồn được cấp quyền.');
-    await objectiveForm({agent:v.agent,project:v.project,enterprise:v.enterprise,pins:notes.map(n=>n.pin),notes});return true;
+    const pending=modal,conversation=cid,previewed=[];
+    for(const n of notes){
+        if(!n.data.drive){previewed.push(n);continue;}
+        const x=await api('agent-knowledge/'+v.agent+'/drive-preview?'+new URLSearchParams({enterprise:v.enterprise,project:v.project,file:n.data.drive.id}));
+        if(modal!==pending||v.project!==pid||v.enterprise!==eid||conversation!==cid)return true;
+        if(Object.keys(x.reference).length!==Object.keys(n.data.drive).length||!Object.keys(n.data.drive).every(k=>x.reference[k]===n.data.drive[k]))throw Error('Tài liệu Drive đã đổi; thêm lại phiên bản mới.');
+        previewed.push({...n,data:{...n.data,content:x.content}});
+    }
+    await objectiveForm({agent:v.agent,project:v.project,enterprise:v.enterprise,pins:notes.map(n=>n.pin),notes:previewed});return true;
 }
 
 case 'workforce-benchmark-form':{
