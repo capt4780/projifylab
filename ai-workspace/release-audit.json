@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "e9efa9608ab00a8b9d88dc10662bea8e5d9e4c7e",
+  "reviewed_baseline": "e6a864adfe1cd68b9e147879665637092dcb6c5b",
   "last_verified_ci": {
-    "run_id": 47529954002,
-    "commit": "e9efa9608ab00a8b9d88dc10662bea8e5d9e4c7e",
+    "run_id": 47629959272,
+    "commit": "e6a864adfe1cd68b9e147879665637092dcb6c5b",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47529954002",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47629959272",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -220,7 +220,7 @@
       "id": "PLA-008",
       "name": "Execution",
       "status": "PARTIAL",
-      "implemented": "Objective DAG, signed handoffs, pinned Drive versions, approved AI Drive/Office/code creation/revision, checkpoint, backoff",
+      "implemented": "Objective DAG, signed handoffs, pinned Drive versions, approved AI Drive/Office/code creation/revision, checkpoint, backoff; điều phối song song tùy chọn hai bản nháp văn bản độc lập cùng dự án, tiền đề hoàn tất, hai R khác nhau, không chạy tool (ứng viên CI)",
       "remaining": "Tích hợp mọi tool, tự động hóa lịch đầy đủ, concurrency và tải thật",
       "checkpoints": [
         {

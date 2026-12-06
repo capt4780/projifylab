@@ -11,7 +11,7 @@
 | PLA-005 | Benchmark JSON, chọn model dựa bằng chứng, đối chứng và kiểm định song song cURL multi (CI 47279866286 đạt); ứng viên họp song song tối đa 2 lượt cùng vòng | Song song các tác vụ khác, benchmark chuyên ngành và API thật |
 | PLA-006 | Bộ nhớ doanh nghiệp/dự án, embedding, checkpoint Drive, đọc archive theo đoạn, giải phóng bản sao có xác nhận và restore | Đủ tầng phạm vi, Drive primary toàn bộ bộ nhớ, backup/restore thật, retrieval lịch sử dài hạn vào AI |
 | PLA-007 | Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc | Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ |
-| PLA-008 | Queue, RACI-VS tác vụ objective, owner signoff, Cloud queue, backoff | DAG tích hợp mọi tool, concurrency và tải thực tế, tự động hóa toàn diện |
+| PLA-008 | Queue, RACI-VS tác vụ objective, owner signoff, Cloud queue, backoff; ứng viên điều phối song song hai bản nháp cùng dự án | DAG tích hợp mọi tool, concurrency và tải thực tế, tự động hóa toàn diện |
 | PLA-009 | Drive/Office/SVG, mã nhiều file, ZIP, preview tĩnh, nhập GitHub SHA/blob, Actions evidence, commit/nhánh sandbox tĩnh có duyệt; Media Studio ảnh cục bộ, timeline và WebM; timeline Drive có phiên bản với tham chiếu brand checksum (CI 47494731915); video/ảnh, nhạc và MP4 native (chờ CI) | Build runner tổng quát, artifact bytes, IDE, Media Drive cho video/nhạc và nghiệm thu codec, canvas kéo thả và API thật |
 | PLA-010 | Mô hình quỹ, nguồn và giả định | Customer simulation và independent customer advocate |
 | PLA-011 | Rà soát metadata theo Cron, tín hiệu E1/E2, đề xuất và phản biện E3 theo yêu cầu, E4 apply/rollback digest | Tiến hóa chuyên môn tự động, ủy nhiệm E3, toàn bộ các tầng và API thật |

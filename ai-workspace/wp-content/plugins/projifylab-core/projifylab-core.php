@@ -440,7 +440,7 @@ final class PLA_Core {
             PLA_Model_Guard::tick();
             $table = self::table();
             $wpdb->query($wpdb->prepare("UPDATE $table SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'interrupted' END WHERE kind='task' AND state IN ('running','cancelling') AND updated<%s", gmdate('Y-m-d H:i:s', time()-600)));
-            PLA_Objective_Tasks::dispatch_waiting();
+            PLA_Objective_Tasks::dispatch_waiting(PLA_Objective_Parallel::available()?2:1);
             $id = $wpdb->get_var("SELECT id FROM $table WHERE kind='task' AND state='queued' AND (ready_at IS NULL OR ready_at<=UTC_TIMESTAMP()) ORDER BY updated, id LIMIT 1");
             $memory_turn = false;
             if (self::secret('google_refresh')) {
@@ -464,7 +464,7 @@ final class PLA_Core {
                     update_option('pla_worker_source_turn',$priority,false);
                     $rd_ran=match($priority){0=>PLA_Model_Trials::tick()||PLA_Source_Control::tick()||PLA_RD_Drafts::tick(),1=>PLA_Source_Control::tick()||PLA_RD_Drafts::tick()||PLA_Model_Trials::tick(),default=>PLA_RD_Drafts::tick()||PLA_Model_Trials::tick()||PLA_Source_Control::tick()};
                 }
-                if(!$rd_ran&&$id)self::run((int)$id);
+                if(!$rd_ran&&$id){if(!PLA_Objective_Parallel::run_next((int)$id))self::run((int)$id);}
                 elseif(!$rd_ran)PLA_Advanced::tick();
             }
         });
@@ -564,6 +564,7 @@ require_once __DIR__.'/media-timeline.php';
 require_once __DIR__.'/connectors.php';
 require_once __DIR__.'/objective-artifacts.php';
 require_once __DIR__.'/objective-tasks.php';
+require_once __DIR__.'/objective-parallel.php';
 require_once __DIR__.'/objective-tools.php';
 require_once __DIR__.'/objective-planner.php';
 require_once __DIR__.'/memory-store.php';

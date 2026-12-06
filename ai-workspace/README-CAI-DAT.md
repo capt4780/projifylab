@@ -316,3 +316,7 @@ Timeline cục bộ tối đa 6 cảnh ảnh/video, 30 giây tổng. Clip MP4/We
 ### Đo tiến độ phát triển
 
 `release-audit.json` liệt kê 15 nhóm nghiệm thu và 5 mốc phát triển mỗi nhóm (75 mốc ngang trọng số). Tỷ lệ là số mốc đã có implementation và kiểm thử / 75; không phản ánh khối lượng giờ làm hoặc độ sẵn sàng production. Mốc candidate phải đối chiếu kết quả CI đúng commit; bản ghi last_verified_ci là lần CI đã xác nhận khi cập nhật audit. Toàn bộ gate live vẫn BLOCKED.
+
+### Điều phối hai bản nháp tác vụ song song (tùy chọn)
+
+Bật trong Cài đặt điều phối AI. Worker ghép hai tác vụ đầu hàng đợi nếu cùng dự án, khác R, đã hoàn tất tiền đề và chỉ cần bản nháp văn bản dùng GPT/Gemini cụ thể. Không ghép tác vụ có công cụ, sửa mã, báo cáo sửa lỗi hoặc bàn giao nội dung/file. Mỗi payload độc lập, tối đa hai kết nối và hai lượt gọi; nếu không đủ điều kiện sử dụng luồng tuần tự. Sau khi ghi intent không tự phát lại; từng bản nháp cần bằng chứng và chủ sở hữu duyệt như trước. Hosting cần cURL multi, CA WordPress và không cấu hình proxy. CI không thay nghiệm thu API thật.

@@ -1059,6 +1059,47 @@ try {
     // Isolate later existing worker tests from the new fixture queue.
     ok(request('PATCH','/task/'.$children['T1'],['action'=>'cancel']));
     ok(request('PATCH','/task/'.$children['T2'],['action'=>'cancel']));
+    // Bounded parallel scheduling: two separate approved text tasks, no tools or shared payloads.
+    $parallel_old=PLA_Advanced::cfg();
+    update_option('pla_advanced',array_replace($parallel_old,['parallel_objectives'=>true,'paused'=>false,'key_budget'=>0,'models'=>"openai/gpt-4.1-mini\ngoogle/gemini-2.5-flash",'daily_calls'=>1000]),false);
+    $pc_project=PLA_Core::create('project',$enterprise,'Parallel objective fixture',['team'=>[$agent['id'],$other_agent['id']]]);
+    $pc_conv=PLA_Core::create('conversation',$pc_project,'Parallel objective conversation');
+    $pc_base=['conversation'=>$pc_conv,'title'=>'Parallel A','instructions'=>'PRIVATE_TASK_A','depends_on'=>[],'critical'=>false,'auto_execute'=>true,'share_execution'=>true,'raci'=>['R'=>[$agent['id']],'A'=>[$agent['id']]],'criteria'=>[['field'=>'report','op'=>'exists']]];
+    $pc_other=array_replace($pc_base,['title'=>'Parallel B','instructions'=>'PRIVATE_TASK_B','raci'=>['R'=>[$other_agent['id']],'A'=>[$other_agent['id']]]]);
+    $pc_a=ok(request('POST','/task-plan',$pc_base))['id'];$pc_b=ok(request('POST','/task-plan',$pc_other))['id'];
+    $pc_child=ok(request('POST','/task-plan',array_replace($pc_other,['title'=>'Dependent child','depends_on'=>[$pc_a,$pc_b]])))['id'];
+    update_option('pla_objective_cursor',$pc_a-1,false);PLA_Objective_Tasks::dispatch_waiting(2);
+    verify(PLA_Core::get($pc_a)['state']==='queued'&&PLA_Core::get($pc_b)['state']==='queued'&&PLA_Core::get($pc_child)['state']==='waiting','PLA-008 dispatch two ready jobs while dependent remains blocked');
+    verify(!PLA_Objective_Parallel::run_pair($pc_a,$pc_child),'PLA-008 parallel worker rejects unready dependency');
+    $pc_mode='ok';$pc_calls=[];
+    $pc_fixture=function($unused,$payloads)use(&$pc_mode,&$pc_calls){
+        $pc_calls[]=$payloads;$out=[];
+        foreach($payloads as $key=>$payload){
+            $body=json_decode($payload,true);$in=json_decode($body['messages'][1]['content'],true);
+            $out[$key]=['body'=>wp_json_encode(['id'=>'parallel-objective-'.count($pc_calls).'-'.($pc_mode==='duplicate'?'same':$key),'model'=>$body['model'],'usage'=>['total_tokens'=>32],'choices'=>[['finish_reason'=>'stop','message'=>['content'=>'Draft '.$in['title']]]]])];
+        }
+        if($pc_mode==='partial')$out[array_key_last($out)]=['error'=>'Timeout','uncertain'=>true];
+        return $out;
+    };
+    add_filter('pla_objective_parallel_fixture',$pc_fixture,10,2);
+    verify(PLA_Objective_Parallel::run_pair($pc_a,$pc_b),'PLA-008 pair worker atomically claims two distinct objectives');
+    $pa=PLA_Core::get($pc_a);$pb=PLA_Core::get($pc_b);
+    verify($pa['state']==='needs_review'&&$pb['state']==='needs_review'&&$pa['data']['draft']==='Draft Parallel A'&&$pb['data']['draft']==='Draft Parallel B'&&$pa['data']['gate']==='awaiting_owner_evidence'&&$pa['data']['parallel_dispatch']['batch']===$pb['data']['parallel_dispatch']['batch']&&$pa['data']['usage']['total_tokens']===32,'PLA-008 independently checkpoint drafts, shared batch ID only, owner evidence still required');
+    verify(str_contains($pc_calls[0][$pc_a],'PRIVATE_TASK_A')&&!str_contains($pc_calls[0][$pc_a],'PRIVATE_TASK_B')&&str_contains($pc_calls[0][$pc_b],'PRIVATE_TASK_B')&&!str_contains($pc_calls[0][$pc_b],'PRIVATE_TASK_A'),'PLA-014 no cross-task payload sharing in parallel worker');
+    update_option('pla_objective_cursor',$pc_child-1,false);PLA_Objective_Tasks::dispatch_waiting(2);
+    verify(PLA_Core::get($pc_child)['state']==='waiting','PLA-008 dependent waits for actual completion, not merely draft return');
+    foreach(['partial','duplicate'] as $mode){
+        $pc_mode=$mode;
+        $a=ok(request('POST','/task-plan',$pc_base))['id'];$b=ok(request('POST','/task-plan',$pc_other))['id'];
+        update_option('pla_objective_cursor',$a-1,false);PLA_Objective_Tasks::dispatch_waiting(2);
+        verify(PLA_Objective_Parallel::run_pair($a,$b),'PLA-008 dispatch parallel fixture '.$mode);
+        $aa=PLA_Core::get($a);$bb=PLA_Core::get($b);
+        verify($aa['state']===($mode==='partial'?'needs_review':'failed')&&$bb['state']===($mode==='partial'?'interrupted':'failed')&&!isset($bb['data']['draft']),'PLA-008 quarantine invalid result without replay '.$mode);
+        $n=count($pc_calls);PLA_Core::run($b);verify(count($pc_calls)===$n,'PLA-008 no automatic replay '.$mode);
+    }
+    remove_filter('pla_objective_parallel_fixture',$pc_fixture,10);
+    ok(request('PATCH','/task/'.$pc_child,['action'=>'cancel']));
+    update_option('pla_advanced',$parallel_old,false);
     // Cloud requests are idempotent queue entries, not long synchronous REST calls.
     $cloud_mode='success';$cloud_calls=0;
     $cloud_mock=function($pre,$args,$url)use(&$cloud_mode,&$cloud_calls){

@@ -11,7 +11,7 @@ final class PLA_Advanced {
     static function cfg() {
         return wp_parse_args(get_option('pla_advanced', []), [
             'mode'=>'adaptive', 'models'=>'', 'critic'=>'', 'embedding_model'=>'',
-            'daily_calls'=>80, 'key_budget'=>0, 'paused'=>false, 'auto_research'=>false, 'cross_review'=>false, 'parallel_review'=>false,
+            'daily_calls'=>80, 'key_budget'=>0, 'paused'=>false, 'auto_research'=>false, 'cross_review'=>false, 'parallel_review'=>false, 'parallel_objectives'=>false,
         ]);
     }
 
@@ -36,6 +36,7 @@ final class PLA_Advanced {
         $config['auto_research'] = !empty($input['auto_research']);
         if (array_key_exists('cross_review',$input)) $config['cross_review']=($input['cross_review']===true);
         if (array_key_exists('parallel_review',$input)) $config['parallel_review']=($input['parallel_review']===true);
+        if (array_key_exists('parallel_objectives',$input)) $config['parallel_objectives']=($input['parallel_objectives']===true);
         if(!$config['cross_review'])$config['parallel_review']=false;
         update_option('pla_advanced', $config, false);
         return $config;
