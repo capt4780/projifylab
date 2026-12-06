@@ -1921,10 +1921,43 @@ try {
     $mi_timeout=array_replace($meeting_input,['request_key'=>wp_generate_uuid4()]);$mt2=ok(request('POST','/meetings',$mi_timeout))['task'];
     $meeting_mode='timeout';PLA_Core::run($mt2);PLA_Core::run($mt2);
     verify(PLA_Core::get($mt2)['state']==='interrupted'&&ok(request('POST','/meetings',$mi_timeout))['task']===$mt2&&count($meeting_calls)===6,'PLA-004 unknown meeting result never automatically replayed');
+    $meeting_cfg=PLA_Advanced::cfg();
+    update_option('pla_advanced',array_replace($meeting_cfg,['parallel_review'=>true]),false);
+    $parallel_preview=ok(request('GET','/meetings',[],['conversation'=>$mp_conv]));
+    verify($parallel_preview['parallel_available'],'PLA-005 meeting parallel mode available on fixture host');
+    $parallel_input=array_replace($meeting_input,['digest'=>$parallel_preview['digest'],'parallel_discussion'=>true,'request_key'=>wp_generate_uuid4()]);
+    $batches=[];$batch_mode='valid';
+    $parallel_meeting_fixture=function($unused,$payloads)use(&$batches,&$batch_mode){
+        $requests=array_map(fn($body)=>json_decode($body,true),$payloads);
+        $batches[]=array_map(fn($r)=>['model'=>$r['model'],'input'=>json_decode($r['messages'][1]['content'],true)],$requests);
+        $out=[];foreach($requests as $key=>$r){
+            $in=json_decode($r['messages'][1]['content'],true);
+            $content=['position'=>'Synthetic opinion','reasoning'=>'Role-based hypothesis','risks'=>'Limited evidence','questions'=>'Need evidence','refs'=>array_column($in['locked_requirements'],'ref')];
+            $out[$key]=['body'=>wp_json_encode(['model'=>$r['model'],'id'=>'parallel-meeting-'.count($batches).'-'.$key,'usage'=>['total_tokens'=>20],'choices'=>[['finish_reason'=>'stop','message'=>['content'=>wp_json_encode($content)]]]])];
+        }
+        if($batch_mode==='partial')$out[array_key_last($out)]=['error'=>'Synthetic timeout','uncertain'=>true];
+        return $out;
+    };
+    add_filter('pla_meeting_parallel_fixture',$parallel_meeting_fixture,10,2);
+    $pm=ok(request('POST','/meetings',$parallel_input))['task'];
+    PLA_Core::run($pm);$pv=PLA_Core::get($pm);
+    verify($pv['state']==='queued'&&count($pv['data']['turns'])===2&&$pv['data']['parallel_batches'][0]['status']==='complete'&&count($batches)===1,'PLA-005 two parallel turns checkpointed together');
+    PLA_Core::run($pm);$pv=PLA_Core::get($pm);
+    verify(count($pv['data']['turns'])===4&&count($batches)===2&&count(array_unique(array_column($pv['data']['turns'],'generation')))===4,'PLA-005 parallel rebuttal batch with unique generations');
+    $first=array_values($batches[0]);$second=array_values($batches[1]);
+    verify($first[0]['model']===$first[1]['model']&&$first[0]['input']['role']['code']!==$first[1]['input']['role']['code']&&$first[0]['input']['previous_turns']===[]&&$first[1]['input']['previous_turns']===[]&&count($second[0]['input']['previous_turns'])===2&&$second[0]['input']['previous_turns']===$second[1]['input']['previous_turns'],'PLA-005 same-model distinct roles and exact round barrier');
+    $meeting_mode='valid';PLA_Core::run($pm);$pv=PLA_Core::get($pm);
+    verify($pv['state']==='needs_review'&&count($pv['data']['turns'])===5&&count($batches)===2&&$pv['data']['usage']['total_tokens']===100,'PLA-005 parallel meeting finishes with independent moderator, five total calls');
+    $partial=ok(request('POST','/meetings',array_replace($parallel_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    $batch_mode='partial';PLA_Core::run($partial);PLA_Core::run($partial);$pv=PLA_Core::get($partial);
+    verify($pv['state']==='interrupted'&&$pv['data']['turns']===[]&&$pv['data']['parallel_batches'][0]['status']==='uncertain'&&count($batches)===3&&$pv['data']['usage']['total_tokens']===20,'PLA-005 partial parallel batch quarantined without replay and observed usage retained');
+    remove_filter('pla_meeting_parallel_fixture',$parallel_meeting_fixture,10);
+    update_option('pla_advanced',$meeting_cfg,false);
+    $meeting_mode='timeout';
     $mt3=ok(request('POST','/meetings',array_replace($meeting_input,['request_key'=>wp_generate_uuid4()])))['task'];
     ok(request('POST','/records',['project'=>$mp_project,'kind'=>'requirement','title'=>'Private lock','content'=>'PRIVATE_LOCK_SENTINEL','locked'=>true,'share_ai'=>false]));
     PLA_Core::run($mt3);$mp2=ok(request('GET','/meetings',[],['conversation'=>$mp_conv]));
-    verify(PLA_Core::get($mt3)['state']==='failed'&&$mp2['blocked']&&request('POST','/meetings',array_replace($meeting_input,['digest'=>$mp2['digest'],'request_key'=>wp_generate_uuid4()]))->get_status()===409&&count($meeting_calls)===6&&!str_contains(wp_json_encode($mp2),'PRIVATE_LOCK_SENTINEL'),'PLA-004 changed or private locks stop before provider dispatch');
+    verify(PLA_Core::get($mt3)['state']==='failed'&&$mp2['blocked']&&request('POST','/meetings',array_replace($meeting_input,['digest'=>$mp2['digest'],'request_key'=>wp_generate_uuid4()]))->get_status()===409&&count($meeting_calls)===7&&!str_contains(wp_json_encode($mp2),'PRIVATE_LOCK_SENTINEL'),'PLA-004 changed or private locks stop before provider dispatch');
     wp_set_current_user($other);verify(request('GET','/meetings/'.$mt)->get_status()===403,'PLA-004 meeting owner-only access');wp_set_current_user($owner);
     remove_filter('pre_http_request',$meeting_mock,15);
     // Exact-byte chat attachments and advisory owner decision.

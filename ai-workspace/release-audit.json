@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "5d14a4caace2791920091be18240695b2e6f9939",
+  "reviewed_baseline": "e9efa9608ab00a8b9d88dc10662bea8e5d9e4c7e",
   "last_verified_ci": {
-    "run_id": 47528388234,
-    "commit": "5d14a4caace2791920091be18240695b2e6f9939",
+    "run_id": 47529954002,
+    "commit": "e9efa9608ab00a8b9d88dc10662bea8e5d9e4c7e",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47528388234",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47529954002",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -133,7 +133,7 @@
       "id": "PLA-005",
       "name": "Adaptive AI",
       "status": "PARTIAL",
-      "implemented": "Benchmark JSON, routing/fallback, cURL multi independent reviews; scoped planner A/B, approved policies, runtime guardrails and audit feedback",
+      "implemented": "Benchmark JSON, routing/fallback, cURL multi independent reviews; scoped planner A/B, approved policies, runtime guardrails and audit feedback; chế độ tùy chọn 2 lượt họp AI cùng lúc, barrier giữa phát biểu/phản biện, điều phối riêng",
       "remaining": "Benchmark chuyên ngành, điều phối song song tổng quát, API thật",
       "checkpoints": [
         {
