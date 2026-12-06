@@ -2,12 +2,12 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "b108a292415ccb0a12bcb8aaf3fdac3fb8834b59",
+  "reviewed_baseline": "7e22f1072214e9b98777da5fdf59206931fd3295",
   "last_verified_ci": {
-    "run_id": 47634224886,
-    "commit": "b108a292415ccb0a12bcb8aaf3fdac3fb8834b59",
+    "run_id": 47635121405,
+    "commit": "7e22f1072214e9b98777da5fdf59206931fd3295",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47634224886",
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47635121405",
     "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
   },
   "requirements": [
@@ -73,8 +73,8 @@
       "id": "PLA-003",
       "name": "AI Workforce",
       "status": "PARTIAL",
-      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án (CI #79); ứng viên đối soát bằng chứng hoạt động AI theo task/model, tiêu chí và nghiệm thu (không chấm điểm)",
-      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên môn có ca đối chứng",
+      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini",
+      "remaining": "Quyền, quan hệ, kiến thức riêng và benchmark chuyên ngành sâu, ca đối chứng thực tế/API thật",
       "checkpoints": [
         {
           "name": "Immutable staff code and UUID",

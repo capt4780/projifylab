@@ -460,9 +460,9 @@ final class PLA_Core {
                 update_option('pla_worker_rd_turn',$rd_turn,false);
                 $rd_ran=false;
                 if(!$id||$rd_turn===0){
-                    $priority=((int)get_option('pla_worker_source_turn',0)+1)%3;
+                    $priority=((int)get_option('pla_worker_source_turn',0)+1)%4;
                     update_option('pla_worker_source_turn',$priority,false);
-                    $rd_ran=match($priority){0=>PLA_Model_Trials::tick()||PLA_Source_Control::tick()||PLA_RD_Drafts::tick(),1=>PLA_Source_Control::tick()||PLA_RD_Drafts::tick()||PLA_Model_Trials::tick(),default=>PLA_RD_Drafts::tick()||PLA_Model_Trials::tick()||PLA_Source_Control::tick()};
+                    $rd_ran=match($priority){0=>PLA_Model_Trials::tick()||PLA_Source_Control::tick()||PLA_RD_Drafts::tick()||PLA_Workforce_Benchmark::tick(),1=>PLA_Source_Control::tick()||PLA_RD_Drafts::tick()||PLA_Workforce_Benchmark::tick()||PLA_Model_Trials::tick(),2=>PLA_RD_Drafts::tick()||PLA_Workforce_Benchmark::tick()||PLA_Model_Trials::tick()||PLA_Source_Control::tick(),default=>PLA_Workforce_Benchmark::tick()||PLA_Model_Trials::tick()||PLA_Source_Control::tick()||PLA_RD_Drafts::tick()};
                 }
                 if(!$rd_ran&&$id){if(!PLA_Objective_Parallel::run_next((int)$id))self::run((int)$id);}
                 elseif(!$rd_ran)PLA_Advanced::tick();
@@ -568,6 +568,7 @@ require_once __DIR__.'/objective-parallel.php';
 require_once __DIR__.'/objective-tools.php';
 require_once __DIR__.'/workforce-assignment.php';
 require_once __DIR__.'/workforce-evidence.php';
+require_once __DIR__.'/workforce-benchmark.php';
 require_once __DIR__.'/objective-planner.php';
 require_once __DIR__.'/memory-store.php';
 require_once __DIR__.'/benchmark.php';

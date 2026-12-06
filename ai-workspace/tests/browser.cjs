@@ -95,6 +95,16 @@ async function checkLayout(page, label) {
                 assert.equal(await page.locator('.panel .tabs button').count(), 8);
                 await checkLayout(page, 'Workforce profile');
                 if ((width === 320 && mode === 'light') || (width === 1440 && mode === 'dark')) {
+                    await page.getByRole('button', { name: 'Chuyên môn', exact: true }).click();
+                    await page.getByRole('button', { name: 'Bài thử chuyên môn', exact: true }).click();
+                    const bench = page.getByRole('dialog');
+                    await bench.getByText('Chưa có bài thử chuyên môn.').waitFor();
+                    await bench.getByText('Phát triển phần mềm · 2 bài', {exact:true}).click();
+                    await checkLayout(page, 'Workforce role exercises');
+                    await page.keyboard.press('Escape');
+                    assert.equal(await bench.count(), 0);
+                }
+                if ((width === 320 && mode === 'light') || (width === 1440 && mode === 'dark')) {
                     await page.getByRole('button', { name: 'Hoạt động', exact: true }).click();
                     await page.getByRole('button', { name: 'Bằng chứng thực thi', exact: true }).click();
                     const evidence = page.getByRole('dialog');

@@ -1918,6 +1918,66 @@ try {
     $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$lostid]);
     verify(PLA_Model_Trials::step($lostid)&&PLA_Core::get($lostid)['state']==='interrupted'&&!PLA_Model_Trials::step($lostid)&&count($trial_calls)===6,'A/B interrupted checkpoint never repeats model call');
     remove_filter('pre_http_request',$trial_mock,15);
+    // Role-linked synthetic exercises: exact objective grading and cross-provider review.
+    $wb_ent=PLA_Core::create('enterprise',0,'Private enterprise WB_SENTINEL',['ai_allowed'=>true]);
+    $wb_agent=PLA_Core::create('agent',$wb_ent,'Private role WB_SENTINEL',['code'=>'PLA-DEV99','skills'=>['WB_SENTINEL']]);
+    $wb_path='/workforce-benchmark/'.$wb_agent;$wb_scope=['enterprise'=>$wb_ent];
+    $wb_preview=ok(request('GET',$wb_path,[],$wb_scope));
+    verify(count($wb_preview['suites'])===5&&$wb_preview['calls']===6&&$wb_preview['runs']===[]&&
+        !str_contains(wp_json_encode($wb_preview),'expected'),'PLA-003 five versioned exercise tracks, preview omits answer key');
+    foreach(PLA_Workforce_Benchmark::suites() as $suite)foreach($suite['cases'] as $case){
+        verify(!array_filter(PLA_Workforce_Benchmark::grade($case['expected'],$case),fn($c)=>!$c['pass']),'PLA-003 deterministic correct fixture per role case');
+    }
+    $wb_body=$wb_scope+['track'=>'DEV','suite_digest'=>$wb_preview['suites'][0]['digest'],'profile'=>$wb_preview['profile'],
+        'model_a'=>'openai/gpt-4.1-mini','model_b'=>'google/gemini-2.5-flash','request_key'=>wp_generate_uuid4(),'confirm'=>true];
+    $wb_calls=[];$wb_mode='normal';
+    $wb_mock=function($pre,$args,$url)use(&$wb_calls,&$wb_mode){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $p=json_decode($args['body'],true);$input=json_decode($p['messages'][1]['content'],true);$wb_calls[]=$p;
+        if($wb_mode==='timeout')return new WP_Error('http_request_failed','Synthetic timeout');
+        $cases=PLA_Workforce_Benchmark::suites()['DEV']['cases'];$answer=[];
+        if(isset($input['exercise']))foreach($cases as $c)if($c['prompt']===$input['exercise']){
+            $answer=$c['expected'];
+            if($p['model']==='google/gemini-2.5-flash'&&isset($answer['n']))$answer['n']='WB_UNTRUSTED_STRING';
+        }
+        if(isset($input['samples']))$answer=['issues'=>$p['model']==='openai/gpt-4.1-mini'?[['n'],[]]:[[],[]]];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['model'=>$p['model'],'id'=>'wb-gen-'.count($wb_calls),'usage'=>['total_tokens'=>20],'choices'=>[['message'=>['content'=>wp_json_encode($answer)]]]])];
+    };
+    add_filter('pre_http_request',$wb_mock,15,3);
+    verify(request('POST',$wb_path,array_replace($wb_body,['confirm'=>false]))->get_status()===422&&
+        request('POST',$wb_path,array_replace($wb_body,['model_b'=>$wb_body['model_a']]))->get_status()===422&&
+        request('POST',$wb_path,array_replace($wb_body,['suite_digest'=>str_repeat('0',64)]))->get_status()===422&&
+        request('GET',$wb_path,[],['enterprise'=>$enterprise])->get_status()===404&&count($wb_calls)===0,'PLA-003 benchmark consent, version and scope gates');
+    wp_set_current_user($other);verify(request('GET',$wb_path,[],$wb_scope)->get_status()===403,'PLA-014 benchmark owner-only');wp_set_current_user($owner);
+    $wb_run=ok(request('POST',$wb_path,$wb_body));
+    verify($wb_run['state']==='queued'&&ok(request('POST',$wb_path,$wb_body))['id']===$wb_run['id']&&
+        request('POST',$wb_path,array_replace($wb_body,['request_key'=>wp_generate_uuid4()]))->get_status()===409&&count($wb_calls)===0,'PLA-003 durable idempotent queue, one live run per agent');
+    $wb_before=PLA_Core::get($wb_agent);
+    for($i=0;$i<6;$i++){
+        verify(PLA_Workforce_Benchmark::step($wb_run['id'])&&count($wb_calls)===$i+1,'PLA-003 one paid request per checkpoint '.($i+1));
+        $wb_live=PLA_Core::get($wb_run['id']);
+        verify($wb_live['state']===($i===5?'done':'queued')&&count($wb_live['data']['results'])+count($wb_live['data']['reviews'])===$i+1,'PLA-003 durable role exercise checkpoint '.($i+1));
+    }
+    $wb_done=$wb_live['data'];
+    verify($wb_done['summary']['a']===['passed'=>6,'total'=>6]&&$wb_done['summary']['b']===['passed'=>5,'total'=>6]&&
+        $wb_done['reviews'][0]['agrees']===true&&$wb_done['reviews'][1]['agrees']===true,'PLA-003 independent cross-review concordance, grade sourced from deterministic checks');
+    verify($wb_calls[0]['messages']===$wb_calls[1]['messages']&&$wb_calls[2]['messages']===$wb_calls[3]['messages']&&
+        !str_contains(wp_json_encode($wb_calls),'WB_SENTINEL')&&!str_contains(wp_json_encode($wb_calls),'WB_UNTRUSTED_STRING')&&
+        !str_contains(wp_json_encode($wb_calls),'expected'),'PLA-003 matched prompts; no private profile, answer key, or arbitrary output sent');
+    verify(!PLA_Workforce_Benchmark::step($wb_run['id'])&&count($wb_calls)===6&&PLA_Core::get($wb_agent)===$wb_before&&
+        get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'PLA-003 no replay, no profile or routing mutation');
+    $wb_new=fn()=>ok(request('POST',$wb_path,array_replace($wb_body,['request_key'=>wp_generate_uuid4()])));
+    $wb_cancel=$wb_new();
+    verify(ok(request('POST','/workforce-benchmark/'.$wb_cancel['id'].'/cancel',$wb_scope+['agent'=>$wb_agent,'digest'=>$wb_cancel['digest'],'confirm'=>true]))['state']==='cancelled'&&
+        !PLA_Workforce_Benchmark::step($wb_cancel['id'])&&count($wb_calls)===6,'PLA-003 owner cancels queued exercise without provider calls');
+    $wb_changed=$wb_new();PLA_Core::update($wb_agent,array_replace($wb_before['data'],['skills'=>['New skill']]));
+    verify(PLA_Workforce_Benchmark::step($wb_changed['id'])&&PLA_Core::get($wb_changed['id'])['state']==='interrupted'&&count($wb_calls)===6,'PLA-003 profile changes stop exercise before dispatch');
+    PLA_Core::update($wb_agent,$wb_before['data']);
+    $wb_lost=$wb_new();$wb_lost_data=$wb_lost['data'];$wb_lost_data['intent']=['index'=>0];PLA_Core::update($wb_lost['id'],$wb_lost_data,'running');
+    $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$wb_lost['id']]);
+    verify(PLA_Workforce_Benchmark::step($wb_lost['id'])&&PLA_Core::get($wb_lost['id'])['state']==='interrupted'&&!PLA_Workforce_Benchmark::step($wb_lost['id'])&&count($wb_calls)===6,'PLA-003 lost checkpoint cannot replay');
+    $wb_timeout=$wb_new();$wb_mode='timeout';verify(PLA_Workforce_Benchmark::step($wb_timeout['id'])&&PLA_Core::get($wb_timeout['id'])['state']==='interrupted'&&!PLA_Workforce_Benchmark::step($wb_timeout['id'])&&count($wb_calls)===7,'PLA-003 timeout does not replay');
+    remove_filter('pre_http_request',$wb_mock,15);
     // Runtime guardrails: actual Objective Planner with mocked provider; no automatic reactivation.
     verify(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$done_trial['digest']]))->get_status()===409,'Guardrails require a new trial after policy rollback');
     $new_trial=function()use($done_trial,$op_project,$accepted,$enterprise,$tr_approve){
