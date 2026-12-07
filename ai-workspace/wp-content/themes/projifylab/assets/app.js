@@ -828,6 +828,36 @@ function codePreview(){
     document.getElementById('code-preview').replaceChildren(frame);
 }
 let memoryArchiveView=null;
+let memorySearchView=null;
+function memorySearchForm(result=null){
+    const v=memorySearchView;if(!v)return;
+    let output='';
+    if(result){
+        const more=result.next_before?btn('Tìm trong đoạn cũ hơn','memory-search-next','history','outline',result.next_before):'<small>Đã đến cuối các đoạn lưu trữ đang hoạt động.</small>';
+        output=result.status==='empty'?'<p>Không có đoạn lưu trữ trong dự án.</p>':`<article class="card"><h3>${esc(result.conversation_title)}</h3>
+        <small>Đoạn #${esc(result.segment)} · ${result.status==='unreadable'?'Không đọc được hoặc checksum không hợp lệ':result.match_count+' tin nhắn khớp'}</small>
+        ${result.matches.map(m=>`<p><strong>${m.role==='user'?'Bạn':'ProjifyLab'}</strong> · ${esc(m.created)}</p><pre class="artifact-pre">${esc(m.excerpt)}</pre>`).join('')}
+        ${result.match_count>result.matches.length?'<small>Mở đoạn để đọc những kết quả còn lại.</small>':''}
+        ${result.status==='verified'?btn('Mở đoạn đã xác minh','memory-search-read','file','outline',result.segment):'<p class="error">Đoạn này chưa được tìm kiếm. Thử lại hoặc tiếp tục đoạn cũ hơn.</p>'}</article>${more}`;
+    }
+    show('Tìm lịch sử đã lưu trong dự án',`<form id="memory-search-form" class="stack"><small>Tìm cụm từ không phân biệt hoa thường, mỗi lần kiểm tra một đoạn Drive đã xác minh. Không gửi nội dung tới AI và không tải lại vào MySQL. Kết quả chỉ thuộc dự án đang chọn.</small>
+        <label class="field">Từ khóa<input name="query" required minlength="2" maxlength="120" value="${attr(v.query||'')}" placeholder="Nhập cụm từ"></label>
+        <button class="btn primary" type="submit">Tìm từ đoạn mới nhất</button></form><div class="stack" aria-live="polite">${output}</div>`);
+    document.querySelector('#memory-search-form input')?.focus({preventScroll:true});
+}
+async function searchMemoryPage(query,before=0){
+    const v=memorySearchView,pending=modal;
+    if(!v||v.target!==cid||v.project!==pid)throw Error('Phạm vi đã đổi.');
+    const result=await api('memory-search/'+v.target,'POST',{query,before});
+    if(modal!==pending||memorySearchView!==v||v.target!==cid||v.project!==pid)return;
+    memorySearchView={...v,query,result};
+    memorySearchForm(result);
+}
+function showArchiveSegment(conversation,result){
+    memoryArchiveView={conversation,segments:[],selected:{conversation,segment:result.segment,sha256:result.sha256}};
+    show('Nội dung đã xác minh trên Drive',`<div class="stack"><small>SHA-256: ${esc(result.sha256)}</small>${conversation===cid?btn('Dùng cho yêu cầu chat tiếp theo','archive-attach','link','outline',result.segment)+'<small>AI nhận tối đa 6 tin nhắn phù hợp trong đoạn này, mỗi tin tối đa 2.000 ký tự. Chỉ gửi khi bạn xác nhận và gửi yêu cầu.</small>':'<small>Đoạn thuộc hội thoại khác trong dự án; chỉ đọc, chưa thể đính kèm trực tiếp.</small>'}
+    ${result.messages.map(m=>`<article class="card"><strong>${m.role==='user'?'Bạn':m.role==='assistant'?'ProjifyLab':'Hệ thống'}</strong><small>${esc(m.created)} · ${esc(m.model||'')}</small><pre class="artifact-pre">${esc(m.content)}</pre></article>`).join('')}</div>`);
+}
 function openMediaStudio(saved=null){
     if(!pid){toast('Chọn dự án trước.');return;}
     const project=pid;
@@ -1111,16 +1141,33 @@ case 'memory-segments':case 'memory-archive-next':{
     const data=await api('memory-archive/'+conversation+'?before='+before);
     memoryArchiveView={conversation,segments:data.segments};
     show('Lịch sử trên Google Drive',`<div class="stack"><small>Đọc trực tiếp từng đoạn đã xác minh. Có thể giữ 100 tin nhắn mới nhất trên MySQL và giải phóng bản sao cũ sau khi xác nhận. Nếu Drive mất kết nối, đoạn đã giải phóng không đọc được cho đến khi kết nối lại.</small>
+    ${btn('Tìm lịch sử trong dự án','memory-search','search','outline')}
     ${data.segments.map(s=>`<article class="card"><strong>${esc(s.title)}</strong><small>${esc(s.data.verified_at||'')} · ${s.data.compacted_at?'Chỉ lưu trên Drive':'Có thể còn bản sao MySQL'}</small><div class="row wraprow">${btn('Đọc đoạn','memory-archive-read','file','outline',s.id)}${btn('Khôi phục MySQL','memory-restore','history','outline',s.id)}${!s.data.compacted_at?btn('Giải phóng bản sao','memory-compact','cloud','outline',s.id):''}</div></article>`).join('')||'<p>Chưa có đoạn đã xác minh.</p>'}
     ${data.next_before?btn('Trang cũ hơn','memory-archive-next','history','outline',data.next_before):''}</div>`);
     return true;
 }
-case 'memory-archive-read':{
-    const conversation=memoryArchiveView?.conversation;if(!conversation)return true;
-    const result=await api('memory-archive/'+conversation+'?segment='+Number(id));
-    memoryArchiveView.selected={conversation,segment:result.segment,sha256:result.sha256};
-    show('Nội dung đã xác minh trên Drive',`<div class="stack"><small>SHA-256: ${esc(result.sha256)}</small>${btn('Dùng cho yêu cầu chat tiếp theo','archive-attach','link','outline',result.segment)}<small>AI nhận tối đa 6 tin nhắn phù hợp trong đoạn này, mỗi tin tối đa 2.000 ký tự. Chỉ gửi khi bạn xác nhận và gửi yêu cầu.</small>${result.messages.map(m=>`<article class="card"><strong>${m.role==='user'?'Bạn':'ProjifyLab'}</strong><small>${esc(m.created)} · ${esc(m.model||'')}</small><pre class="artifact-pre">${esc(m.content)}</pre></article>`).join('')}</div>`);
+case 'memory-search':{
+    if(!cid||!pid)return true;
+    memorySearchView={target:cid,project:pid,query:''};memorySearchForm();return true;
+}
+case 'memory-search-next':{
+    const v=memorySearchView;
+    if(v?.result?.next_before===Number(id))await searchMemoryPage(v.query,Number(id));
     return true;
+}
+case 'memory-search-read':{
+    const v=memorySearchView,pending=modal,r=v?.result;
+    if(!v||v.target!==cid||v.project!==pid||r?.segment!==Number(id)||r.status!=='verified')return true;
+    const result=await api('memory-archive/'+r.conversation+'?segment='+r.segment);
+    if(modal!==pending||v!==memorySearchView||v.target!==cid||v.project!==pid)return true;
+    if(result.sha256!==r.sha256)throw Error('Phiên bản đoạn lưu trữ đã đổi. Tìm lại trước khi mở.');
+    showArchiveSegment(r.conversation,result);return true;
+}
+case 'memory-archive-read':{
+    const conversation=memoryArchiveView?.conversation,pending=modal;if(!conversation)return true;
+    const result=await api('memory-archive/'+conversation+'?segment='+Number(id));
+    if(modal!==pending||conversation!==memoryArchiveView?.conversation)return true;
+    showArchiveSegment(conversation,result);return true;
 }
 case 'archive-attach':{
     const v=memoryArchiveView?.selected;if(!v||v.conversation!==cid||v.segment!==Number(id))return true;
@@ -1264,6 +1311,7 @@ case 'svg-toggle':case 'svg-front':case 'svg-back':
     updateSvgLayer(document.getElementById('advanced-artifact'),Number(id),a);return true;
 case 'research':if(!confirm('Chạy một yêu cầu AI phân tích lỗi và đề xuất cải tiến?'))return true;await api('research','POST',{});await refresh();render();toast('Đã lưu đề xuất từ AI.');return true;case 'approve-proposal':case 'reject-proposal':await api('proposal-review/'+id,'POST',{decision:a==='approve-proposal'?'approved':'rejected',digest:find('proposal',id)?.approval_digest});await refresh();render();return true;case 'task-detail':taskDetail(id);return true;case 'cancel-task':await api('task/'+id,'PATCH',{action:'cancel'});await refresh();taskDetail(id);return true;case 'retry-task':if(!confirm('Bạn đã kiểm tra lịch sử OpenRouter và chấp nhận khả năng phát sinh thêm chi phí khi thử lại?'))return true;await api('retry/'+id,'POST',{acknowledge_uncertain:true});await refresh();close();return true;case 'workflow-status':await api('workflow-status/'+id,'POST',{});await refresh();taskDetail(id);return true;case 'simulation':simulationForm();return true;case 'customer-simulations':await openCustomerSimulations();return true;case 'customer-detail':customerSimulationDetail(id);return true;}return false;}
 async function advancedSubmit(f,d,submitter){switch(f.dataset.form||f.id){
+case 'memory-search-form':await searchMemoryPage((d.query||'').trim());return true;
 case 'workforce-policy-form':{
     const v=workforcePolicyView;if(!v||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
     const members=Array.from(f.querySelectorAll('[data-policy-member]'),el=>({id:Number(el.dataset.policyMember),

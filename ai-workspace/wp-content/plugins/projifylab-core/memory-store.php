@@ -8,6 +8,7 @@ final class PLA_Memory_Store {
     static function register(): void {
         PLA_Core::route('/memory-segments/(?P<id>\d+)', 'GET,POST', [self::class, 'endpoint']);
         PLA_Core::route('/memory-archive/(?P<id>\d+)', 'GET', [self::class, 'archive']);
+        PLA_Core::route('/memory-search/(?P<id>\d+)', 'POST', [self::class, 'search']);
         PLA_Core::route('/memory-compact/(?P<id>\d+)', 'POST', [self::class, 'compact']);
     }
 
@@ -272,6 +273,64 @@ final class PLA_Memory_Store {
         $more=count($rows)>20;$rows=array_slice($rows,0,20);
         $segments=array_map([PLA_Core::class,'row'],$rows);
         return ['segments'=>$segments,'next_before'=>$more?(int)end($segments)['id']:null,'retain_local'=>self::RETAIN_LOCAL];
+    }
+
+    // Owner-only, read-only, project-scoped archive lookup. One remote segment per
+    // request keeps memory/latency bounded on shared hosting. No AI calls, local
+    // rehydration, or persistent content index; unreadable segments are explicit.
+    static function search($request) {
+        global $wpdb;
+        $target=(int)$request['id'];
+        $chain=PLA_Core::chain($target);
+        if(!$chain)return PLA_Core::err('Hội thoại không khả dụng.',404);
+        $input=$request->get_json_params()??[];
+        $query=$input['query']??null;$before=$input['before']??0;
+        if(!is_string($query)||!is_int($before)||$before<0||!mb_check_encoding($query,'UTF-8'))
+            return PLA_Core::err('Truy vấn hoặc con trỏ không hợp lệ.',422);
+        $query=trim($query);
+        if(mb_strlen($query)<2||mb_strlen($query)>120)
+            return PLA_Core::err('Nhập từ khóa từ 2 đến 120 ký tự.',422);
+        $project=$chain[1]['id'];$enterprise=$chain[2]['id'];$table=PLA_Core::table();
+        $filter=$before>0?$wpdb->prepare(' AND s.id<%d',$before):'';
+        $rows=$wpdb->get_results($wpdb->prepare(
+            "SELECT s.id,s.parent FROM $table s INNER JOIN $table c ON c.id=s.parent
+             WHERE c.kind='conversation' AND c.state='active' AND c.parent=%d
+             AND s.kind='memory_segment' AND s.state='active'".$filter." ORDER BY s.id DESC LIMIT 2",$project),ARRAY_A);
+        if($wpdb->last_error||!is_array($rows))return PLA_Core::err('Không đọc được chỉ mục lịch sử.',503);
+        if(!$rows)return ['segment'=>null,'matches'=>[],'match_count'=>0,'next_before'=>null,'status'=>'empty'];
+        $id=(int)$rows[0]['id'];$source=(int)$rows[0]['parent'];
+        $source_chain=PLA_Core::chain($source);
+        if(!$source_chain||$source_chain[1]['id']!==$project||$source_chain[2]['id']!==$enterprise)
+            return PLA_Core::err('Phạm vi hội thoại đã thay đổi.',409);
+        $segment=self::scoped_segment($source,$id);
+        $archive=is_wp_error($segment)?$segment:self::verified_archive($source,$segment);
+        // Recheck both scopes and the immutable version after remote I/O.
+        $current=PLA_Core::chain($target);$source_chain=PLA_Core::chain($source);
+        if(!$current||!$source_chain||$current[1]['id']!==$project||$current[2]['id']!==$enterprise||
+            $source_chain[1]['id']!==$project||$source_chain[2]['id']!==$enterprise)
+            return PLA_Core::err('Phạm vi hội thoại đã thay đổi.',409);
+        $fresh=self::scoped_segment($source,$id);
+        if(!is_wp_error($segment)&&(is_wp_error($fresh)||$fresh['data']!==$segment['data']))
+            return PLA_Core::err('Phiên bản đoạn lưu trữ đã đổi.',409);
+        $result=['segment'=>$id,'conversation'=>$source,'conversation_title'=>$source_chain[0]['title'],
+            'matches'=>[],'match_count'=>0,'next_before'=>count($rows)>1?$id:null,'status'=>'verified'];
+        if(is_wp_error($archive)){
+            $result['status']='unreadable';
+            return $result;
+        }
+        $result['sha256']=$segment['data']['sha256'];
+        foreach($archive['messages'] as $message){
+            if(!in_array($message['role'],['user','assistant'],true))continue;
+            $position=mb_stripos($message['content'],$query,0,'UTF-8');
+            if($position===false)continue;
+            $result['match_count']++;
+            if(count($result['matches'])>=12)continue;
+            $start=max(0,$position-80);
+            $excerpt=mb_substr($message['content'],$start,320,'UTF-8');
+            $result['matches'][]=['message'=>(int)$message['id'],'role'=>$message['role'],'created'=>$message['created'],
+                'excerpt'=>($start>0?'…':'').$excerpt.(mb_strlen($message['content'],'UTF-8')>$start+320?'…':'')];
+        }
+        return $result;
     }
 
     // Owner-triggered eviction only, never part of automatic sync. Keep a full recent

@@ -457,7 +457,25 @@ async function checkLayout(page, label) {
         await archiveDialog.getByText('Archive fixture',{exact:true}).waitFor();
         await checkLayout(page,'Archive index mobile');
         assert.equal(await archiveDialog.getByRole('button',{name:'Giải phóng bản sao'}).count(),0);
-        await archiveDialog.getByRole('button',{name:'Đọc đoạn'}).click();
+        const searchPattern=url=>url.pathname.endsWith('/pla/v1/memory-search/'+conversation.id);
+        await page.route(searchPattern,async route=>{
+            const body=route.request().postDataJSON();
+            assert.equal(body.query,'Archive phrase');
+            if(body.before===0)return route.fulfill({json:{status:'unreadable',segment:archiveId+1,conversation:conversation.id,conversation_title:'Unreadable fixture',matches:[],match_count:0,next_before:archiveId+1}});
+            assert.equal(body.before,archiveId+1);
+            return route.fulfill({json:{status:'verified',segment:archiveId,conversation:conversation.id,conversation_title:'Archive fixture',sha256:archiveHash,match_count:1,next_before:null,matches:[{message:1,role:'user',created:'2026-12-04 10:00:00',excerpt:'Archive phrase '+('dữ-liệu-'.repeat(30))}]}});
+        });
+        await archiveDialog.getByRole('button',{name:'Tìm lịch sử trong dự án'}).click();
+        await archiveDialog.getByRole('textbox',{name:'Từ khóa'}).fill('Archive phrase');
+        await archiveDialog.getByRole('button',{name:'Tìm từ đoạn mới nhất'}).click();
+        await archiveDialog.getByText('Không đọc được hoặc checksum không hợp lệ',{exact:false}).waitFor();
+        await archiveDialog.getByRole('button',{name:'Tìm trong đoạn cũ hơn'}).click();
+        await archiveDialog.getByText('Archive phrase '+('dữ-liệu-'.repeat(30)),{exact:true}).waitFor();
+        await checkLayout(page,'Archive search mobile');
+        await archiveDialog.getByRole('button',{name:'Mở đoạn đã xác minh'}).click();
+        await archiveDialog.getByText('SHA-256: '+archiveHash,{exact:true}).waitFor();
+        await page.unroute(searchPattern);
+
         await archiveDialog.getByText('SHA-256: '+archiveHash,{exact:true}).waitFor();
         await checkLayout(page,'Archived long content mobile');
         await page.setViewportSize({width:1440,height:900});

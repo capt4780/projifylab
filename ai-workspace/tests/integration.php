@@ -544,6 +544,31 @@ try {
         'sha256'=>$tail_hash,'verified_at'=>gmdate('c')],'active');
     $archive_meta['drive_cursor']=$tail_last;PLA_Core::update($archive_conv,$archive_meta);
     verify(request('POST','/memory-compact/'.$archive_conv,['segment'=>$tail_segment,'sha256'=>$tail_hash,'confirm'=>true])->get_status()===409&&count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 local retention cannot fall below 100 newer messages');
+    // Search a same-project archive from another conversation, bounded to a single remote segment.
+    $search_query=['query'=>'ARCHIVE FIXTURE 65','before'=>0];
+    $search=ok(request('POST','/memory-search/'.$conversation,$search_query));
+    verify($search['status']==='verified'&&$search['segment']===$tail_segment&&$search['conversation']===$archive_conv&&
+        $search['match_count']===1&&$search['matches'][0]['excerpt']==='Archive fixture 65'&&$search['next_before']===$tail_segment,
+        'PLA-006 project archive search returns exact verified source and case-insensitive excerpt');
+    $search_old=ok(request('POST','/memory-search/'.$conversation,['query'=>'Archive fixture 15','before'=>$tail_segment]));
+    verify($search_old['segment']===$archive_segment&&$search_old['match_count']===1&&$search_old['sha256']===$archive_hash,
+        'PLA-006 archive search cursor advances to older segments without reloading newer ones');
+    $foreign_search=ok(request('POST','/memory-search/'.$foreign_conversation,$search_query));
+    verify(($foreign_search['conversation']??null)!==$archive_conv&&$foreign_search['segment']!==$tail_segment,'PLA-014 archive search cannot cross enterprises');
+    verify(request('POST','/memory-search/'.$conversation,['query'=>'x','before'=>0])->get_status()===422&&
+        request('POST','/memory-search/'.$conversation,['query'=>'valid','before'=>-1])->get_status()===422,'PLA-006 archive search validates query and cursor');
+    $drive_files['recent-archive-fixture'].='corrupted';
+    $unreadable=ok(request('POST','/memory-search/'.$conversation,$search_query));
+    verify($unreadable['status']==='unreadable'&&$unreadable['matches']===[]&&$unreadable['next_before']===$tail_segment,'PLA-006 corrupt segment is reported without hiding older results');
+    $drive_files['recent-archive-fixture']=$tail_payload;
+    $drive_mode='offline';
+    $unreadable=ok(request('POST','/memory-search/'.$conversation,$search_query));
+    verify($unreadable['status']==='unreadable'&&$unreadable['matches']===[],'PLA-006 archive search exposes provider outage without fabricated matches');
+    $drive_mode='online';
+    $before_calls=$calls;
+    $all_matches=ok(request('POST','/memory-search/'.$conversation,['query'=>'archive fixture','before'=>0]));
+    verify($all_matches['match_count']===40&&count($all_matches['matches'])===12&&$calls===$before_calls&&
+        count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 search is read-only, bounded and does not invoke AI');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
     $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
     verify(count($archive_page['segments'])===20&&is_int($archive_page['next_before']),'PLA-006 archive index bounded to 20 segments');
