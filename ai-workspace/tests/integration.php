@@ -2251,6 +2251,15 @@ try {
     $trial=ok(request('POST','/model-trials',$trial_input));
     verify($trial['state']==='queued'&&ok(request('POST','/model-trials',$trial_input))['id']===$trial['id']&&count($trial_calls)===0,'A/B queue idempotent and no provider call on creation');
     $tr_dec='/model-trials/'.$trial['id'].'/decision';$tr_approve=['enterprise'=>$enterprise,'project'=>$op_project,'digest'=>$trial['digest'],'action'=>'activate','reason'=>'Fixture bounded routing','confirm'=>true];
+    $model_life=function($kind,$id,$state='active')use($op_project){
+        $r=ok(request('GET','/resource-lifecycle',[],['project'=>$op_project,'kind'=>$kind,'state'=>$state]));
+        return current(array_filter($r['items'],fn($i)=>$i['id']===$id));
+    };
+    $model_transition=function($id,$digest,$state='archived')use($op_project){
+        return request('POST','/resource-lifecycle/'.$id,['project'=>$op_project,'state'=>$state,'digest'=>$digest,'reason'=>'Model history fixture','confirm'=>true]);
+    };
+    verify($model_transition($trial['id'],$model_life('model_trial',$trial['id'])['digest'])->get_status()===409,
+        'PLA-001 queued model trial cannot be archived');
     verify(request('POST',$tr_dec,$tr_approve)->get_status()===409,'A/B cannot activate incomplete trial');
     for($i=0;$i<6;$i++){
         verify(PLA_Model_Trials::step($trial['id'])&&count($trial_calls)===$i+1,'A/B checkpoint one call '.($i+1));
@@ -2262,18 +2271,49 @@ try {
     verify(array_column($trial_calls,'model')===['openai/gpt-4.1-mini','google/gemini-2.5-flash','google/gemini-2.5-flash','openai/gpt-4.1-mini','openai/gpt-4.1-mini','google/gemini-2.5-flash'],'A/B alternates ordering by case');
     $done_trial=PLA_Model_Trials::describe($live_trial);$ts=$done_trial['data']['summary'];
     verify($ts['baseline']['passed']===2&&$ts['candidate']['passed']===3&&$ts['recommend_candidate']&&$ts['candidate']['tokens']===300,'A/B independent actual schema and constraints grading');
-    $trial_policy=ok(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$done_trial['digest']])));
+    $before_trial_archive=PLA_Core::get($trial['id']);
+    $trial_arch=ok($model_transition($trial['id'],$model_life('model_trial',$trial['id'])['digest']));
+    $hidden_trial=PLA_Model_Trials::describe(PLA_Core::get($trial['id']));
+    verify($trial_arch['execution_state']==='done'&&!in_array($trial['id'],array_column(ok(request('GET','/model-trials',[],$op_scope))['trials'],'id'),true)&&
+        request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$hidden_trial['digest']]))->get_status()===409&&count($trial_calls)===6,
+        'PLA-001 archived trial cannot activate policy and never calls AI');
+    ok($model_transition($trial['id'],$trial_arch['digest'],'active'));
+    $restored_trial=PLA_Model_Trials::describe(PLA_Core::get($trial['id']));
+    verify(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$done_trial['digest']]))->get_status()===409&&
+        PLA_Model_Trials::evidence_digest($restored_trial['data'])===$done_trial['digest']&&
+        PLA_Core::get($trial['id'])['updated']===$before_trial_archive['updated'],
+        'PLA-001 restore preserves trial evidence and timestamp but rejects stale activation');
+    $trial_policy=ok(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$restored_trial['digest']])));
     $chain=PLA_Core::chain($op_conv);
     verify($trial_policy['state']==='active'&&PLA_Model_Trials::route($chain,[])['model']==='google/gemini-2.5-flash'&&PLA_Model_Trials::route($chain,['model_override'=>'openai/gpt-4.1-mini'])===null&&PLA_Model_Trials::route(PLA_Core::chain($conversation),[])===null,'A/B routing only selected project and never overrides fallback');
     verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base&&count($trial_calls)===6,'A/B activation leaves global config and provider unchanged');
+    verify($model_transition($trial_policy['id'],$model_life('model_route',$trial_policy['id'])['digest'])->get_status()===409,'PLA-001 active routing policy cannot be hidden');
+    $trial_arch2=ok($model_transition($trial['id'],$model_life('model_trial',$trial['id'])['digest']));
+    verify(PLA_Model_Trials::route($chain,[])['policy']===$trial_policy['id'],'PLA-001 archived trial remains immutable evidence for active routing');
+    ok($model_transition($trial['id'],$trial_arch2['digest'],'active'));
+    verify(PLA_Model_Trials::route($chain,[])['policy']===$trial_policy['id'],'PLA-001 restoring trial does not alter active routing');
     $tr_rollback='/model-trials/'.$trial_policy['id'].'/decision';
     $rollback=ok(request('POST',$tr_rollback,array_replace($tr_approve,['digest'=>$trial_policy['digest'],'action'=>'rollback','reason'=>'Restoring default'])));
     verify($rollback['state']==='rolled_back'&&PLA_Model_Trials::route($chain,[])===null,'A/B rollback restores default on future planner runs');
+    $route_arch=ok($model_transition($trial_policy['id'],$model_life('model_route',$trial_policy['id'])['digest']));
+    verify(!in_array($trial_policy['id'],array_column(ok(request('GET','/model-trials',[],$op_scope))['guardrails'],'id'),true)&&
+        $route_arch['execution_state']==='rolled_back','PLA-001 archive rolled-back policy preserves its terminal state');
+    ok($model_transition($trial_policy['id'],$route_arch['digest'],'active'));
+    verify(PLA_Core::get($trial_policy['id'])['state']==='rolled_back'&&PLA_Model_Trials::route($chain,[])===null&&count($trial_calls)===6,'PLA-001 restoring policy visibility never activates model or charges AI');
     // A lost checkpoint cannot be retried, even after timeout.
     $lost=$done_trial['data'];$lost['results']=[];$lost['intent']=['index'=>0];unset($lost['summary'],$lost['completed_at']);
     $lostid=PLA_Core::create('model_trial',$op_project,'Lost checkpoint',$lost,'running');
     $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$lostid]);
     verify(PLA_Model_Trials::step($lostid)&&PLA_Core::get($lostid)['state']==='interrupted'&&!PLA_Model_Trials::step($lostid)&&count($trial_calls)===6,'A/B interrupted checkpoint never repeats model call');
+    $lost_trial=PLA_Model_Trials::describe(PLA_Core::get($lostid));
+    verify($model_transition($lostid,$model_life('model_trial',$lostid)['digest'])->get_status()===409,'PLA-001 unresolved trial interruption requires acknowledgement');
+    $ack_input=array_replace($tr_approve,['action'=>'acknowledge','digest'=>$lost_trial['digest'],'reason'=>'Acknowledge unknown cost']);
+    $ack=ok(request('POST','/model-trials/'.$lostid.'/decision',$ack_input));
+    verify($ack['state']==='interrupted'&&$ack['data']['intent']===$lost_trial['data']['intent']&&$ack['data']['interruption_ack']['effect']==='no_replay_or_cost_confirmation'&&
+        request('POST','/model-trials/'.$lostid.'/decision',$ack_input)->get_status()===409,'PLA-001 acknowledgement retains unknown intent and cannot be replayed');
+    $lost_arch=ok($model_transition($lostid,$model_life('model_trial',$lostid)['digest']));
+    ok($model_transition($lostid,$lost_arch['digest'],'active'));
+    verify(!PLA_Model_Trials::step($lostid)&&count($trial_calls)===6&&PLA_Core::get($lostid)['state']==='interrupted','PLA-001 restored interrupted trial never repeats provider call');
     remove_filter('pre_http_request',$trial_mock,15);
     // Role-linked synthetic exercises: exact objective grading and cross-provider review.
     $wb_ent=PLA_Core::create('enterprise',0,'Private enterprise WB_SENTINEL',['ai_allowed'=>true]);
@@ -2336,7 +2376,7 @@ try {
     $wb_timeout=$wb_new();$wb_mode='timeout';verify(PLA_Workforce_Benchmark::step($wb_timeout['id'])&&PLA_Core::get($wb_timeout['id'])['state']==='interrupted'&&!PLA_Workforce_Benchmark::step($wb_timeout['id'])&&count($wb_calls)===7,'PLA-003 timeout does not replay');
     remove_filter('pre_http_request',$wb_mock,15);
     // Runtime guardrails: actual Objective Planner with mocked provider; no automatic reactivation.
-    verify(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>$done_trial['digest']]))->get_status()===409,'Guardrails require a new trial after policy rollback');
+    verify(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>PLA_Model_Trials::describe(PLA_Core::get($trial['id']))['digest']]))->get_status()===409,'Guardrails require a new trial after policy rollback');
     $new_trial=function()use($done_trial,$op_project,$accepted,$enterprise,$tr_approve){
         // Separate already-validated synthetic trial fixture; policy activation still uses the real REST gate.
         $d=$done_trial['data'];$pid=PLA_Core::create('model_trial',$op_project,'Guardrail trial fixture',$d,'done');

@@ -363,8 +363,8 @@ final class PLA_Workspace {
         }));
     }
 
-    // GitHub evidence must retain its operational state and immutable references.
-    private const HISTORY_KINDS = ['github_snapshot','github_build','source_candidate'];
+    // Evidence must retain its operational state and immutable references.
+    private const HISTORY_KINDS = ['github_snapshot','github_build','source_candidate','model_trial','model_route'];
     static function history_archived(array $n):bool {
         return ($n['data']['history_archive']['archived']??false)===true;
     }
@@ -373,6 +373,8 @@ final class PLA_Workspace {
             'github_snapshot'=>$n['state']==='active',
             'github_build'=>$n['state']==='active'&&($n['data']['status']??null)==='completed',
             'source_candidate'=>in_array($n['state'],['published','rejected','failed'],true),
+            'model_trial'=>in_array($n['state'],['done','cancelled'],true)||($n['state']==='interrupted'&&!empty($n['data']['interruption_ack']['actor'])),
+            'model_route'=>in_array($n['state'],['rolled_back','suspended'],true),
             default=>false
         };
     }
@@ -392,7 +394,7 @@ final class PLA_Workspace {
         $d=$n['data'];
         return ['id'=>$n['id'],'kind'=>$n['kind'],'title'=>$n['title'],'state'=>self::history_archived($n)?'archived':'active',
             'mode'=>'history','execution_state'=>$n['kind']==='github_build'?($d['status']??$n['state']):$n['state'],
-            'can_archive'=>self::history_archivable($n),'category'=>$d['repo']??'','version'=>0,'office_status'=>'',
+            'can_archive'=>self::history_archivable($n),'category'=>$d['repo']??($d['candidate']??($d['model']??'')),'version'=>0,'office_status'=>'',
             'lifecycle_revision'=>(int)($d['history_archive']['revision']??0),
             'digest'=>hash('sha256',wp_json_encode([$n['id'],$n['parent'],$n['kind'],$n['state'],$n['title'],$d]))];
     }
@@ -412,7 +414,8 @@ final class PLA_Workspace {
         $id=$node['id'];$lock=match($node['kind']){
             'github_snapshot'=>'github-snapshot:'.$project,
             'github_build'=>'github-build:'.$node['parent'].':'.(int)($node['data']['run_id']??0),
-            'source_candidate'=>'source:'.$id
+            'source_candidate'=>'source:'.$id,
+            'model_trial','model_route'=>'model-trial:'.$project
         };
         return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
             global $wpdb;

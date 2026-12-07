@@ -123,7 +123,7 @@ final class PLA_Model_Guard {
     }
     static function history(int $project):array {
         $out=[];
-        foreach(PLA_Core::rows('model_route',$project,10) as $p){
+        foreach(PLA_Workspace::visible_history('model_route',$project,10) as $p){
             $s=self::status($p);$out[]=['id'=>$p['id'],'state'=>$p['state'],'model'=>$p['data']['model']??null,'guardrail'=>$p['data']['guardrail']??null,
                 'status'=>is_wp_error($s)?null:$s,'expires_at'=>$p['data']['expires_at']??null];
         }
