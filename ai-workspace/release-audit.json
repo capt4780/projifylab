@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "9912723e2260f7ef38e5f44ca5c0a39a81b7873a",
+  "reviewed_baseline": "2783c4ee98c8dc261fd5f4135a83929329c329c5",
   "last_verified_ci": {
-    "run_id": 47759021868,
-    "commit": "9912723e2260f7ef38e5f44ca5c0a39a81b7873a",
+    "run_id": 47759489459,
+    "commit": "2783c4ee98c8dc261fd5f4135a83929329c329c5",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47759021868",
-    "note": "CI #99 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47759489459",
+    "note": "CI #100 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -44,8 +44,8 @@
       "id": "PLA-002",
       "name": "Intelligent Setup",
       "status": "PARTIAL",
-      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99)",
-      "remaining": "Thẩm định chuyên môn theo ngành thật, nguồn tài liệu mở rộng, phân tích bằng OpenRouter thật",
+      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99); tiếp nhận TXT/CSV/MD và OOXML DOCX/XLSX/PPTX có quyền; checksum nguồn, trích đoạn có giới hạn và phủ 10 nguồn trong ngữ cảnh JSON không cắt cấu trúc (CI #100)",
+      "remaining": "Thẩm định chuyên môn theo ngành thật, PDF/ảnh/OCR, định dạng Office cũ/nhiều bố cục, nguồn lớn và phân tích bằng OpenRouter thật",
       "checkpoints": [
         {
           "name": "Question-based wizard and persisted draft",
