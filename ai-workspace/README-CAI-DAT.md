@@ -358,3 +358,7 @@ Mỗi quyết định, yêu cầu, SOP, bộ nhớ và lịch có nút Lịch s�
 ### Intelligent Setup — mẫu ngành cục bộ
 
 Bước Tổ chức → Mẫu chức danh theo ngành: 6 mẫu khởi điểm (dịch vụ tổng hợp, nha khoa/phòng khám, bán lẻ/thương mại điện tử, giáo dục/đào tạo, phần mềm, agency). Xem chức danh, SOP, đội dự án và giả định; chọn áp dụng vào bản nháp, xác nhận nếu thay thế đề xuất đã có. Có thể chỉnh sửa, bỏ hoặc thêm chức danh/dự án trước khi xác nhận tạo doanh nghiệp. Không gửi dữ liệu tới AI, không tự kích hoạt, không xác nhận cơ cấu mẫu là dữ kiện hay chứng nhận ngành. Nha khoa chỉ đề xuất vai trò hành chính/truyền thông, không chẩn đoán hay điều trị. Lưu provenance ID/version của mẫu khởi điểm trong enterprise.
+
+### Intelligent Setup — tài liệu nguồn
+
+Ở bước Thông tin, chọn TXT/CSV/MD UTF-8 tối đa 128 KB hoặc DOCX/XLSX/PPTX OOXML tối đa 1 MB, xác nhận quyền đọc. WordPress kiểm tra định dạng và trích văn bản tối đa 15.000 ký tự; giới hạn giải nén/XML và từ chối macro/XXE, không chạy công thức hay mã. Tệp gốc không được lưu hoặc gửi AI bởi bước này; bản nháp lưu trích đoạn và metadata checksum nguồn (không phải xác minh tính chân thực). Tệp quá giới hạn trích xuất Office bị từ chối; chưa hỗ trợ OCR, PDF/ảnh, biểu đồ/bố cục hay định dạng Office cũ. Khi đồng ý AI phân tích, chia ngân sách tối đa 6.500 ký tự trích đoạn cho tối đa 10 nguồn, mỗi nguồn tối đa 2.000 ký tự, gắn ref S1…S10 và cờ partial. Không cắt chuỗi JSON đã tuần tự hóa; nếu toàn ngữ cảnh vượt 20.000 ký tự, yêu cầu rút gọn dữ liệu. Nguồn và giả định không phải dữ kiện đã thẩm định.

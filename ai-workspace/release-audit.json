@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "6551b0145c6ed94db10828065e88ba98643385c5",
+  "reviewed_baseline": "9912723e2260f7ef38e5f44ca5c0a39a81b7873a",
   "last_verified_ci": {
-    "run_id": 47758428837,
-    "commit": "6551b0145c6ed94db10828065e88ba98643385c5",
+    "run_id": 47759021868,
+    "commit": "9912723e2260f7ef38e5f44ca5c0a39a81b7873a",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47758428837",
-    "note": "CI #98 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47759021868",
+    "note": "CI #99 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -44,8 +44,8 @@
       "id": "PLA-002",
       "name": "Intelligent Setup",
       "status": "PARTIAL",
-      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt",
-      "remaining": "Thư viện chức danh đa ngành thẩm định; phân tích bằng API thật; nguồn tài liệu mở rộng",
+      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99)",
+      "remaining": "Thẩm định chuyên môn theo ngành thật, nguồn tài liệu mở rộng, phân tích bằng OpenRouter thật",
       "checkpoints": [
         {
           "name": "Question-based wizard and persisted draft",

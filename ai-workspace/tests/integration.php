@@ -56,6 +56,23 @@ verify(request('GET','/setup-role-catalog',[],['industry'=>'unknown'])->get_stat
 remove_filter('pre_http_request',$catalog_intercept,99);
 
 verify(request('POST','/setup-source',['url'=>'https://127.0.0.1/file','authorized'=>true])->get_status() === 400, 'PLA-014 setup source rejects loopback fetching');
+$setup_text="Setup document UTF-8: dữ liệu giả lập.";
+$doc_args=['name'=>'test.txt','base64'=>base64_encode($setup_text),'authorized'=>true];
+$doc_source=ok(request('POST','/setup-document',$doc_args));
+verify($doc_source['excerpt']===$setup_text&&$doc_source['source_sha256']===hash('sha256',$setup_text)&&$doc_source['verified']===false,
+    'PLA-002 setup local document provenance without certifying facts');
+verify(request('POST','/setup-document',array_replace($doc_args,['authorized'=>false]))->get_status()===403 &&
+    request('POST','/setup-document',array_replace($doc_args,['base64'=>'!invalid']))->get_status()===422 &&
+    request('POST','/setup-document',array_replace($doc_args,['name'=>'scan.pdf']))->get_status()===422 &&
+    request('POST','/setup-document',array_replace($doc_args,['base64'=>base64_encode("a\0b")]))->get_status()===422,
+    'PLA-002 setup document rejects unapproved, unsupported or invalid content');
+$long_text=ok(request('POST','/setup-document',array_replace($doc_args,['base64'=>base64_encode(str_repeat('x',15001))])));
+verify($long_text['excerpt_truncated']&&strlen($long_text['excerpt'])===15000,'PLA-002 document excerpt limit explicitly reported');
+$all_sources=[];for($i=1;$i<=10;$i++)$all_sources[]=['title'=>'Source '.$i,'excerpt'=>'MARKER_'.$i.' '.str_repeat('x',2000)];
+$source_context=PLA_Setup_Sources::ai_context(['name'=>'Fixture','sources'=>$all_sources]);
+verify(count($source_context['source_excerpts'])===10&&$source_context['source_excerpts'][9]['ref']==='S10'&&
+    str_contains($source_context['source_excerpts'][9]['untrusted_excerpt'],'MARKER_10')&&$source_context['source_excerpts'][9]['partial']===true&&
+    strlen(wp_json_encode($source_context))<20000,'PLA-002 every selected source gets bounded, explicit unverified excerpt');
 verify(request('POST','/setup',['name'=>'Need approval'])->get_status() === 400, 'PLA-002 activation requires approval');
 $draft = ['name'=>'Draft ' . $unique, 'step'=>2, 'assumptions'=>'Unverified'];
 ok(request('POST','/setup-draft',$draft));
@@ -2454,6 +2471,14 @@ try {
     $huge=$make_ooxml('docx',['word/document.xml'=>'<doc><p><t>'.str_repeat('x',16001).'</t></p></doc>']);
     $macro=$make_ooxml('docx',['word/document.xml'=>'<doc><p><t>Example</t></p></doc>','word/vbaProject.bin'=>'macro fixture']);
     verify(is_wp_error(PLA_Chat_Office::extract($xxe,'docx'))&&is_wp_error(PLA_Chat_Office::extract($huge,'docx'))&&is_wp_error(PLA_Chat_Office::extract($macro,'docx'))&&is_wp_error(PLA_Chat_Office::extract($doc,'xlsx')),'PLA-004 rejects XXE, oversized text, macro package and format mismatch');
+    foreach(['docx'=>[$doc,'OFFICE_DOC_MARKER'],'xlsx'=>[$xlsx,'OFFICE_CELL_MARKER'],'pptx'=>[$ppt,'OFFICE_SLIDE_MARKER']] as $format=>[$office_bytes,$marker]){
+        $setup_office=ok(request('POST','/setup-document',['name'=>'source.'.$format,'base64'=>base64_encode($office_bytes),'authorized'=>true]));
+        verify(str_contains($setup_office['excerpt'],$marker)&&$setup_office['source_sha256']===hash('sha256',$office_bytes)&&$setup_office['format']===$format,
+            'PLA-002 setup reads bounded Office text '.$format);
+    }
+    verify(request('POST','/setup-document',['name'=>'source.docx','base64'=>base64_encode($xxe),'authorized'=>true])->get_status()===422 &&
+        request('POST','/setup-document',['name'=>'source.docx','base64'=>base64_encode($macro),'authorized'=>true])->get_status()===422,
+        'PLA-002 setup Office path rejects XXE and macro package');
     update_option('pla_advanced',array_replace($ac_cfg,['mode'=>'quick','models'=>'openai/gpt-4.1-mini','embedding_model'=>'','cross_review'=>false,'parallel_review'=>false]),false);
     $np=PLA_Core::create('project',$enterprise,'Multimodal fixture');$nc=PLA_Core::create('conversation',$np,'Office and native');
     $pdf="%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF";

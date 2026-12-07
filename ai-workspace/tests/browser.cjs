@@ -723,6 +723,9 @@ async function checkLayout(page, label) {
         await page.getByRole('button',{name:'Tạo doanh nghiệp',exact:true}).click();
         const setupDialog=page.getByRole('dialog');
         await setupDialog.locator('[name="name"]').fill('Template fixture');
+        page.once('dialog',dialog=>dialog.accept());
+        await setupDialog.locator('#setup-document').setInputFiles({name:'setup-fixture.txt',mimeType:'text/plain',buffer:Buffer.from('Setup authorized local excerpt')});
+        await setupDialog.getByText('Setup authorized local excerpt',{exact:true}).waitFor();
         await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
         await setupDialog.getByRole('button',{name:'AI gợi ý câu hỏi'}).waitFor();
         await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
