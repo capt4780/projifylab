@@ -2817,6 +2817,38 @@ try {
     verify(request('POST','/meetings',array_replace($wc_meeting,['speakers'=>[$kn_agent,$kn_other],'moderator'=>$wp_new]))->get_status()===403,'PLA-003 meeting rejects unauthorized speaker or moderator');
     $wc_mt=ok(request('POST','/meetings',$wc_meeting))['task'];$wc_update($wc_denied);PLA_Core::run($wc_mt);
     verify(PLA_Core::get($wc_mt)['state']==='failed'&&count($wc_calls)===3,'PLA-003 meeting policy revocation blocks provider dispatch');
+    // Search older consented metadata before applying the shortlist; long records retain exact excerpts.
+    $ks_ent=PLA_Core::create('enterprise',0,'Keyword coverage fixture',['ai_allowed'=>true]);
+    $ks_project=PLA_Core::create('project',$ks_ent,'Keyword project');
+    $ks_other=PLA_Core::create('project',$ks_ent,'Sibling keyword project');
+    $ks_conv=PLA_Core::create('conversation',$ks_project,'Keyword conversation');
+    $ks_term='chronologicalneedle';
+    $ks_text=str_repeat('prefix noise ',700).' '.$ks_term.' exact verified excerpt';
+    $ks_old=PLA_Core::create('memory',$ks_project,'Old project memory',['content'=>$ks_text,'version'=>1,'share_ai'=>true]);
+    $ks_company=PLA_Core::create('memory',$ks_ent,'Old company memory',['content'=>$ks_term.' company context','version'=>1,'share_ai'=>true]);
+    $ks_lock=PLA_Core::create('requirement',$ks_project,'Old lock',['content'=>'Keep the exact rule.','locked'=>true,'share_ai'=>true,'version'=>1]);
+    $ks_private=PLA_Core::create('memory',$ks_project,$ks_term.' private',['content'=>'PRIVATE_KEYWORD_SENTINEL','share_ai'=>false]);
+    $ks_archived=PLA_Core::create('memory',$ks_project,$ks_term.' archived',['content'=>'ARCHIVED_KEYWORD_SENTINEL','share_ai'=>true],'archived');
+    $ks_sibling=PLA_Core::create('memory',$ks_other,$ks_term.' sibling',['content'=>'SIBLING_KEYWORD_SENTINEL','share_ai'=>true]);
+    for($n=0;$n<55;$n++){
+        PLA_Core::create('memory',$ks_project,'New project noise',['content'=>'Unrelated record','share_ai'=>true,'version'=>1]);
+        PLA_Core::create('memory',$ks_ent,'New enterprise noise',['content'=>'Unrelated record','share_ai'=>true,'version'=>1]);
+        PLA_Core::create('requirement',$ks_project,'New unlocked requirement',['content'=>'Unrelated record','share_ai'=>true,'version'=>1]);
+    }
+    $ks_candidates=PLA_Context_Search::candidates($ks_project,$ks_term);
+    $ks_ids=array_column($ks_candidates['memory'],'id');
+    verify(count($ks_ids)===80&&in_array($ks_old,$ks_ids,true)&&in_array($ks_company,$ks_ids,true)&&!array_intersect($ks_ids,[$ks_private,$ks_archived,$ks_sibling]),
+        'PLA-006 older search matches selected before bounded scope limit; private archived and sibling excluded');
+    $ks_chain=PLA_Core::chain($ks_conv);
+    $ks_context=PLA_Advanced::context($ks_chain[1],$ks_chain[2],$ks_chain[0],$ks_term);
+    $ks_refs=array_column($ks_context['records'],null,'ref');
+    $ks_excerpt=$ks_refs['memory:'.$ks_old.'@1'];
+    verify($ks_excerpt['truncated']&&$ks_excerpt['excerpt_start']>2000&&str_contains($ks_excerpt['content'],$ks_term.' exact verified excerpt')&&mb_strlen($ks_excerpt['content'])<=2000&&
+        $ks_refs['memory:'.$ks_company.'@1']['scope']==='enterprise'&&PLA_Advanced::locked_coverage($ks_project,$ks_context['records'])['missing']===0,
+        'PLA-006 exact late-content excerpt and old locked requirement retained');
+    PLA_Core::update($ks_old,['content'=>$ks_text,'version'=>2,'share_ai'=>false]);
+    $ks_context=PLA_Advanced::context($ks_chain[1],$ks_chain[2],$ks_chain[0],$ks_term);
+    verify(!str_contains(wp_json_encode($ks_context),'exact verified excerpt'),'PLA-006 historical keyword match removed on consent revocation');
     // Inventory paging includes old records even when the newest 50 are archived.
     $tl_page_project=PLA_Core::create('project',$kn_ent,'Task lifecycle paging');
     $tl_page_conv=PLA_Core::create('conversation',$tl_page_project,'Lifecycle conversation');

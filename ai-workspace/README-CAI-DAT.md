@@ -368,3 +368,6 @@ Khi chủ sở hữu bật ma trận dự án, @nhân sự và hội thoại nha
 
 ### Kho tác vụ và vòng đời hiển thị
 Trong Tác vụ & tự động hóa → Kho tác vụ, chọn phạm vi dự án hoặc toàn hệ thống (workflow và benchmark), lọc chưa lưu trữ/đã lưu trữ, xem chi tiết và phân trang. Chỉ lưu trữ tác vụ đã hoàn thành/đã hủy không còn kết quả bất định, hoặc GitHub workflow đã xác nhận kết thúc. Lý do, xác nhận và digest chống ghi đè phiên cũ là bắt buộc. Lưu trữ chỉ đổi cờ hiển thị, không xóa tin nhắn, kết quả, trạng thái thực thi, bằng chứng, quyền bàn giao hay thời điểm hoàn thành; không chạy lại. Tác vụ GitHub chạy lại từ bên ngoài tự hiện lại khi đồng bộ trạng thái.
+
+### Truy xuất bản ghi lịch sử theo truy vấn
+Kho metadata được lọc theo phạm vi, trạng thái hoạt động và đồng ý AI trước khi chọn ứng viên. Tìm theo tối đa 12 từ khóa ưu tiên dài, xét tiêu đề/toàn nội dung, tối đa 40 ứng viên mỗi loại/phạm vi; yêu cầu khóa được ưu tiên, kiểm định độ phủ độc lập vẫn bắt buộc. Xếp hạng cuối kiểm tra từ khóa và phiên bản; bản ghi không khóa dài được trích đoạn nguyên văn tối đa 2.000 ký tự quanh từ khóa, kèm vị trí/độ dài. Không tăng số lượt gọi OpenRouter; embedding vẫn chỉ dùng tập ứng viên giới hạn. Đây không phải vector index toàn bộ Google Drive hoặc toàn bộ dữ liệu lưu trữ.

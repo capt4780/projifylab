@@ -12,15 +12,18 @@ final class PLA_Context_Search {
             && strtolower($model) !== 'openrouter/auto';
     }
 
-    static function candidates(int $project_id): array {
+    static function candidates(int $project_id,string $query=''): array {
         $records = [];
         $scope = PLA_Advanced::project($project_id);
         if (!$scope || !PLA_Workspace::allows_ai($scope[1])) return $records;
+        $terms=PLA_Advanced::terms(mb_substr($query,0,1500));
+        usort($terms,fn($a,$b)=>mb_strlen($b)<=>mb_strlen($a));
+        $terms=array_slice($terms,0,12);
         foreach (self::KINDS as $kind) {
-            $records[$kind] = self::shared($kind, $project_id);
+            $records[$kind] = self::shared($kind, $project_id,$terms);
         }
         // Keep company-wide memory explicitly separate from project records.
-        $company = self::shared('memory', $scope[1]['id']);
+        $company = self::shared('memory', $scope[1]['id'],$terms);
         $project = $records['memory'];
         $records['memory'] = [];
         for ($i=0;$i<max(count($project),count($company));$i++) {
@@ -30,9 +33,24 @@ final class PLA_Context_Search {
         return $records;
     }
 
-    private static function shared(string $kind, int $parent): array {
-        return array_values(array_filter(PLA_Core::rows($kind,$parent,40),
-            fn($node)=>$node['state']==='active' && !empty($node['data']['share_ai'])));
+    // Search across the scoped, consented metadata store before applying the bounded candidate limit.
+    // SQL only selects a shortlist; PHP still checks permission, exact tokens and versions.
+    private static function shared(string $kind,int $parent,array $terms):array {
+        global $wpdb;
+        $table=PLA_Core::table();$json="IF(JSON_VALID(payload),payload,'{}')";
+        $body="LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT($json,'$.content')),''))";
+        $priority=$kind==='requirement'?"CASE WHEN JSON_UNQUOTE(JSON_EXTRACT($json,'$.locked')) IN ('true','1') THEN 1 ELSE 0 END DESC, ":"";
+        $scores=[];$args=[$kind,$parent];
+        foreach($terms as $term){
+            $scores[]="(CASE WHEN LOCATE(%s,LOWER(title))>0 THEN 3 ELSE 0 END + CASE WHEN LOCATE(%s,$body)>0 THEN 1 ELSE 0 END)";
+            $args[]=$term;$args[]=$term;
+        }
+        $order=$scores?'('.implode('+',$scores).') DESC, ':'';
+        $rows=$wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM $table WHERE kind=%s AND parent=%d AND state='active' AND JSON_UNQUOTE(JSON_EXTRACT($json,'$.share_ai')) IN ('true','1') ORDER BY $priority$order id DESC LIMIT 40",
+            ...$args),ARRAY_A);
+        return array_values(array_filter(array_map([PLA_Core::class,'row'],$rows?:[]),
+            fn($n)=>$n&&$n['kind']===$kind&&$n['parent']===$parent&&$n['state']==='active'&&!empty($n['data']['share_ai'])));
     }
 
     static function version(array $record): int {
@@ -67,7 +85,7 @@ final class PLA_Context_Search {
         $scope = PLA_Advanced::project($project_id);
         if (!$scope || !PLA_Workspace::allows_ai($scope[1])) return self::keyword('permission', $model);
         $query = trim(mb_substr($query, 0, 1500));
-        $documents = self::documents(self::candidates($project_id));
+        $documents = self::documents(self::candidates($project_id,$query));
         if ($query === '' || !$documents) return self::keyword('no_sources', $model);
         if (!self::valid_model($model)) return self::keyword('invalid_model', $model);
         $key = PLA_Core::secret('openrouter_key');

@@ -220,9 +220,9 @@ final class PLA_Advanced {
     static function context($p, $e, $c, $query = '', array $matches = []) {
         $terms = array_slice(self::terms($query), 0, 50);
         $ranked = [];
-        foreach (PLA_Context_Search::candidates($p['id']) as $kind => $candidates) {
+        foreach (PLA_Context_Search::candidates($p['id'],$query) as $kind => $candidates) {
             foreach ($candidates as $node) {
-                $text = mb_substr($node['data']['content'] ?? '', 0, 5000);
+                $text = mb_substr($node['data']['content'] ?? '',0,20000);
                 $version = PLA_Context_Search::version($node);
                 $title_matches = count(array_intersect($terms, self::terms($node['title'])));
                 $body_matches = count(array_intersect($terms, self::terms($text)));
@@ -232,13 +232,15 @@ final class PLA_Advanced {
                 if ($kind === 'decision') $score += 12;
                 if ($kind === 'requirement' && !empty($node['data']['locked'])) $score += 1000;
                 if (!$score) continue;
+                $locked=$kind==='requirement'&&!empty($node['data']['locked']);
+                $window=$locked?['content'=>mb_substr($text,0,2000)]:PLA_Memory_Store::excerpt($text,trim($query),$terms);
                 $ranked[] = [
                     'ref' => $kind . ':' . $node['id'] . '@' . $version,
-                    'title' => $node['title'], 'content' => mb_substr($text,0,2000), 'kind'=>$kind,
+                    'title' => $node['title'], 'content' => $window['content'], 'kind'=>$kind,
                     'locked' => (bool)($node['data']['locked'] ?? false), 'score' => $score,
                     'scope' => $node['parent'] === $e['id'] ? 'enterprise' : 'project',
                     'source' => $node['data']['source'] ?? '',
-                ];
+                ] + (!$locked&&!empty($window['truncated'])?['excerpt_start'=>$window['excerpt_start'],'original_chars'=>$window['original_chars'],'truncated'=>true]:[]);
             }
         }
         usort($ranked, fn($a,$b) => $b['score'] <=> $a['score']);
