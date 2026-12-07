@@ -365,3 +365,6 @@ Bước Tổ chức → Mẫu chức danh theo ngành: 6 mẫu khởi điểm (d
 
 ### Quyền RACI-VS trong hội thoại và cuộc họp
 Khi chủ sở hữu bật ma trận dự án, @nhân sự và hội thoại nhanh cần quyền R; hội thoại nhóm cần R, A và V độc lập với R. Máy chủ lọc cả phân vai do model đề xuất; C/I chỉ giữ ID được cấp quyền, S vẫn dành cho chủ sở hữu. Cuộc họp cần R cho người phát biểu và A+V cho điều phối viên. Mỗi yêu cầu ghim phiên bản ma trận và danh sách nhân sự; đổi quyền/đội ngũ sẽ dừng tác vụ cũ trước lần gửi tiếp theo hoặc loại phản hồi chưa được lưu. Tác vụ gián đoạn cần tạo yêu cầu mới; không tự mở rộng quyền. Dự án chưa bật ma trận giữ chế độ phân công cũ.
+
+### Kho tác vụ và vòng đời hiển thị
+Trong Tác vụ & tự động hóa → Kho tác vụ, chọn phạm vi dự án hoặc toàn hệ thống (workflow và benchmark), lọc chưa lưu trữ/đã lưu trữ, xem chi tiết và phân trang. Chỉ lưu trữ tác vụ đã hoàn thành/đã hủy không còn kết quả bất định, hoặc GitHub workflow đã xác nhận kết thúc. Lý do, xác nhận và digest chống ghi đè phiên cũ là bắt buộc. Lưu trữ chỉ đổi cờ hiển thị, không xóa tin nhắn, kết quả, trạng thái thực thi, bằng chứng, quyền bàn giao hay thời điểm hoàn thành; không chạy lại. Tác vụ GitHub chạy lại từ bên ngoài tự hiện lại khi đồng bộ trạng thái.

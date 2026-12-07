@@ -15,6 +15,8 @@ final class PLA_Workspace {
         PLA_Core::route('/setup-draft', 'GET,POST,DELETE', [self::class, 'draft']);
         PLA_Core::route('/agent', 'POST', [self::class, 'add_agent']);
         PLA_Core::route('/items', 'GET', [self::class, 'items']);
+        PLA_Core::route('/task-lifecycle', 'GET', [self::class, 'task_inventory']);
+        PLA_Core::route('/task-lifecycle/(?P<id>\d+)', 'POST', [self::class, 'task_transition']);
         PLA_Core::route('/resource-lifecycle', 'GET', [self::class, 'resource_list']);
         PLA_Core::route('/resource-lifecycle/(?P<id>\d+)', 'POST', [self::class, 'resource_transition']);
     }
@@ -295,6 +297,70 @@ final class PLA_Workspace {
             $saved = $draft ? PLA_Core::update($draft['id'], $data, 'active') : PLA_Core::create('setup_draft', 0, 'Thiết lập doanh nghiệp', $data);
             return $saved ? ['draft' => $data] : self::write_error();
         });
+    }
+
+    // Archive is a presentation flag, not an execution state. Never break a completed dependency.
+    static function task_archived(array $task):bool {
+        return ($task['data']['task_archive']['archived']??false)===true;
+    }
+    static function task_archivable(array $task):bool {
+        $d=$task['data'];$state=$task['state'];
+        if(!empty($d['uncertain'])||($d['parallel_status']??'')==='dispatching'||($state==='cancelled'&&!empty($d['tool_intent'])&&empty($d['tool_result'])))return false;
+        if(($d['type']??'')==='workflow')
+            return in_array($state,['done','failed'],true)&&($d['github_status']??'')==='completed'&&!empty($d['run_id']);
+        return in_array($state,['done','cancelled'],true);
+    }
+    private static function task_summary(array $task):array {
+        $d=$task['data'];$archived=self::task_archived($task);
+        return ['id'=>$task['id'],'title'=>$task['title'],'state'=>$task['state'],'type'=>$d['type']??'',
+            'parent'=>$task['parent'],'updated'=>$task['updated'],'archived'=>$archived,'can_archive'=>self::task_archivable($task),
+            'revision'=>(int)($d['task_archive']['revision']??0),
+            'digest'=>hash('sha256',wp_json_encode([$task['id'],$task['parent'],$task['state'],$task['title'],$d]))];
+    }
+    private static function task_in_scope(array $task,int $project):bool {
+        if($task['kind']!=='task')return false;
+        if($project===0)return $task['parent']===0&&in_array($task['data']['type']??'',['workflow','benchmark'],true)&&self::scope($task)!==null;
+        $chain=PLA_Core::chain($task['parent']);
+        return $chain&&$chain[1]['id']===$project&&self::scope($task)!==null;
+    }
+    static function task_inventory($r) {
+        global $wpdb;
+        $raw=$r->get_param('project');
+        if(!is_scalar($raw)||!preg_match('/^(0|[1-9][0-9]*)$/D',(string)$raw))return PLA_Core::err('Cần phạm vi tác vụ.',422);
+        $project=(int)$raw;$state=$r->get_param('state')?:'active';$before=max(0,(int)$r->get_param('before'));
+        if($project&&!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
+        if(!in_array($state,['active','archived'],true))return PLA_Core::err('Trạng thái không hợp lệ.',422);
+        $table=PLA_Core::table();
+        $json="IF(JSON_VALID(t.payload),t.payload,'{}')";
+        $flag="COALESCE(JSON_UNQUOTE(JSON_EXTRACT($json,'$.task_archive.archived')),'false')";
+        $compare=$state==='archived'?"$flag='true'":"$flag<>'true'";
+        $scope=$project?"INNER JOIN $table c ON c.id=t.parent AND c.kind='conversation' AND c.state='active' AND c.parent=%d":"";
+        $root=$project?"":" AND t.parent=0 AND JSON_UNQUOTE(JSON_EXTRACT($json,'$.type')) IN ('workflow','benchmark')";
+        $args=$project?[$project,$before,$before]:[$before,$before];
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT t.* FROM $table t $scope WHERE t.kind='task' AND t.state NOT IN ('trash','archived') $root AND $compare AND (%d=0 OR t.id<%d) ORDER BY t.id DESC LIMIT 51",...$args),ARRAY_A);
+        if(!is_array($rows))return self::write_error();
+        $items=array_map(fn($r)=>self::task_summary(PLA_Core::row($r)),array_slice($rows,0,50));
+        return ['items'=>$items,'next'=>count($rows)>50?end($items)['id']:null];
+    }
+    static function task_transition($r) {
+        global $wpdb;
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];$project=$x['project']??null;
+        $target=$x['archived']??null;$digest=$x['digest']??null;$reason=PLA_Core::text($x['reason']??'',400);
+        if(!is_int($project)||$project<0||!is_bool($target)||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest)||!$reason||($x['confirm']??null)!==true)
+            return PLA_Core::err('Cần phạm vi, bản đối soát, lý do và xác nhận.',422);
+        return self::locked('task:'.$id,fn()=>self::transaction(function()use($id,$project,$target,$digest,$reason,$wpdb){
+            $task=PLA_Core::get_for_update($id);
+            if(!$task||!self::task_in_scope($task,$project))return PLA_Core::err('Không tìm thấy tác vụ trong phạm vi.',404);
+            if(!hash_equals(self::task_summary($task)['digest'],$digest)||self::task_archived($task)===$target)
+                return PLA_Core::err('Tác vụ đã thay đổi; tải lại.',409);
+            if($target&&!self::task_archivable($task))return PLA_Core::err('Tác vụ chưa kết thúc an toàn hoặc cần đối soát.',409);
+            $d=$task['data'];$revision=(int)($d['task_archive']['revision']??0)+1;
+            $d['task_archive']=['archived'=>$target,'revision'=>$revision,'at'=>gmdate('c'),'actor'=>get_current_user_id(),'reason'=>$reason];
+            // Deliberately preserve execution timestamp, state, request key, evidence and external IDs.
+            $ok=$wpdb->update(PLA_Core::table(),['payload'=>wp_json_encode($d,JSON_UNESCAPED_UNICODE)],['id'=>$id]);
+            if($ok!==1||!self::audit($target?'task.archived':'task.restored',$id,['project'=>$project,'revision'=>$revision,'reason'=>$reason]))return self::write_error();
+            return self::task_summary(PLA_Core::get($id));
+        }));
     }
 
     private const RESOURCE_KINDS = ['artifact','file','brand_asset'];

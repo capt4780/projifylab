@@ -60,6 +60,11 @@ final class PLA_Connectors {
             $data['run_url'] = esc_url_raw($run['html_url'] ?? '', ['https']);
             if ($delivery) $data['delivery'] = $delivery;
             $state = $status === 'completed' ? ($data['conclusion'] === 'success' ? 'done' : 'failed') : 'dispatched';
+            if(PLA_Workspace::task_archived($task)&&($attempt>$previous||$state==='dispatched')){
+                $revision=(int)($data['task_archive']['revision']??0)+1;
+                $data['task_archive']=['archived'=>false,'revision'=>$revision,'at'=>gmdate('c'),'actor'=>0,'reason'=>'GitHub run reopened'];
+                if(!PLA_Workspace::audit('task.restored_remote',$id,['revision'=>$revision,'attempt'=>$attempt]))return PLA_Workspace::write_error();
+            }
             if (!PLA_Core::update($id, $data, $state) || !PLA_Workspace::audit('github.run_updated', $id, ['status'=>$status,'attempt'=>$attempt])) return PLA_Workspace::write_error();
             return PLA_Core::get($id);
         }));

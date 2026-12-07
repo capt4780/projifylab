@@ -1051,6 +1051,21 @@ try {
     add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($auto_revoked);remove_filter('pre_http_request',$auto_mock,11);
     verify($auto_calls===1&&PLA_Core::get($auto_revoked)['state']==='failed','PLA-014 revoked consent prevents queued autonomous call');
     ok(request('PATCH','/node/'.$enterprise,['ai_allowed'=>true]));
+    // Archived objectives remain completed dependencies, not hidden execution evidence.
+    $life_task=PLA_Core::get($auto_id);
+    $life_list=ok(request('GET','/task-lifecycle',[],['project'=>$project,'state'=>'active']));
+    $life_summary=array_column($life_list['items'],null,'id')[$auto_id];
+    $life_args=['project'=>$project,'archived'=>true,'digest'=>$life_summary['digest'],'reason'=>'Completed work','confirm'=>true];
+    verify($life_summary['can_archive']&&request('POST','/task-lifecycle/'.$auto_id,array_replace($life_args,['project'=>$foreign_project]))->get_status()===404&&
+        request('POST','/task-lifecycle/'.$auto_id,array_replace($life_args,['confirm'=>false]))->get_status()===422,'PLA-001 task archive scoped and explicitly confirmed');
+    $life_arch=ok(request('POST','/task-lifecycle/'.$auto_id,$life_args));
+    $life_saved=PLA_Core::get($auto_id);$life_data=$life_saved['data'];unset($life_data['task_archive']);
+    verify($life_arch['archived']&&$life_arch['revision']===1&&$life_saved['state']==='done'&&$life_saved['updated']===$life_task['updated']&&$life_data===$life_task['data']&&
+        request('POST','/task-lifecycle/'.$auto_id,$life_args)->get_status()===409&&
+        !in_array($auto_id,array_column(ok(request('GET','/task-lifecycle',[],['project'=>$project]))['items'],'id'),true)&&
+        in_array($auto_id,array_column(ok(request('GET','/task-lifecycle',[],['project'=>$project,'state'=>'archived']))['items'],'id'),true),
+        'PLA-001 archive is revisioned visibility flag only; preserves execution evidence and timestamps');
+    verify(ok(request('GET','/task/'.$auto_id))['data']['handoff']===$life_task['data']['handoff'],'PLA-001 archived task detail retains approved handoff');
     // Actual provider payload only contains source-released content on opted-in direct edges.
     $handoff_plan=array_replace($auto_plan,['title'=>'Recipient fixture','depends_on'=>[$auto_id],'receive_handoffs'=>true]);
     $recipient=ok(request('POST','/task-plan',$handoff_plan))['id'];
@@ -1058,6 +1073,8 @@ try {
     add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($recipient);remove_filter('pre_http_request',$auto_mock,11);
     $received=PLA_Core::get($recipient);
     verify($received['state']==='needs_review'&&str_contains($auto_body,'APPROVED_HANDOFF_TEXT')&&!str_contains($auto_body,'PRIVATE_HANDOFF_OWNER_EVIDENCE')&&$received['data']['handoff_refs'][0]['source']===$auto_id,'PLA-008 opt-in recipient receives exact approved handoff with provenance, never private evidence');
+    $life_restore=ok(request('POST','/task-lifecycle/'.$auto_id,array_replace($life_args,['archived'=>false,'digest'=>$life_arch['digest'],'reason'=>'Show again'])));
+    verify(!$life_restore['archived']&&$life_restore['state']==='done'&&$life_restore['revision']===2&&PLA_Core::get($auto_id)['data']['handoff']===$life_task['data']['handoff'],'PLA-001 restore archived objective without replay or changing handoff');
     $no_receipt=ok(request('POST','/task-plan',array_replace($handoff_plan,['receive_handoffs'=>false])))['id'];
     update_option('pla_objective_cursor',0,false);PLA_Objective_Tasks::dispatch_waiting();
     add_filter('pre_http_request',$auto_mock,11,3);PLA_Core::run($no_receipt);remove_filter('pre_http_request',$auto_mock,11);
@@ -2800,6 +2817,30 @@ try {
     verify(request('POST','/meetings',array_replace($wc_meeting,['speakers'=>[$kn_agent,$kn_other],'moderator'=>$wp_new]))->get_status()===403,'PLA-003 meeting rejects unauthorized speaker or moderator');
     $wc_mt=ok(request('POST','/meetings',$wc_meeting))['task'];$wc_update($wc_denied);PLA_Core::run($wc_mt);
     verify(PLA_Core::get($wc_mt)['state']==='failed'&&count($wc_calls)===3,'PLA-003 meeting policy revocation blocks provider dispatch');
+    // Inventory paging includes old records even when the newest 50 are archived.
+    $tl_page_project=PLA_Core::create('project',$kn_ent,'Task lifecycle paging');
+    $tl_page_conv=PLA_Core::create('conversation',$tl_page_project,'Lifecycle conversation');
+    $tl_old=PLA_Core::create('task',$tl_page_conv,'Old active task',['type'=>'chat'],'cancelled');
+    for($n=0;$n<51;$n++)PLA_Core::create('task',$tl_page_conv,'Archived fixture',['type'=>'chat','task_archive'=>['archived'=>true,'revision'=>1]],'done');
+    $tl_archive=ok(request('GET','/task-lifecycle',[],['project'=>$tl_page_project,'state'=>'archived']));
+    $tl_next=ok(request('GET','/task-lifecycle',[],['project'=>$tl_page_project,'state'=>'archived','before'=>$tl_archive['next']]));
+    $tl_live=ok(request('GET','/task-lifecycle',[],['project'=>$tl_page_project]));
+    verify(count($tl_archive['items'])===50&&count($tl_next['items'])===1&&$tl_next['next']===null&&array_column($tl_live['items'],'id')===[$tl_old],'PLA-001 archive paging does not displace older active work');
+    $tl_pending=PLA_Core::create('task',$tl_page_conv,'Queued work',['type'=>'chat'],'queued');
+    $tl_uncertain=PLA_Core::create('task',$tl_page_conv,'Uncertain cancelled work',['type'=>'objective','uncertain'=>true],'cancelled');
+    $tl_live=array_column(ok(request('GET','/task-lifecycle',[],['project'=>$tl_page_project]))['items'],null,'id');
+    foreach([$tl_pending,$tl_uncertain] as $rejected){
+        verify(!$tl_live[$rejected]['can_archive']&&request('POST','/task-lifecycle/'.$rejected,['project'=>$tl_page_project,'archived'=>true,'digest'=>$tl_live[$rejected]['digest'],'reason'=>'No','confirm'=>true])->get_status()===409,'PLA-001 unresolved work cannot be archived');
+    }
+    // A remote rerun of previously completed workflow reappears without a local dispatch.
+    $tl_workflow=PLA_Core::create('task',0,'Completed workflow fixture',['type'=>'workflow','run_id'=>12345678,'run_attempt'=>1,'github_status'=>'completed','conclusion'=>'success'],'done');
+    $tl_root=array_column(ok(request('GET','/task-lifecycle',[],['project'=>0]))['items'],null,'id');
+    $tl_wf_arch=ok(request('POST','/task-lifecycle/'.$tl_workflow,['project'=>0,'archived'=>true,'digest'=>$tl_root[$tl_workflow]['digest'],'reason'=>'Completed workflow','confirm'=>true]));
+    $tl_wf_live=PLA_Connectors::update_run($tl_workflow,['id'=>12345678,'run_attempt'=>2,'status'=>'in_progress']);
+    verify($tl_wf_arch['archived']&&!is_wp_error($tl_wf_live)&&!PLA_Workspace::task_archived($tl_wf_live)&&$tl_wf_live['state']==='dispatched'&&$tl_wf_live['data']['task_archive']['revision']===2,'PLA-001 remote workflow rerun restores visibility automatically');
+    wp_set_current_user($other);
+    verify(request('GET','/task-lifecycle',[],['project'=>$tl_page_project])->get_status()===403,'PLA-014 task lifecycle owner-only');
+    wp_set_current_user($owner);
     remove_filter('pre_http_request',$wc_mock,19);
     update_option('pla_config',$wp_bas,false);update_option('pla_advanced',$wp_cfg,false);
 } finally {

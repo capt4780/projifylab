@@ -276,6 +276,24 @@ async function checkLayout(page, label) {
         await page.setViewportSize({width:1440,height:900});
         await checkLayout(page,'Objective tasks desktop');
         console.log('PASS PLA-UI objective RACI-VS, measured evidence and explicit signoff on mobile');
+        await page.getByRole('button',{name:'Kho tác vụ',exact:true}).click();
+        const lifeDialog=page.getByRole('dialog');
+        const taskCard=lifeDialog.locator('article').filter({hasText:'Objective signoff UI fixture'});
+        await taskCard.locator('[name="reason"]').fill('UI archive fixture');
+        await taskCard.locator('[name="confirm"]').check();
+        await taskCard.getByRole('button',{name:'Lưu trữ',exact:true}).click();
+        await taskCard.waitFor({state:'detached'});
+        await lifeDialog.getByRole('button',{name:'Đã lưu trữ',exact:true}).click();
+        await taskCard.locator('[name="reason"]').fill('UI restore fixture');
+        await taskCard.locator('[name="confirm"]').check();
+        await page.setViewportSize({width:390,height:844});
+        await checkLayout(page,'Task archive mobile');
+        await taskCard.getByRole('button',{name:'Khôi phục hiển thị',exact:true}).click();
+        await lifeDialog.getByText('Không có tác vụ trong danh sách này.',{exact:true}).waitFor();
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({width:1440,height:900});
+        console.log('PASS PLA-UI task archive and restore on mobile');
+
         // Owner can edit a scoped matrix and see the policy revision using the real UI.
         await page.locator('[data-act="nav"][data-id="workforce"]').first().click();
         await page.getByRole('button',{name:'Ma trận quyền',exact:true}).click();
