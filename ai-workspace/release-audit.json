@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "55ac0677aa40e4e8bb6aab780f6ddb4872da090d",
+  "reviewed_baseline": "cc22b058a5db33af0a9f8a1f0ee01c223d347f69",
   "last_verified_ci": {
-    "run_id": 47753851380,
-    "commit": "55ac0677aa40e4e8bb6aab780f6ddb4872da090d",
+    "run_id": 47754573753,
+    "commit": "cc22b058a5db33af0a9f8a1f0ee01c223d347f69",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47753851380",
-    "note": "CI #92 passed WordPress/MariaDB, upgrade, pure functions, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47754573753",
+    "note": "CI #94 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -191,8 +191,8 @@
       "id": "PLA-007",
       "name": "Knowledge / Skills / Brand",
       "status": "PARTIAL",
-      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92)",
-      "remaining": "Mâu thuẫn đa nguồn, thư viện brand phiên bản đầy đủ; runtime hiện chỉ hỗ trợ tiêu chí JSON xác định, không chạy mã tùy ý",
+      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92); thư viện brand phiên bản tham chiếu ảnh gốc, đối soát Drive khi tạo/khôi phục; rà soát tiêu đề trùng và nội dung khác trong bản ghi active thuộc dự án/doanh nghiệp (CI #94)",
+      "remaining": "Mâu thuẫn ngữ nghĩa đa nguồn, brand catalog đầy đủ định dạng và tích hợp tự động; giới hạn 100 mục/20 phiên bản, raster gốc ≤1 MB; runtime chỉ hỗ trợ tiêu chí JSON xác định",
       "checkpoints": [
         {
           "name": "Versioned scoped knowledge/skills and sources",

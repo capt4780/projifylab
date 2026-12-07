@@ -98,7 +98,7 @@ final class PLA_Advanced {
             $scope = $enterprise ? PLA_Core::get($enterprise) : null;
             $valid = $enterprise ? ($scope && $scope['kind']==='enterprise' && $scope['parent']===0 && $scope['state']==='active') : (bool)self::project($project);
             if (!$valid || ($id && (!$old || $old['parent'] !== $scope_id || $old['kind'] !== $kind))) return PLA_Core::err('Sai phạm vi bộ nhớ hoặc dự án.', 404);
-            if ($old && ($kind==='memory'||($kind==='skill'&&!empty($old['data']['runtime']))) && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bộ nhớ đã thay đổi.',409);
+            if ($old && (in_array($kind,['memory','automation'],true)||($kind==='skill'&&!empty($old['data']['runtime']))) && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bộ nhớ đã thay đổi.',409);
             $title = PLA_Core::text($input['title'] ?? '', 200);
             $content = PLA_Core::text($input['content'] ?? '', 20000);
             $state = $input['state'] ?? 'active';
@@ -695,27 +695,56 @@ final class PLA_Advanced {
         PLA_Workspace::checkpoint($id,$data,'needs_review');
     }
     static function office($r){return PLA_Office::create($r);}
+    // A schedule is an explicit recurring instruction, pinned to its owner-approved revision.
+    static function automation_current(array $task):bool {
+        $d = $task['data'];
+        if (empty($d['automation'])) return true;
+        $a = PLA_Core::get((int)$d['automation']);
+        return $a && $a['kind']==='automation' && $a['state']==='active' && $a['parent']===(int)($d['project']??0) &&
+            (int)($a['data']['conversation']??0)===$task['parent'] && (int)($a['data']['version']??0)===(int)($d['automation_version']??-1) &&
+            ($a['data']['content']??null)===($d['prompt']??null);
+    }
+
+    static function schedule_due():bool {
+        if(self::cfg()['paused']) return false;
+        global $wpdb;
+        $table = PLA_Core::table();
+        // Filter due jobs before imposing the batch limit; newer inactive or future schedules cannot starve older due jobs.
+        $next = "CAST(JSON_UNQUOTE(JSON_EXTRACT(a.payload,'$.next')) AS UNSIGNED)";
+        $ids = array_map('intval',$wpdb->get_col($wpdb->prepare(
+            "SELECT a.id FROM $table a INNER JOIN $table p ON p.id=a.parent AND p.kind='project' AND p.state='active'
+             INNER JOIN $table e ON e.id=p.parent AND e.kind='enterprise' AND e.state='active'
+             INNER JOIN $table c ON c.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(a.payload,'$.conversation')) AS UNSIGNED)
+                  AND c.kind='conversation' AND c.state='active' AND c.parent=p.id
+             WHERE a.kind='automation' AND a.state='active' AND $next BETWEEN 1 AND %d
+             AND JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.ai_allowed'))='true'
+             AND NOT EXISTS (SELECT 1 FROM $table t WHERE t.parent=c.id AND t.kind='task' AND t.state IN ('queued','running','cancelling'))
+             ORDER BY $next,a.id LIMIT 20",time()))?:[]);
+        foreach($ids as $id){
+            $result=PLA_Workspace::locked('automation:'.$id,function()use($id){
+                $a=PLA_Core::get($id);
+                if(!$a||$a['kind']!=='automation'||$a['state']!=='active')return false;
+                $d=$a['data'];$due=(int)($d['next']??PHP_INT_MAX);$now=time();
+                if($due>$now||$due<1||empty($d['version']))return false;
+                $ch=PLA_Core::chain((int)($d['conversation']??0));
+                if(!$ch||$ch[1]['id']!==$a['parent']||!PLA_Workspace::allows_ai($ch[2]))return false;
+                $hex=hash('sha256',$id.':'.$due);
+                $key=substr($hex,0,8).'-'.substr($hex,8,4).'-4'.substr($hex,13,3).'-a'.substr($hex,17,3).'-'.substr($hex,20,12);
+                $queued=PLA_Workspace::enqueue($ch[0]['id'],$d['content'],0,$key,['automation'=>$id,'automation_version'=>(int)$d['version'],'automation_due'=>$due]);
+                if(is_wp_error($queued))return false;
+                // Coalesce missed intervals into one task instead of a costly burst after downtime.
+                $interval=max(3600,min(604800,(int)$d['interval']));
+                $d['next']=$due+(intdiv($now-$due,$interval)+1)*$interval;
+                if(!PLA_Core::update($id,$d))return false; // same idempotency key is safe on a subsequent tick
+                PLA_Workspace::wake();
+                return true;
+            });
+            if($result===true)return true;
+        }
+        return false;
+    }
     static function tick(){
         if(self::cfg()['paused']) return;
-        foreach(PLA_Core::rows('automation',null,100) as $candidate){
-            if($candidate['state']!=='active'||($candidate['data']['next']??PHP_INT_MAX)>time()) continue;
-            PLA_Workspace::locked('automation:' . $candidate['id'], function () use ($candidate) {
-                $a = PLA_Core::get($candidate['id']);
-                $d = $a['data'];
-                $due = (int)($d['next'] ?? PHP_INT_MAX);
-                if ($a['state'] !== 'active' || $due > time()) return;
-                $ch = PLA_Core::chain((int)($d['conversation'] ?? 0));
-                if (!$ch || $ch[1]['id'] !== $a['parent']) return;
-                $hex = hash('sha256', $a['id'] . ':' . $due);
-                $key = substr($hex,0,8).'-'.substr($hex,8,4).'-4'.substr($hex,13,3).'-a'.substr($hex,17,3).'-'.substr($hex,20,12);
-                $queued = PLA_Workspace::enqueue($ch[0]['id'], $d['content'], 0, $key, ['automation'=>$a['id']]);
-                if (is_wp_error($queued)) return;
-                $d['next'] = $due + max(3600, (int)$d['interval']);
-                PLA_Core::update($a['id'], $d);
-                PLA_Workspace::wake();
-            });
-            return;
-        }
         if(self::cfg()['auto_research']&&get_option('pla_research_next',0)<time()){
             update_option('pla_research_next',time()+86400,false);
             self::research();

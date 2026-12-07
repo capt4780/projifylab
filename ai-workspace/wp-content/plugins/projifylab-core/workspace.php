@@ -176,6 +176,11 @@ final class PLA_Workspace {
                     $data['stage']='context_invalid';$state='failed';$answer=null;
                 }
             }
+            if($current['state']!=='cancelling'&&!empty($current['data']['automation'])&&($answer!==null||$state==='queued')&&!PLA_Advanced::automation_current($current)){
+                $data['error']='Lịch tự động hóa đã dừng hoặc thay đổi trong lúc thực thi.';
+                unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);
+                $data['stage']='automation_revoked';$state='failed';$answer=null;
+            }
             if ($answer !== null) {
                 $chain = PLA_Core::chain($current['parent']);
                 if (!$chain || !self::allows_ai($chain[2])) {

@@ -322,6 +322,9 @@ final class PLA_Core {
             catch(Throwable $error){if(in_array($data['stage']??'',['tool_prepare','tool_execute','tool_reconcile','tool_office_create','tool_office_reconcile','tool_code_create','tool_code_reconcile'],true))PLA_Objective_Tools::fail($id,$data,'Lỗi công cụ: '.get_class($error),!empty($data['tool_intent']));else PLA_Advanced::fail($id,$data,'Lỗi kiểm định tác vụ: '.get_class($error));}
             return;
         }
+        if (!PLA_Advanced::automation_current($task)) {
+            return PLA_Advanced::fail($id,$data,'Lịch tự động hóa đã dừng hoặc thay đổi; không gửi yêu cầu AI.');
+        }
         $chain = self::chain($task['parent']);
         if (!$chain || !PLA_Workspace::allows_ai($chain[2])) {
             PLA_Advanced::fail($id, $data, 'Hội thoại hoặc quyền gửi dữ liệu đến OpenRouter không còn hiệu lực.');
@@ -448,6 +451,7 @@ final class PLA_Core {
             $table = self::table();
             $wpdb->query($wpdb->prepare("UPDATE $table SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'interrupted' END WHERE kind='task' AND state IN ('running','cancelling') AND updated<%s", gmdate('Y-m-d H:i:s', time()-600)));
             PLA_Objective_Tasks::dispatch_waiting(PLA_Objective_Parallel::available()?2:1);
+            PLA_Advanced::schedule_due();
             $id = $wpdb->get_var("SELECT id FROM $table WHERE kind='task' AND state='queued' AND (ready_at IS NULL OR ready_at<=UTC_TIMESTAMP()) ORDER BY updated, id LIMIT 1");
             $memory_turn = false;
             if (self::secret('google_refresh')) {

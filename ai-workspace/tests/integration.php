@@ -67,6 +67,29 @@ verify(array_column($state['project'],'id') === [$project] && array_column($stat
 verify(array_unique(array_column($state['agent'],'parent')) === [$enterprise], 'PLA-013 initial workforce is scoped');
 verify(request('GET','/items',[],['kind'=>'agent','parent'=>$project])->get_status() === 404, 'PLA-001 list endpoint checks parent kind');
 verify(request('PATCH','/node/'.$project,['team'=>[$foreign_agent['id']]])->get_status() === 422, 'PLA-001 cross-enterprise personnel assignment denied');
+// Schedule pinning and missed-interval coalescing. A disabled schedule must never dispatch its queued task to AI.
+$schedule_conv=ok(request('POST','/conversation',['project'=>$project]))['id'];
+$schedule=ok(request('POST','/records',['kind'=>'automation','project'=>$project,'title'=>'Schedule fixture','content'=>'Scheduled report','conversation'=>$schedule_conv,'interval'=>3600]));
+$old_due=time()-5*3600;
+$schedule_data=array_replace($schedule['data'],['next'=>$old_due]);
+PLA_Core::update($schedule['id'],$schedule_data);
+$future_ids=[];
+for($i=0;$i<101;$i++)$future_ids[]=PLA_Core::create('automation',$project,'Future fixture',['conversation'=>$schedule_conv,'next'=>time()+86400,'interval'=>3600,'version'=>1,'content'=>'Future']);
+verify(PLA_Advanced::schedule_due()===true,'PLA-008 older due schedule not starved by newer future schedules');
+$scheduled_task=PLA_Core::rows('task',$schedule_conv,1)[0];
+$next_due=PLA_Core::get($schedule['id'])['data']['next'];
+verify($scheduled_task['data']['automation_version']===1 && $scheduled_task['data']['automation_due']===$old_due && $next_due>time() && $next_due<=time()+3600 &&
+    PLA_Advanced::schedule_due()===false,'PLA-008 missed intervals coalesce to one pinned task, not a burst');
+$stop_args=['id'=>$schedule['id'],'kind'=>'automation','project'=>$project,'title'=>'Schedule fixture','content'=>'Scheduled report','conversation'=>$schedule_conv,'interval'=>3600,'version'=>1,'state'=>'archived'];
+ok(request('POST','/records',$stop_args));
+verify(request('POST','/records',$stop_args)->get_status()===409,'PLA-008 old schedule revision cannot overwrite stop');
+$automation_calls=0;$automation_http=function($pre,$args,$url)use(&$automation_calls){$automation_calls++;return new WP_Error('unexpected_http','Revoked schedule should not dispatch');};
+add_filter('pre_http_request',$automation_http,99,3);
+PLA_Core::run($scheduled_task['id']);
+remove_filter('pre_http_request',$automation_http,99);
+verify($automation_calls===0 && PLA_Core::get($scheduled_task['id'])['state']==='failed','PLA-008 revoked scheduled task fails before any remote call');
+foreach($future_ids as $future_id)PLA_Core::update($future_id,PLA_Core::get($future_id)['data'],'archived');
+ok(request('PATCH','/node/'.$schedule_conv,['state'=>'archived']));
 // Version-pinned executable skill, deterministic test coverage, no external tool or input persistence.
 $skill=ok(request('POST','/records',['project'=>$project,'kind'=>'skill','title'=>'Runtime quality fixture','content'=>'Validate quality']));
 $rule=[['field'=>'quality','op'=>'min','value'=>80],['field'=>'approved','op'=>'equals','value'=>true]];
