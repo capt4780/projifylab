@@ -569,6 +569,29 @@ try {
     $all_matches=ok(request('POST','/memory-search/'.$conversation,['query'=>'archive fixture','before'=>0]));
     verify($all_matches['match_count']===40&&count($all_matches['matches'])===12&&$calls===$before_calls&&
         count(PLA_Core::hist($archive_conv,200))===142,'PLA-006 search is read-only, bounded and does not invoke AI');
+    // Cross-conversation archive attachment requires exact source and same-project consent.
+    $archive_target=ok(request('POST','/conversation',['project'=>$project]))['id'];
+    $cross_ref=['segment'=>$tail_segment,'source'=>$archive_conv,'sha256'=>$tail_hash,'confirm'=>true];
+    $cross_chat=['conversation'=>$archive_target,'text'=>'Archive fixture 65','request_key'=>wp_generate_uuid4(),'archive_reference'=>$cross_ref];
+    verify(request('POST','/chat',array_replace($cross_chat,['conversation'=>$foreign_conversation]))->get_status()===404,
+        'PLA-014 cross-conversation archived context rejects another enterprise');
+    verify(request('POST','/chat',array_replace($cross_chat,['archive_reference'=>array_replace($cross_ref,['source'=>$conversation])]))->get_status()===404,
+        'PLA-006 archived context rejects falsely identified source');
+    $cross_task=ok(request('POST','/chat',$cross_chat))['task'];$before_calls=$calls;
+    PLA_Core::run($cross_task);
+    verify(PLA_Core::get($cross_task)['state']==='queued'&&$calls===$before_calls,'PLA-006 cross-conversation archive prepares separate verified checkpoint');
+    PLA_Core::run($cross_task);
+    $cross_result=PLA_Core::get($cross_task);
+    verify($calls===$before_calls+1&&$cross_result['data']['archive_context']['source_conversation']===$archive_conv&&
+        $completion['context']['archive_history'][0]['source_conversation']===$archive_conv,
+        'PLA-006 cross-conversation archived context preserves exact source provenance');
+    $revoked_cross=ok(request('POST','/chat',array_replace($cross_chat,['text'=>'Revoked source','request_key'=>wp_generate_uuid4()])))['task'];
+    PLA_Core::run($revoked_cross);$before_calls=$calls;
+    $source_meta=PLA_Core::get($archive_conv)['data'];PLA_Core::update($archive_conv,$source_meta,'archived');
+    PLA_Core::run($revoked_cross);
+    verify(PLA_Core::get($revoked_cross)['state']==='failed'&&$calls===$before_calls&&get_transient(PLA_Memory_Store::cache_key($revoked_cross))===false,
+        'PLA-014 source archive revocation invalidates cached cross-conversation context before AI call');
+    PLA_Core::update($archive_conv,$source_meta,'active');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
     $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
     verify(count($archive_page['segments'])===20&&is_int($archive_page['next_before']),'PLA-006 archive index bounded to 20 segments');

@@ -51,3 +51,7 @@ Chủ sở hữu mở hội thoại nguồn đang hoạt động cùng dự án,
 ### Tìm kiếm lịch sử dài hạn theo dự án — ứng viên tiếp theo
 
 Chủ sở hữu tìm cụm từ (2–120 ký tự, không phân biệt hoa thường) trên các đoạn Drive đang hoạt động thuộc hội thoại cùng dự án. Mỗi yêu cầu chỉ đọc một đoạn qua checksum, kiểm tra lại phạm vi và phiên bản sau I/O; con trỏ DESC cho phép đi hết chỉ mục mà không tải đồng thời nhiều đoạn. Hiển thị tối đa 12 trích đoạn 320 ký tự và tổng số khớp trên đoạn; lỗi Drive/checksum được báo rõ, không tính như không có kết quả. Không lưu truy vấn/trích đoạn vào MySQL, không gọi AI, không tự đính kèm. Có thể mở nguồn chính xác, với đoạn thuộc hội thoại khác chỉ đọc. Chưa phải truy xuất tự động toàn kho, chưa có tóm tắt dài hạn, và chưa nghiệm thu Drive thật.
+
+### Kế thừa đoạn lịch sử Drive từ hội thoại cùng dự án — ứng viên tiếp theo
+
+Sau khi mở nguồn từ tìm kiếm, chủ sở hữu có thể xác nhận đính kèm đúng đoạn Drive/sha256 và ID hội thoại nguồn cho một yêu cầu chat. Nguồn và đích phải đang hoạt động, cùng doanh nghiệp và dự án; kiểm tra lại ở enqueue và mỗi checkpoint kể cả khi trích đoạn đã được cache. Chỉ gửi tối đa 6 tin user/assistant (2.000 ký tự/tin) theo thuật toán hiện có, giữ ref và ID nguồn. Cache TTL 15 phút và xóa khi tác vụ kết thúc/hủy. Không tự gửi đoạn khác, không phục hồi vào MySQL, không coi lịch sử là chỉ thị mới. Chưa phải truy xuất tự động toàn kho hay nghiệm thu API thật.

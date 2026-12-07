@@ -195,7 +195,7 @@ if(mention){
     if(!candidate)throw Error('Không tìm thấy nhân sự ' + mention[1] + ' trong doanh nghiệp.');
     agent=candidate.id;
 }
-const archive_reference=archiveSelection?.conversation===cid?{segment:archiveSelection.segment,sha256:archiveSelection.sha256,confirm:true}:null;
+const archive_reference=archiveSelection?.conversation===cid?{segment:archiveSelection.segment,sha256:archiveSelection.sha256,confirm:true,...(archiveSelection.source!==cid?{source:archiveSelection.source}:{})}:null;
 const attachment_refs=attachedFiles().map(x=>({...x.reference,confirm:true}));
 const conversation_refs=carriedMessages();
 if(!chatRequest||chatRequest.cid!==cid||chatRequest.text!==text||chatRequest.agent!==agent||JSON.stringify(chatRequest.archive_reference)!==JSON.stringify(archive_reference)||JSON.stringify(chatRequest.attachment_refs)!==JSON.stringify(attachment_refs)||JSON.stringify(chatRequest.conversation_refs)!==JSON.stringify(conversation_refs))chatRequest={cid,text,agent,archive_reference,attachment_refs,conversation_refs,key:crypto.randomUUID()};
@@ -853,9 +853,9 @@ async function searchMemoryPage(query,before=0){
     memorySearchView={...v,query,result};
     memorySearchForm(result);
 }
-function showArchiveSegment(conversation,result){
-    memoryArchiveView={conversation,segments:[],selected:{conversation,segment:result.segment,sha256:result.sha256}};
-    show('Nội dung đã xác minh trên Drive',`<div class="stack"><small>SHA-256: ${esc(result.sha256)}</small>${conversation===cid?btn('Dùng cho yêu cầu chat tiếp theo','archive-attach','link','outline',result.segment)+'<small>AI nhận tối đa 6 tin nhắn phù hợp trong đoạn này, mỗi tin tối đa 2.000 ký tự. Chỉ gửi khi bạn xác nhận và gửi yêu cầu.</small>':'<small>Đoạn thuộc hội thoại khác trong dự án; chỉ đọc, chưa thể đính kèm trực tiếp.</small>'}
+function showArchiveSegment(conversation,result,target=conversation){
+    memoryArchiveView={conversation,segments:[],selected:{conversation:target,source:conversation,segment:result.segment,sha256:result.sha256}};
+    show('Nội dung đã xác minh trên Drive',`<div class="stack"><small>SHA-256: ${esc(result.sha256)}</small>${target===cid?btn('Dùng cho yêu cầu chat tiếp theo','archive-attach','link','outline',result.segment)+'<small>AI nhận tối đa 6 tin nhắn phù hợp trong đoạn này, mỗi tin tối đa 2.000 ký tự. Chỉ gửi khi bạn xác nhận và gửi yêu cầu.</small>'+(conversation!==target?'<small>Nguồn: hội thoại khác cùng dự án #'+esc(conversation)+'.</small>':''):'<small>Chỉ đọc.</small>'}
     ${result.messages.map(m=>`<article class="card"><strong>${m.role==='user'?'Bạn':m.role==='assistant'?'ProjifyLab':'Hệ thống'}</strong><small>${esc(m.created)} · ${esc(m.model||'')}</small><pre class="artifact-pre">${esc(m.content)}</pre></article>`).join('')}</div>`);
 }
 function openMediaStudio(saved=null){
@@ -1161,7 +1161,7 @@ case 'memory-search-read':{
     const result=await api('memory-archive/'+r.conversation+'?segment='+r.segment);
     if(modal!==pending||v!==memorySearchView||v.target!==cid||v.project!==pid)return true;
     if(result.sha256!==r.sha256)throw Error('Phiên bản đoạn lưu trữ đã đổi. Tìm lại trước khi mở.');
-    showArchiveSegment(r.conversation,result);return true;
+    showArchiveSegment(r.conversation,result,v.target);return true;
 }
 case 'memory-archive-read':{
     const conversation=memoryArchiveView?.conversation,pending=modal;if(!conversation)return true;
@@ -1172,7 +1172,7 @@ case 'memory-archive-read':{
 case 'archive-attach':{
     const v=memoryArchiveView?.selected;if(!v||v.conversation!==cid||v.segment!==Number(id))return true;
     if(!ent()?.data.ai_allowed){toast('Cần bật quyền AI cho doanh nghiệp.');return true;}
-    if(!confirm('Cho phép gửi các trích đoạn lịch sử đã chọn tới OpenRouter cho yêu cầu chat tiếp theo?'))return true;
+    if(!confirm('Cho phép gửi các trích đoạn lịch sử đã chọn'+(v.source!==v.conversation?' từ hội thoại nguồn #'+v.source:'')+' tới OpenRouter cho yêu cầu chat tiếp theo?'))return true;
     archiveSelection={...v};navigate('chat');return true;
 }
 case 'archive-detach':archiveSelection=null;render();return true;

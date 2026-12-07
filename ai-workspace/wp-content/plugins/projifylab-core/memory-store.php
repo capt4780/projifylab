@@ -196,16 +196,24 @@ final class PLA_Memory_Store {
         return $node;
     }
 
-    // Explicit per-task reference; never search another conversation or use system-role archive messages.
+    // Explicit per-task reference; a different source must be an active conversation in the same project.
     static function reference(int $conversation,$input) {
         if($input===null)return null;
         if(!is_array($input)||($input['confirm']??null)!==true||!is_int($input['segment']??null)||
             !is_string($input['sha256']??null)||!preg_match('/^[a-f0-9]{64}$/D',$input['sha256']))
             return PLA_Core::err('Cần chọn đoạn Drive và xác nhận chia sẻ cho yêu cầu này.',422);
-        $segment=self::scoped_segment($conversation,$input['segment']);
+        $source=$input['source']??$conversation;
+        if(!is_int($source)||$source<1)return PLA_Core::err('Nguồn lịch sử không hợp lệ.',422);
+        $target_chain=PLA_Core::chain($conversation);$source_chain=PLA_Core::chain($source);
+        if(!$target_chain||!$source_chain||$target_chain[1]['id']!==$source_chain[1]['id']||
+            $target_chain[2]['id']!==$source_chain[2]['id'])
+            return PLA_Core::err('Nguồn lịch sử không thuộc dự án.',404);
+        $segment=self::scoped_segment($source,$input['segment']);
         if(is_wp_error($segment))return $segment;
         if(!hash_equals($segment['data']['sha256'],$input['sha256']))return PLA_Core::err('Đoạn lịch sử đã thay đổi.',409);
-        return ['segment'=>$segment['id'],'sha256'=>$segment['data']['sha256'],'confirm'=>true];
+        $reference=['segment'=>$segment['id'],'sha256'=>$segment['data']['sha256'],'confirm'=>true];
+        if($source!==$conversation)$reference['source']=$source;
+        return $reference;
     }
     static function cache_key(int $task):string {return 'pla_archive_context_'.$task;}
     static function context_fingerprint(array $ref,int $conversation):string {
@@ -225,9 +233,10 @@ final class PLA_Memory_Store {
         $chain=PLA_Core::chain($conversation);
         if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền chia sẻ lịch sử không còn hiệu lực.',403);
         $fingerprint=self::context_fingerprint($ref,$conversation);
-        $segment=self::scoped_segment($conversation,$ref['segment']);
+        $source=$valid['source']??$conversation;
+        $segment=self::scoped_segment($source,$ref['segment']);
         if(is_wp_error($segment))return $segment;
-        $archive=self::verified_archive($conversation,$segment);
+        $archive=self::verified_archive($source,$segment);
         if(is_wp_error($archive))return $archive;
         $terms=array_slice(PLA_Advanced::terms($query),0,50);$ranked=[];
         foreach($archive['messages'] as $message){
@@ -235,7 +244,7 @@ final class PLA_Memory_Store {
             $content=mb_substr($message['content'],0,2000);
             if(trim($content)==='')continue;
             $ranked[]=['ref'=>'archive:'.$segment['id'].':message:'.$message['id'],'role'=>$message['role'],
-                'created'=>$message['created'],'content'=>$content,'truncated'=>mb_strlen($message['content'])>2000,
+                'source_conversation'=>$source,'created'=>$message['created'],'content'=>$content,'truncated'=>mb_strlen($message['content'])>2000,
                 'score'=>count(array_intersect($terms,PLA_Advanced::terms($content))),'id'=>(int)$message['id']];
         }
         usort($ranked,fn($a,$b)=>($b['score']<=>$a['score'])?:($b['id']<=>$a['id']));
@@ -248,7 +257,7 @@ final class PLA_Memory_Store {
             return PLA_Core::err('Phạm vi hoặc cấu hình đã đổi khi đọc lịch sử.',409);
         if(!set_transient(self::cache_key($task),['fingerprint'=>$fingerprint,'records'=>$records],900))
             return PLA_Core::err('Không lưu được cache ngữ cảnh tạm.',503);
-        return ['segment'=>$segment['id'],'sha256'=>$ref['sha256'],'refs'=>array_column($records,'ref'),'count'=>count($records),
+        return ['segment'=>$segment['id'],'source_conversation'=>$source,'sha256'=>$ref['sha256'],'refs'=>array_column($records,'ref'),'count'=>count($records),
             'truncated'=>count(array_filter($records,fn($r)=>$r['truncated'])),'selection'=>'keyword_then_recent_within_selected_segment'];
     }
 

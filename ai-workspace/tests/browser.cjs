@@ -439,7 +439,9 @@ async function checkLayout(page, label) {
         // Archive browser: provider fixture, scoped to the selected conversation, long content on mobile.
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:true});
         const archiveId=420001,archiveHash='a'.repeat(64);
-        await page.route(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id),async route=>{
+        const archiveSource=await rest(page,'conversation','POST',{project:started.projects[0],title:'Archived source fixture'});
+        const archivePattern=url=>[conversation.id,archiveSource.id].some(id=>url.pathname.endsWith('/pla/v1/memory-archive/'+id));
+        await page.route(archivePattern,async route=>{
             const url=new URL(route.request().url());
             if(url.searchParams.has('segment')){
                 assert.equal(url.searchParams.get('segment'),String(archiveId));
@@ -463,7 +465,7 @@ async function checkLayout(page, label) {
             assert.equal(body.query,'Archive phrase');
             if(body.before===0)return route.fulfill({json:{status:'unreadable',segment:archiveId+1,conversation:conversation.id,conversation_title:'Unreadable fixture',matches:[],match_count:0,next_before:archiveId+1}});
             assert.equal(body.before,archiveId+1);
-            return route.fulfill({json:{status:'verified',segment:archiveId,conversation:conversation.id,conversation_title:'Archive fixture',sha256:archiveHash,match_count:1,next_before:null,matches:[{message:1,role:'user',created:'2026-12-04 10:00:00',excerpt:'Archive phrase '+('dữ-liệu-'.repeat(30))}]}});
+            return route.fulfill({json:{status:'verified',segment:archiveId,conversation:archiveSource.id,conversation_title:'Archive fixture',sha256:archiveHash,match_count:1,next_before:null,matches:[{message:1,role:'user',created:'2026-12-04 10:00:00',excerpt:'Archive phrase '+('dữ-liệu-'.repeat(30))}]}});
         });
         await archiveDialog.getByRole('button',{name:'Tìm lịch sử trong dự án'}).click();
         await archiveDialog.getByRole('textbox',{name:'Từ khóa'}).fill('Archive phrase');
@@ -475,8 +477,7 @@ async function checkLayout(page, label) {
         await archiveDialog.getByRole('button',{name:'Mở đoạn đã xác minh'}).click();
         await archiveDialog.getByText('SHA-256: '+archiveHash,{exact:true}).waitFor();
         await page.unroute(searchPattern);
-
-        await archiveDialog.getByText('SHA-256: '+archiveHash,{exact:true}).waitFor();
+        await archiveDialog.getByText('Nguồn: hội thoại khác cùng dự án #'+archiveSource.id+'.',{exact:true}).waitFor();
         await checkLayout(page,'Archived long content mobile');
         await page.setViewportSize({width:1440,height:900});
         await checkLayout(page,'Archive desktop');
@@ -489,7 +490,7 @@ async function checkLayout(page, label) {
         assert.equal(await page.locator('.composer').getByRole('button',{name:'Bỏ lịch sử',exact:true}).count(),0);
         await page.setViewportSize({width:1440,height:900});
         await rest(page,'node/'+started.enterprise,'PATCH',{ai_allowed:false});
-        await page.unroute(url=>url.pathname.endsWith('/pla/v1/memory-archive/'+conversation.id));
+        await page.unroute(archivePattern);
         console.log('PASS PLA-UI scoped archive index and long content on mobile and desktop');
         // Explicit carryover picker: same-project source, full preview, selection and removal.
         const carrySource=await rest(page,'conversation','POST',{project:started.projects[0],title:'Carry source browser fixture'});
