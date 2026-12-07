@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "2783c4ee98c8dc261fd5f4135a83929329c329c5",
+  "reviewed_baseline": "e77de0fd17412acb6899a09eb8bd0a568880241d",
   "last_verified_ci": {
-    "run_id": 47759489459,
-    "commit": "2783c4ee98c8dc261fd5f4135a83929329c329c5",
+    "run_id": 47825498662,
+    "commit": "e77de0fd17412acb6899a09eb8bd0a568880241d",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47759489459",
-    "note": "CI #100 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47825498662",
+    "note": "CI #103 passed WordPress/MariaDB, upgrade, responsive Chromium, mocked provider, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -73,8 +73,8 @@
       "id": "PLA-003",
       "name": "AI Workforce",
       "status": "PARTIAL",
-      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini (CI #81); ứng viên ghi chú kiến thức riêng theo R/dự án, pin phiên bản và đồng ý thực thi riêng (CI #82); ứng viên ma trận RACI-VS theo dự án, quan hệ quản lý/phối hợp, gợi ý quyền theo mã chức danh",
-      "remaining": "Quyền trên mọi luồng ngoài objective, quan hệ thực thi nâng cao, retrieval tài liệu chuyên sâu Drive và benchmark chuyên ngành sâu/API thật",
+      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini (CI #81); ứng viên ghi chú kiến thức riêng theo R/dự án, pin phiên bản và đồng ý thực thi riêng (CI #82); ứng viên ma trận RACI-VS theo dự án, quan hệ quản lý/phối hợp, gợi ý quyền theo mã chức danh; quyền RACI-VS của Objective, hội thoại và cuộc họp, ghim ma trận/roster, lọc vai trò trên UI, chặn retry và loại phản hồi khi thu hồi quyền (CI #102–103)",
+      "remaining": "Quyền ở các luồng chuyên biệt còn lại, quan hệ thực thi nâng cao, retrieval tài liệu chuyên sâu Drive và benchmark chuyên ngành sâu/API thật",
       "checkpoints": [
         {
           "name": "Immutable staff code and UUID",
