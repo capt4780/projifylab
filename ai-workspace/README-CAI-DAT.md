@@ -348,3 +348,13 @@ Kho kiến thức → Rà soát mâu thuẫn. So sánh bản ghi cùng tiêu đ�
 ### Lịch tự động hóa — khôi phục an toàn sau gián đoạn
 
 Lịch đến hạn được chọn theo hạn thực tế, không theo 100 mục mới nhất. Worker kiểm tra tối đa 20 lịch đến hạn, bỏ qua hội thoại không hoạt động/đang bận và doanh nghiệp không cho phép AI; mỗi tick chỉ đưa tối đa một lịch vào hàng đợi. Khi hosting gián đoạn, nhiều chu kỳ bị lỡ gộp thành một lượt chứ không gọi AI dồn; lịch tiếp theo trở về nhịp cũ trong tương lai. Mã yêu cầu xác định theo lịch và thời điểm để chống trùng. Tác vụ gắn phiên bản lịch; chỉnh sửa/dừng lịch sẽ ngăn checkpoint kế tiếp và không công bố kết quả nếu quyền hết hiệu lực trong lượt gọi. Lượt AI đã gửi không thể thu hồi chi phí. Tác vụ cũ chưa có pin phiên bản sẽ không tự gửi lại. Đây là lịch hội thoại, không phải DAG tổng quát hay nghiệm thu cron hosting thật.
+
+### Vòng đời tài nguyên và lịch sử kiến thức
+
+Kho kiến thức / Sản phẩm → Quản lý lưu trữ. Chọn tệp Drive, artifact, mục thương hiệu và trạng thái. Danh sách phân trang 50 mục, chỉ metadata; đổi trạng thái cần digest hiện tại, lý do và xác nhận. Lưu trữ chặn truy cập qua ProjifyLab và công cụ mới; không xóa tệp Drive hoặc lịch sử. Khôi phục chỉ đổi metadata, không chứng nhận bytes: khi đọc vẫn phải kiểm tra nguồn theo quy tắc hiện hành. Có thể làm các tham chiếu từng được cấp quyền hoạt động lại; không phải chức năng thu hồi vĩnh viễn. Form sửa artifact/brand cũ trước lần lưu trữ/khôi phục sẽ bị từ chối. Tài liệu Office đang tạo/ghi không được lưu trữ.
+
+Mỗi quyết định, yêu cầu, SOP, bộ nhớ và lịch có nút Lịch sử phiên bản. Đọc 10 phiên bản mỗi trang, không gửi AI. Khôi phục nội dung quyết định/yêu cầu/SOP/bộ nhớ thành revision mới, bảo toàn phiên bản trước, giữ trạng thái hiện tại, tắt quyền chia sẻ AI, loại runtime cũ; yêu cầu khóa giữ khóa và cần phê duyệt bổ sung. Lịch tự động hóa chỉ xem lịch sử, thay đổi lịch qua trình sửa riêng. Không thay đổi audit hoặc chứng nhận chất lượng của tác vụ đã chạy.
+
+### Intelligent Setup — mẫu ngành cục bộ
+
+Bước Tổ chức → Mẫu chức danh theo ngành: 6 mẫu khởi điểm (dịch vụ tổng hợp, nha khoa/phòng khám, bán lẻ/thương mại điện tử, giáo dục/đào tạo, phần mềm, agency). Xem chức danh, SOP, đội dự án và giả định; chọn áp dụng vào bản nháp, xác nhận nếu thay thế đề xuất đã có. Có thể chỉnh sửa, bỏ hoặc thêm chức danh/dự án trước khi xác nhận tạo doanh nghiệp. Không gửi dữ liệu tới AI, không tự kích hoạt, không xác nhận cơ cấu mẫu là dữ kiện hay chứng nhận ngành. Nha khoa chỉ đề xuất vai trò hành chính/truyền thông, không chẩn đoán hay điều trị. Lưu provenance ID/version của mẫu khởi điểm trong enterprise.

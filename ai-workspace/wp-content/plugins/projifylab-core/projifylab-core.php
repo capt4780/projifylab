@@ -180,6 +180,11 @@ final class PLA_Core {
             }
             $data['website'] = esc_url_raw($input['website'] ?? '', ['http', 'https']);
             $data['ai_allowed'] = ($input['ai_allowed'] ?? null) === true;
+            $template=$input['template']??null;
+            if(is_array($template)&&is_string($template['id']??null)&&($template['version']??null)===PLA_Setup_Catalog::VERSION){
+                $catalog=PLA_Setup_Catalog::catalog();
+                if(isset($catalog[$template['id']]))$data['setup_template']=['id'=>$template['id'],'version'=>PLA_Setup_Catalog::VERSION,'basis'=>'editable_starting_hypothesis'];
+            }
             $enterprise = self::create('enterprise', 0, $name, $data);
             if (!$enterprise) return PLA_Workspace::write_error();
             $roles = array_values(array_filter(array_slice((array)($input['roles'] ?? []), 0, 500), fn($role) => is_array($role) && self::text($role['role'] ?? '', 180) !== ''));
@@ -587,6 +592,7 @@ require_once __DIR__.'/objective-planner.php';
 require_once __DIR__.'/memory-store.php';
 require_once __DIR__.'/benchmark.php';
 require_once __DIR__.'/setup-sources.php';
+require_once __DIR__.'/setup-catalog.php';
 require_once __DIR__.'/office.php';
 require_once __DIR__.'/evolution.php';
 require_once __DIR__.'/evolution-monitor.php';

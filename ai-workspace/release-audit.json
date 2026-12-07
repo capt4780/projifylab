@@ -2,21 +2,21 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "5fe34c75682e57940b995ad1cb705fb3e2daf6cb",
+  "reviewed_baseline": "6551b0145c6ed94db10828065e88ba98643385c5",
   "last_verified_ci": {
-    "run_id": 47755006729,
-    "commit": "5fe34c75682e57940b995ad1cb705fb3e2daf6cb",
+    "run_id": 47758428837,
+    "commit": "6551b0145c6ed94db10828065e88ba98643385c5",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47755006729",
-    "note": "CI #95 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47758428837",
+    "note": "CI #98 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
       "id": "PLA-001",
       "name": "Account / Enterprise / Project",
       "status": "PARTIAL",
-      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con",
-      "remaining": "Vòng đời tác vụ và mọi kiểu đối tượng",
+      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98)",
+      "remaining": "Vòng đời tác vụ, code/studio/source control và các kiểu đối tượng workflow khác; nghiệm thu hosting thật",
       "checkpoints": [
         {
           "name": "Owner/account boundary",

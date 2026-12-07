@@ -718,6 +718,26 @@ async function checkLayout(page, label) {
         await artifact.getByRole('button', { name: 'Chỉnh lớp SVG' }).click();
         await page.getByRole('status').filter({ hasText: 'DOCTYPE' }).waitFor();
         console.log('PASS PLA-UI SVG layer edits and brand asset insertion retain original pixels and sandboxed preview');
+        await page.keyboard.press('Escape');
+        await page.locator('[data-act="nav"][data-id="enterprises"]').first().click();
+        await page.getByRole('button',{name:'Tạo doanh nghiệp',exact:true}).click();
+        const setupDialog=page.getByRole('dialog');
+        await setupDialog.locator('[name="name"]').fill('Template fixture');
+        await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
+        await setupDialog.getByRole('button',{name:'AI gợi ý câu hỏi'}).waitFor();
+        await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
+        await setupDialog.getByRole('button',{name:'Mẫu chức danh theo ngành'}).click();
+        await setupDialog.locator('.card').filter({hasText:'Nha khoa / phòng khám'}).getByRole('button',{name:'Xem mẫu'}).click();
+        await setupDialog.getByRole('button',{name:'Dùng mẫu này'}).waitFor();
+        await page.setViewportSize({width:390,height:844});
+        await checkLayout(page,'Industry catalog mobile');
+        await setupDialog.getByRole('button',{name:'Dùng mẫu này'}).click();
+        await setupDialog.getByText('Điều phối trải nghiệm bệnh nhân',{exact:true}).waitFor();
+        await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
+        await setupDialog.getByText('CRM và trải nghiệm bệnh nhân',{exact:true}).waitFor();
+        await checkLayout(page,'Industry project proposal mobile');
+        await page.keyboard.press('Escape');
+        console.log('PASS PLA-UI local industry template selection without AI or activation');
         assert.deepEqual(errors, []);
         console.log('PASS PLA-UI system color scheme, installable manifest assets, worker and JavaScript errors');
     } finally {

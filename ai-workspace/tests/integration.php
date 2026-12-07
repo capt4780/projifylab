@@ -37,6 +37,23 @@ verify(request('GET','/state')->get_status() === 403, 'PLA-014 non-owner adminis
 wp_set_current_user($owner);
 verify(request('POST','/workflow',['repo'=>'capt4780/projifylab','workflow'=>'build.yml','ref'=>'main','confirm'=>true])->get_status() === 403, 'PLA-012 Utilities workflow blocked before credentials are read');
 verify(request('GET','/state', [], [], false)->get_status() === 403, 'PLA-014 explicit REST nonce checked');
+$catalog_calls=0;$catalog_intercept=function($pre,$args,$url)use(&$catalog_calls){$catalog_calls++;return new WP_Error('catalog_http','Catalog must be local');};
+add_filter('pre_http_request',$catalog_intercept,99,3);
+$industry_list=ok(request('GET','/setup-role-catalog'));
+verify(count($industry_list['industries'])===6&&$industry_list['version']==='1.0','PLA-002 curated role catalog includes six industries');
+foreach($industry_list['industries'] as $industry){
+    $entry=ok(request('GET','/setup-role-catalog',[],['industry'=>$industry['id']]));
+    $template=$entry['template'];$titles=array_column($template['roles'],'role');
+    verify(count($titles)===count(array_unique($titles))&&$entry['basis']==='curated_starting_hypothesis'&&count($template['assumptions'])>0,
+        'PLA-002 unique roles and explicit assumptions '.$industry['id']);
+    foreach($template['roles'] as $role)verify(preg_match('/^[A-Z]{1,5}$/D',$role['group'])&&$role['jd']&&$role['sop']&&$role['skills']&&$role['duties'],
+        'PLA-002 valid role template '.$role['group']);
+    foreach($template['projects'] as $proposal)verify(count($proposal['team_roles'])>=2&&!array_diff($proposal['team_roles'],$titles),
+        'PLA-002 project team refers to actual template roles');
+}
+verify(request('GET','/setup-role-catalog',[],['industry'=>'unknown'])->get_status()===404&&$catalog_calls===0,
+    'PLA-002 template selection does not call remote AI');
+remove_filter('pre_http_request',$catalog_intercept,99);
 
 verify(request('POST','/setup-source',['url'=>'https://127.0.0.1/file','authorized'=>true])->get_status() === 400, 'PLA-014 setup source rejects loopback fetching');
 verify(request('POST','/setup',['name'=>'Need approval'])->get_status() === 400, 'PLA-002 activation requires approval');
@@ -67,6 +84,20 @@ verify(array_column($state['project'],'id') === [$project] && array_column($stat
 verify(array_unique(array_column($state['agent'],'parent')) === [$enterprise], 'PLA-013 initial workforce is scoped');
 verify(request('GET','/items',[],['kind'=>'agent','parent'=>$project])->get_status() === 404, 'PLA-001 list endpoint checks parent kind');
 verify(request('PATCH','/node/'.$project,['team'=>[$foreign_agent['id']]])->get_status() === 422, 'PLA-001 cross-enterprise personnel assignment denied');
+$dental_template=ok(request('GET','/setup-role-catalog',[],['industry'=>'dental']));
+$dental_setup=['name'=>'Dental template fixture '.$unique,'industry'=>$dental_template['template']['label'],'roles'=>$dental_template['template']['roles'],
+    'projects'=>$dental_template['template']['projects'],'template'=>['id'=>'dental','version'=>'1.0'],'ai_allowed'=>false];
+verify(request('POST','/setup',$dental_setup)->get_status()===400,'PLA-002 catalog cannot activate enterprise without owner approval');
+$dental_started=ok(request('POST','/setup',$dental_setup+['approved'=>true]));
+$dental_company=PLA_Core::get($dental_started['enterprise']);
+verify($dental_company['data']['setup_template']['id']==='dental'&&$dental_company['data']['ai_allowed']===false&&count($dental_started['projects'])===3,
+    'PLA-002 approved template applies offline and records editable provenance');
+foreach($dental_started['projects'] as $dental_project){
+    $dental_p=PLA_Core::get($dental_project);
+    verify(count($dental_p['data']['team'])>=2&&!array_filter($dental_p['data']['team'],fn($id)=>PLA_Core::get($id)['parent']!==$dental_started['enterprise']),
+        'PLA-002 template team resolves only within new enterprise');
+}
+ok(request('PATCH','/node/'.$dental_started['enterprise'],['state'=>'archived']));
 // Schedule pinning and missed-interval coalescing. A disabled schedule must never dispatch its queued task to AI.
 $schedule_conv=ok(request('POST','/conversation',['project'=>$project]))['id'];
 $schedule=ok(request('POST','/records',['kind'=>'automation','project'=>$project,'title'=>'Schedule fixture','content'=>'Scheduled report','conversation'=>$schedule_conv,'interval'=>3600]));
