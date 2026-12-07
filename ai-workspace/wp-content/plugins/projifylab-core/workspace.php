@@ -15,6 +15,8 @@ final class PLA_Workspace {
         PLA_Core::route('/setup-draft', 'GET,POST,DELETE', [self::class, 'draft']);
         PLA_Core::route('/agent', 'POST', [self::class, 'add_agent']);
         PLA_Core::route('/items', 'GET', [self::class, 'items']);
+        PLA_Core::route('/resource-lifecycle', 'GET', [self::class, 'resource_list']);
+        PLA_Core::route('/resource-lifecycle/(?P<id>\d+)', 'POST', [self::class, 'resource_transition']);
     }
 
     static function scope(array $node, bool $include_inactive = false): ?array {
@@ -275,6 +277,55 @@ final class PLA_Workspace {
             $saved = $draft ? PLA_Core::update($draft['id'], $data, 'active') : PLA_Core::create('setup_draft', 0, 'Thiết lập doanh nghiệp', $data);
             return $saved ? ['draft' => $data] : self::write_error();
         });
+    }
+
+    private const RESOURCE_KINDS = ['artifact','file','brand_asset'];
+
+    private static function resource_summary(array $node):array {
+        $data=$node['data'];
+        return ['id'=>$node['id'],'kind'=>$node['kind'],'title'=>$node['title'],'state'=>$node['state'],
+            'version'=>(int)($data['version']??0),'lifecycle_revision'=>(int)($data['lifecycle_revision']??0),
+            'category'=>$data['category']??($data['format']??''),'office_status'=>$data['office_status']??'',
+            'digest'=>hash('sha256',wp_json_encode([$node['id'],$node['parent'],$node['kind'],$node['state'],$node['title'],$data]))];
+    }
+
+    static function resource_list($r) {
+        global $wpdb;
+        $project=(int)$r->get_param('project');
+        $kind=$r->get_param('kind');
+        $state=$r->get_param('state')?:'active';
+        $before=max(0,(int)$r->get_param('before'));
+        if(!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
+        if(!in_array($kind,self::RESOURCE_KINDS,true)||!in_array($state,['active','archived'],true))return PLA_Core::err('Loại hoặc trạng thái không hợp lệ.',422);
+        $table=PLA_Core::table();
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND kind=%s AND state=%s AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 51",$project,$kind,$state,$before,$before),ARRAY_A)?:[];
+        $items=array_map(fn($x)=>self::resource_summary(PLA_Core::row($x)),array_slice($rows,0,50));
+        return ['items'=>$items,'next'=>count($rows)>50?end($items)['id']:null];
+    }
+
+    static function resource_transition($r) {
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];$project=(int)($x['project']??0);
+        $node=PLA_Core::get($id);
+        if(!$node||!in_array($node['kind'],self::RESOURCE_KINDS,true)||$node['parent']!==$project||!PLA_Advanced::project($project))
+            return PLA_Core::err('Không tìm thấy tài nguyên trong dự án.',404);
+        $target=$x['state']??null;$reason=PLA_Core::text($x['reason']??'',400);$digest=$x['digest']??null;
+        if(!in_array($target,['active','archived'],true)||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))
+            return PLA_Core::err('Cần trạng thái, lý do, bản đối soát và xác nhận.',422);
+        $lock=match($node['kind']){'artifact'=>'artifact:'.$id,'file'=>'office:'.$project,'brand_asset'=>'brand-catalog:'.$project};
+        return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
+            $node=PLA_Core::get_for_update($id);
+            if(!$node||$node['parent']!==$project||!in_array($node['kind'],self::RESOURCE_KINDS,true)||!PLA_Advanced::project($project))
+                return PLA_Core::err('Phạm vi không còn hiệu lực.',404);
+            if(!hash_equals(self::resource_summary($node)['digest'],$digest)||!in_array($node['state'],['active','archived'],true)||$node['state']===$target)
+                return PLA_Core::err('Tài nguyên đã thay đổi hoặc trạng thái không hợp lệ; tải lại.',409);
+            $data=$node['data'];
+            if($node['kind']==='file'&&in_array($data['office_status']??'',['creating','writing'],true))
+                return PLA_Core::err('Tài liệu đang ghi hoặc chưa xác nhận trạng thái; không lưu trữ.',409);
+            $data['lifecycle_revision']=(int)($data['lifecycle_revision']??0)+1;
+            if(!PLA_Core::update($id,$data,$target)||!self::audit('resource.'.$target,$id,['kind'=>$node['kind'],'project'=>$project,'reason'=>$reason,'lifecycle_revision'=>$data['lifecycle_revision']]))
+                return self::write_error();
+            return self::resource_summary(PLA_Core::get($id));
+        }));
     }
 
     static function items($r) {

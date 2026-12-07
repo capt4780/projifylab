@@ -179,6 +179,7 @@ final class PLA_Office {
             $table=PLA_Core::table();
             $existing=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$project,$key),ARRAY_A));
             if($existing){
+                if($existing['state']!=='active')return PLA_Core::err('Tài liệu đã lưu trữ.',409);
                 if($existing['kind']!=='file'||($existing['data']['office_kind']??'')!==$kind||$existing['title']!==$title||
                     ($existing['data']['content_sha256']??'')!==$hash)return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.',409);
                 return ['file'=>$existing['id'],'drive_id'=>$existing['data']['drive_id']??'','status'=>$existing['data']['office_status']];

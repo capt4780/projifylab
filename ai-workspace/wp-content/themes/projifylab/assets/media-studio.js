@@ -300,7 +300,7 @@
             const manifest={schema:1,ratio:get('ratio').value,clips:clips.map(c=>({...c.ref,seconds:c.seconds,caption:c.caption,transition:c.transition}))};
             loading=true;sync();say('Đang lưu và đối chiếu phiên bản trên Drive…');
             try{
-                const node=await cloud.save({id:saved?.id||0,base_version:saved?.data.version||0,title,content:JSON.stringify(manifest)});
+                const node=await cloud.save({id:saved?.id||0,base_version:saved?.data.version||0,base_lifecycle:saved?.data.lifecycle_revision||0,title,content:JSON.stringify(manifest)});
                 if(!alive)return;
                 saved=node;versions();say('Đã lưu và đối chiếu timeline v'+node.data.version+'.');
             }catch(e){say((e.message||'Không xác nhận được lưu.')+' Kiểm tra danh sách sản phẩm trước khi thử lại.');}

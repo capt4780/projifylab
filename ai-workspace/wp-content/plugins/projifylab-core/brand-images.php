@@ -58,7 +58,7 @@ final class PLA_Brand_Images {
         $project = (int)$request->get_param('project');
         if (!PLA_Advanced::project($project)) return PLA_Core::err('Dự án không khả dụng.', 404);
         if ($request->get_method() === 'GET') {
-            $items = PLA_Core::rows('brand_asset', $project, 101);
+            $items = array_values(array_filter(PLA_Core::rows('brand_asset', $project, 101),fn($x)=>$x['state']==='active'));
             return ['items'=>array_slice($items,0,100),'complete'=>count($items)<=100];
         }
         $input = $request->get_json_params();
@@ -73,7 +73,8 @@ final class PLA_Brand_Images {
         if ($id && (!$old || $old['kind'] !== 'brand_asset' || $old['parent'] !== $project || $old['state'] !== 'active')) {
             return PLA_Core::err('Không tìm thấy mục thương hiệu.', 404);
         }
-        if ($base !== (int)($old['data']['version'] ?? 0)) return PLA_Core::err('Phiên bản đã thay đổi.', 409);
+        $lifecycle=(int)($input['base_lifecycle']??0);
+        if ($base !== (int)($old['data']['version'] ?? 0)||$lifecycle!==(int)($old['data']['lifecycle_revision']??0)) return PLA_Core::err('Phiên bản đã thay đổi.', 409);
         $title = $old['title'] ?? PLA_Core::text($input['title'] ?? '', 160);
         $reason = PLA_Core::text($input['reason'] ?? '', 400);
         if (!$title || !$reason) return PLA_Core::err('Cần tên và lý do thay đổi.', 422);
@@ -88,10 +89,10 @@ final class PLA_Brand_Images {
         $image = self::verified($project, $source);
         if (is_wp_error($image)) return $image;
         if ($restored && !hash_equals($restored['sha256'], $image['sha256'])) return PLA_Core::err('Bản gốc không còn khớp phiên bản.', 409);
-        return PLA_Workspace::locked('brand-catalog:'.$project, fn() => PLA_Workspace::transaction(function () use ($project,$id,$base,$title,$reason,$source,$restore,$image,$versions) {
+        return PLA_Workspace::locked('brand-catalog:'.$project, fn() => PLA_Workspace::transaction(function () use ($project,$id,$base,$title,$reason,$source,$restore,$image,$versions,$lifecycle) {
             if (!PLA_Advanced::project($project)) return PLA_Core::err('Dự án không khả dụng.', 404);
             $current = $id ? PLA_Core::get_for_update($id) : null;
-            if ($id && (!$current || $current['kind'] !== 'brand_asset' || $current['parent'] !== $project || $current['state'] !== 'active' || (int)$current['data']['version'] !== $base)) {
+            if ($id && (!$current || $current['kind'] !== 'brand_asset' || $current['parent'] !== $project || $current['state'] !== 'active' || ((int)$current['data']['version'] !== $base||(int)($current['data']['lifecycle_revision']??0)!==$lifecycle))) {
                 return PLA_Core::err('Phiên bản đã thay đổi.', 409);
             }
             $file = PLA_Core::get_for_update($source);
@@ -100,7 +101,7 @@ final class PLA_Brand_Images {
             if (!$id && count(PLA_Core::rows('brand_asset',$project,100)) >= 100) return PLA_Core::err('Đã đạt giới hạn 100 mục thương hiệu.', 409);
             $versions[] = ['version'=>$base+1,'file'=>$source,'sha256'=>$image['sha256'],'mime'=>$image['mime'],'width'=>$image['width'],'height'=>$image['height'],
                 'reason'=>$reason,'restored_from'=>$restore,'actor'=>get_current_user_id(),'created'=>current_time('mysql',true)];
-            $data = ['version'=>$base+1,'versions'=>$versions];
+            $data = ['version'=>$base+1,'versions'=>$versions,'lifecycle_revision'=>$lifecycle];
             $saved = $id ? (PLA_Core::update($id,$data) ? $id : 0) : PLA_Core::create('brand_asset',$project,$title,$data);
             if (!$saved || !PLA_Workspace::audit('brand.version',$saved,['project'=>$project,'version'=>$base+1,'sha256'=>$image['sha256'],'file'=>$source,'restored_from'=>$restore])) return PLA_Workspace::write_error();
             return PLA_Core::get($saved);

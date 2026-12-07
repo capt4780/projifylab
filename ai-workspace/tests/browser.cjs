@@ -303,6 +303,14 @@ async function checkLayout(page, label) {
         await page.locator('.composer').waitFor();
         await page.locator('.mobile-only').click();
         await page.locator('[data-act="nav"][data-id="knowledge"]').first().click();
+        await page.getByRole('button',{name:'Quản lý lưu trữ',exact:true}).click();
+        await page.getByRole('dialog').getByRole('button',{name:'Đã lưu trữ',exact:true}).click();
+        await page.getByRole('dialog').locator('button.primary[data-id="file:archived:0"]').waitFor();
+        await page.getByRole('dialog').getByRole('button',{name:'Thương hiệu',exact:true}).click();
+        await page.getByRole('dialog').locator('button.primary[data-id="brand_asset:archived:0"]').waitFor();
+        await page.getByRole('dialog').getByText('Không có mục trong trang này.',{exact:true}).waitFor();
+        await checkLayout(page,'Resource archive mobile');
+        await page.keyboard.press('Escape');
         await page.getByRole('button',{name:'Thư viện thương hiệu',exact:true}).click();
         const brandCatalogDialog=page.getByRole('dialog');
         await brandCatalogDialog.getByRole('button',{name:'Tạo mục',exact:true}).waitFor();

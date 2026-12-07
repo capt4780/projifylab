@@ -470,9 +470,9 @@ final class PLA_Advanced {
         if (!in_array($action,['save','branch'],true) || ($action==='branch' && !$old)) return PLA_Core::err('Thao tác sản phẩm không hợp lệ.');
         return PLA_Workspace::locked('artifact:' . ($old ?: 'new:' . $pid), function () use ($old,$pid,$action,$x,$p,$e,$fmt,$formats,$title,$content) {
             $node=$old?PLA_Core::get($old):null;
-            if($old&&(!$node||$node['kind']!=='artifact'||$node['parent']!==$pid))return PLA_Core::err('Sai phạm vi sản phẩm.',404);
+            if($old&&(!$node||$node['kind']!=='artifact'||$node['state']!=='active'||$node['parent']!==$pid))return PLA_Core::err('Sai phạm vi sản phẩm.',404);
             if($node&&(($node['data']['format']==='media')!==($fmt==='media')))return PLA_Core::err('Không chuyển đổi loại sản phẩm Media Studio.',422);
-            if ($node && (int)($x['base_version'] ?? 0) !== (int)$node['data']['version']) return PLA_Core::err('Có phiên bản mới. Mở lại sản phẩm trước khi lưu.',409);
+            if ($node && ((int)($x['base_version'] ?? 0) !== (int)$node['data']['version']||(int)($x['base_lifecycle']??0)!==(int)($node['data']['lifecycle_revision']??0))) return PLA_Core::err('Có phiên bản mới. Mở lại sản phẩm trước khi lưu.',409);
             if ($node && $action==='save' && count($node['data']['versions'] ?? [])>=100) return PLA_Core::err('Tạo nhánh mới để tiếp tục sau 100 phiên bản.',409);
             if($action==='branch'){
                 $from=(int)($x['source_version']??$node['data']['version']);
@@ -494,6 +494,7 @@ final class PLA_Advanced {
             if(!hash_equals($digest,hash('sha256',$download))) return PLA_Core::err('Bản ghi Drive không khớp mã kiểm tra.',502);
             $data=['drive_id'=>$drive_id,'mime'=>$formats[$fmt],'format'=>$fmt,'version'=>$version,'sha256'=>$digest,'size'=>strlen($content),'category'=>'artifact','versions'=>[]];
             return PLA_Workspace::transaction(function () use ($data,$node,$action,$old,$pid,$title,$x) {
+                if(!self::project($pid))return PLA_Core::err('Dự án không còn hiệu lực.',409);
                 if ($action==='branch') {
                     $from=(int)($x['source_version']??$node['data']['version']);
                     if ($from!==(int)$node['data']['version'] && !in_array($from,array_map('intval',array_column($node['data']['versions'] ?? [],'version')),true)) {
@@ -505,6 +506,7 @@ final class PLA_Advanced {
                     $data['versions']=$node['data']['versions']??[];
                     $data['versions'][]=['drive_id'=>$node['data']['drive_id'],'version'=>$node['data']['version'],'format'=>$node['data']['format'],'sha256'=>$node['data']['sha256']??''];
                     if(isset($node['data']['branched_from']))$data['branched_from']=$node['data']['branched_from'];
+                    $data['lifecycle_revision']=(int)($node['data']['lifecycle_revision']??0);
                     if(!PLA_Core::update($old,$data,'active',$title))return PLA_Workspace::write_error();
                     $id=$old;
                 }else{
@@ -524,7 +526,7 @@ final class PLA_Advanced {
             if(!$node||$node['kind']!=='artifact'||$node['state']!=='active'||
                 $node['parent']!==(int)($x['project']??0)||!self::project($node['parent']))return PLA_Core::err('Không tìm thấy sản phẩm trong dự án.',404);
             $data=$node['data'];
-            if($base!==(int)$data['version'])return PLA_Core::err('Có phiên bản mới. Mở lại sản phẩm.',409);
+            if($base!==(int)$data['version']||(int)($x['base_lifecycle']??0)!==(int)($data['lifecycle_revision']??0))return PLA_Core::err('Có phiên bản hoặc trạng thái mới. Mở lại sản phẩm.',409);
             if($version<1||$version>=$base||($x['confirm']??null)!==true)return PLA_Core::err('Chọn phiên bản cũ và xác nhận khôi phục.',422);
             if(count($data['versions']??[])>=100)return PLA_Core::err('Tạo nhánh mới để tiếp tục sau 100 phiên bản.',409);
             $source=null;
@@ -559,8 +561,9 @@ final class PLA_Advanced {
             });
         });
     }
-    static function artifact_read($r){$a=PLA_Core::get((int)$r['id']);if(!$a||$a['kind']!=='artifact'||!self::project($a['parent']))return PLA_Core::err('Không tìm thấy sản phẩm.',404);$file=$a['data']['drive_id'];$v=(int)$r->get_param('version');if($v&&$v!==$a['data']['version']){ $file='';foreach($a['data']['versions']??[] as $old)if($old['version']===$v)$file=$old['drive_id'];if(!$file)return PLA_Core::err('Không tìm thấy phiên bản.');}$token=PLA_Core::google_token();if(is_wp_error($token))return $token;$res=PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($file).'?alt=media','GET',['Authorization'=>'Bearer '.$token],null,20,false);
+    static function artifact_read($r){$a=PLA_Core::get((int)$r['id']);if(!$a||$a['kind']!=='artifact'||$a['state']!=='active'||!self::project($a['parent']))return PLA_Core::err('Không tìm thấy sản phẩm.',404);$file=$a['data']['drive_id'];$v=(int)$r->get_param('version');if($v&&$v!==$a['data']['version']){ $file='';foreach($a['data']['versions']??[] as $old)if($old['version']===$v)$file=$old['drive_id'];if(!$file)return PLA_Core::err('Không tìm thấy phiên bản.');}$token=PLA_Core::google_token();if(is_wp_error($token))return $token;$res=PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($file).'?alt=media','GET',['Authorization'=>'Bearer '.$token],null,20,false,2*1024*1024+1);
         if(is_wp_error($res))return $res;
+        if(!is_string($res)||strlen($res)>2*1024*1024)return PLA_Core::err('Sản phẩm vượt giới hạn đọc.',422);
         $digest=$a['data']['sha256']??'';
         $format=$a['data']['format'];
         if($v&&$v!==$a['data']['version']){
@@ -568,6 +571,8 @@ final class PLA_Advanced {
         }
         if($digest&&!hash_equals($digest,hash('sha256',$res)))return PLA_Core::err('Nội dung Drive không khớp mã kiểm tra.',502);
         if($format==='media'){if(!$digest)return PLA_Core::err('Timeline thiếu checksum.',409);$valid=PLA_Media_Timeline::validate($res,$a['parent']);if(is_wp_error($valid))return $valid;}
+        $live=PLA_Core::get($a['id']);
+        if(!$live||$live['state']!=='active'||$live['data']!==$a['data']||!self::project($a['parent']))return PLA_Core::err('Sản phẩm đã thay đổi trong lúc đọc.',409);
         return ['content'=>$res,'artifact'=>$a,'format'=>$format,'verified'=>(bool)$digest];}
     static function research($r=null){$input=['php'=>PHP_VERSION,'memory'=>ini_get('memory_limit'),'cron'=>wp_next_scheduled('pla_tick'),'version'=>PLA_CORE_VERSION,'failed'=>[]];foreach(PLA_Core::rows('task',null,60) as $t)if(in_array($t['state'],['failed','interrupted'],true))$input['failed'][]=['type'=>$t['data']['type']??'','error_type'=>$t['state']];$result=self::ai('Bạn là R&D ProjifyLab. Từ thông số kỹ thuật đã cung cấp đề xuất tối đa 3 cải tiến, không suy đoán lỗi đã xác minh. Không dùng dữ liệu doanh nghiệp. Trả JSON {"proposals":[{"title":"...","problem":"...","solution":"...","before":"...","after":"...","tests":["..."],"risk":"..."}]}. Chỉ đề xuất, không nói đã triển khai.',$input,self::model('plan'),true);if(is_wp_error($result))return $result;$v=json_decode($result['content'],true);if(!is_array($v['proposals']??null))return PLA_Core::err('AI trả cấu trúc không hợp lệ.');$ids=[];$existing=PLA_Core::rows('proposal',0,100);foreach(array_slice($v['proposals'],0,3) as $p){$title=PLA_Core::text($p['title']??'',200);if(!$title||array_filter($existing,fn($x)=>mb_strtolower($x['title'])===mb_strtolower($title)))continue;$d=[];foreach(['problem','solution','before','after','risk'] as $k)$d[$k]=PLA_Core::text($p[$k]??'',6000);$d['tests']=array_map(fn($x)=>PLA_Core::text($x,500),array_slice((array)($p['tests']??[]),0,20));$d['model']=$result['model'];$ids[]=PLA_Core::create('proposal',0,$title,$d,'pending');}return ['created'=>$ids];}
     static function review($r) {

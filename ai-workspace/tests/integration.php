@@ -562,6 +562,48 @@ try {
     verify(request('POST','/artifact/'.$artifact_id.'/restore',$restore_input)->get_status()===409,'PLA-009 stale restore cannot overwrite newer revision');
     $previous_uploads=$upload_attempts;
     verify(request('POST','/artifact',array_replace($edit_artifact,['base_version'=>3,'action'=>'branch','source_version'=>999]))->get_status()===404&&$upload_attempts===$previous_uploads,'PLA-009 invalid branch source rejected before Drive upload');
+    // Resource lifecycle: metadata transitions preserve Drive bytes and invalidate stale edit forms.
+    $lifecycle_lookup=function($kind,$id,$state='active')use($project){
+        $result=ok(request('GET','/resource-lifecycle',[],['project'=>$project,'kind'=>$kind,'state'=>$state]));
+        return current(array_filter($result['items'],fn($item)=>$item['id']===$id));
+    };
+    $artifact_life=$lifecycle_lookup('artifact',$branched['id']);
+    $arch_args=['project'=>$project,'state'=>'archived','reason'=>'Preserve old product','digest'=>$artifact_life['digest'],'confirm'=>true];
+    verify(request('POST','/resource-lifecycle/'.$branched['id'],array_replace($arch_args,['project'=>$sibling]))->get_status()===404 &&
+        request('POST','/resource-lifecycle/'.$branched['id'],array_replace($arch_args,['confirm'=>false]))->get_status()===422,
+        'PLA-001 resource archive is scoped and explicitly confirmed');
+    $uploads_before_archive=$upload_attempts;
+    $archived_art=ok(request('POST','/resource-lifecycle/'.$branched['id'],$arch_args));
+    verify($archived_art['state']==='archived' && $archived_art['lifecycle_revision']===1 && !$lifecycle_lookup('artifact',$branched['id']) &&
+        request('GET','/artifact/'.$branched['id'])->get_status()===404 &&
+        is_wp_error(PLA_Objective_Artifacts::pin($project,['artifact'=>$branched['id'],'version'=>1,'sha256'=>$branched['data']['sha256']])),
+        'PLA-001 archived artifact not readable or available to handoff');
+    $stale_edit=['project'=>$project,'id'=>$branched['id'],'title'=>'Stale edit','format'=>'json','content'=>'{"stale":true}','base_version'=>1];
+    verify(request('POST','/artifact',$stale_edit)->get_status()===404 && $upload_attempts===$uploads_before_archive,
+        'PLA-001 archived artifact cannot save or upload new data');
+    $restore_life=array_replace($arch_args,['state'=>'active','digest'=>$archived_art['digest'],'reason'=>'Restore product']);
+    $live_art=ok(request('POST','/resource-lifecycle/'.$branched['id'],$restore_life));
+    verify($live_art['lifecycle_revision']===2 && request('POST','/artifact',$stale_edit)->get_status()===409 &&
+        request('POST','/resource-lifecycle/'.$branched['id'],$arch_args)->get_status()===409 &&
+        ok(request('GET','/artifact/'.$branched['id']))['verified'] && $upload_attempts===$uploads_before_archive,
+        'PLA-001 restore preserves exact bytes and stale pre-archive forms cannot overwrite');
+    $brand_asset_life=$lifecycle_lookup('brand_asset',$catalog['id']);
+    $archive_brand=ok(request('POST','/resource-lifecycle/'.$catalog['id'],array_replace($arch_args,['digest'=>$brand_asset_life['digest']])));
+    verify(!array_filter(ok(request('GET','/brand-catalog',[],['project'=>$project]))['items'],fn($a)=>$a['id']===$catalog['id']),
+        'PLA-001 archived brand item excluded from active catalog');
+    ok(request('POST','/resource-lifecycle/'.$catalog['id'],array_replace($restore_life,['digest'=>$archive_brand['digest']])));
+    verify(PLA_Core::get($catalog['id'])['data']['versions']===$restored_brand['data']['versions'],
+        'PLA-001 restored brand catalog preserves version history');
+    $brand_file_life=$lifecycle_lookup('file',$brand_image);
+    $archive_file=ok(request('POST','/resource-lifecycle/'.$brand_image,array_replace($arch_args,['digest'=>$brand_file_life['digest']])));
+    verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===404,
+        'PLA-001 archived image cannot be inserted');
+    ok(request('POST','/resource-lifecycle/'.$brand_image,array_replace($restore_life,['digest'=>$archive_file['digest']])));
+    verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
+        'PLA-001 restoring metadata does not certify altered Drive bytes');
+    wp_set_current_user($other);
+    verify(request('GET','/resource-lifecycle',[],['project'=>$project,'kind'=>'file'])->get_status()===403,'PLA-014 resource inventory owner only');
+    wp_set_current_user($owner);
     // Drive-primary old conversation segments: verify remote and local bytes before explicit eviction.
     $archive_conv=ok(request('POST','/conversation',['project'=>$project]))['id'];
     for($i=0;$i<142;$i++) PLA_Core::message($archive_conv,$i%2===0?'user':'assistant','Archive fixture '.$i,'test/archive');
