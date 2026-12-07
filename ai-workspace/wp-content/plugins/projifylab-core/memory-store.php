@@ -228,6 +228,30 @@ final class PLA_Memory_Store {
         if(!is_array($cache)||($cache['fingerprint']??'')!==self::context_fingerprint($ref,$conversation))return null;
         return $cache['records'];
     }
+    // Extractive compression: search the whole verified message, then retain a
+    // bounded exact source window. Never synthesize or rewrite historical facts.
+    static function excerpt(string $content,string $query,array $terms):array {
+        $length=mb_strlen($content,'UTF-8');
+        $position=null;$score=0;
+        if($query!==''&&mb_strlen($query,'UTF-8')<=120){
+            $match=mb_stripos($content,$query,0,'UTF-8');
+            if($match!==false){$position=$match;$score=100;}
+        }
+        $first=null;
+        foreach(array_slice($terms,0,12) as $term){
+            if(!is_string($term)||$term==='')continue;
+            $match=mb_stripos($content,$term,0,'UTF-8');
+            if($match===false)continue;
+            $score++;
+            if($first===null||$match<$first)$first=$match;
+        }
+        $anchor=$position??$first??0;
+        $start=min(max(0,$length-2000),max(0,$anchor-300));
+        $excerpt=mb_substr($content,$start,2000,'UTF-8');
+        return ['content'=>$excerpt,'score'=>$score,'excerpt_start'=>$start,
+            'original_chars'=>$length,'truncated'=>$length>2000];
+    }
+
     static function prepare_context(int $task,int $conversation,array $ref,string $query) {
         $valid=self::reference($conversation,$ref);if(is_wp_error($valid))return $valid;
         $chain=PLA_Core::chain($conversation);
@@ -238,14 +262,14 @@ final class PLA_Memory_Store {
         if(is_wp_error($segment))return $segment;
         $archive=self::verified_archive($source,$segment);
         if(is_wp_error($archive))return $archive;
-        $terms=array_slice(PLA_Advanced::terms($query),0,50);$ranked=[];
+        $query=trim(mb_substr($query,0,1500,'UTF-8'));
+        $terms=array_slice(PLA_Advanced::terms($query),0,12);$ranked=[];
         foreach($archive['messages'] as $message){
             if(!in_array($message['role'],['user','assistant'],true))continue;
-            $content=mb_substr($message['content'],0,2000);
-            if(trim($content)==='')continue;
+            $excerpt=self::excerpt($message['content'],$query,$terms);
+            if(trim($excerpt['content'])==='')continue;
             $ranked[]=['ref'=>'archive:'.$segment['id'].':message:'.$message['id'],'role'=>$message['role'],
-                'source_conversation'=>$source,'created'=>$message['created'],'content'=>$content,'truncated'=>mb_strlen($message['content'])>2000,
-                'score'=>count(array_intersect($terms,PLA_Advanced::terms($content))),'id'=>(int)$message['id']];
+                'source_conversation'=>$source,'created'=>$message['created'],'id'=>(int)$message['id']]+$excerpt;
         }
         usort($ranked,fn($a,$b)=>($b['score']<=>$a['score'])?:($b['id']<=>$a['id']));
         $records=array_slice($ranked,0,6);
@@ -258,7 +282,7 @@ final class PLA_Memory_Store {
         if(!set_transient(self::cache_key($task),['fingerprint'=>$fingerprint,'records'=>$records],900))
             return PLA_Core::err('Không lưu được cache ngữ cảnh tạm.',503);
         return ['segment'=>$segment['id'],'source_conversation'=>$source,'sha256'=>$ref['sha256'],'refs'=>array_column($records,'ref'),'count'=>count($records),
-            'truncated'=>count(array_filter($records,fn($r)=>$r['truncated'])),'selection'=>'keyword_then_recent_within_selected_segment'];
+            'truncated'=>count(array_filter($records,fn($r)=>$r['truncated'])),'selection'=>'exact_phrase_then_keyword_then_recent_within_selected_segment'];
     }
 
     static function archive($request) {

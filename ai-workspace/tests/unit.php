@@ -7,6 +7,7 @@ function add_action(...$arguments): void {}
 $plugin = dirname(__DIR__) . '/wp-content/plugins/projifylab-core';
 require $plugin . '/advanced.php';
 require $plugin . '/context-search.php';
+require $plugin . '/memory-store.php';
 require $plugin . '/objective-tasks.php';
 require $plugin . '/benchmark.php';
 require $plugin . '/self-development.php';
@@ -17,6 +18,13 @@ function same($expected, $actual, string $label): void {
 }
 
 same(['ngân','sách','2026'], PLA_Advanced::terms('NGÂN sách, ngân sách 2026. và'), 'PLA-006 Unicode tokenization and term deduplication');
+$long_history=str_repeat('dữ liệu cũ ',400).'Mã nghiệm thu bí mật fixture '.str_repeat('đuôi ',1000);
+$excerpt=PLA_Memory_Store::excerpt($long_history,'MÃ NGHIỆM THU',['mã','nghiệm','thu']);
+same(true,$excerpt['truncated'],'PLA-006 long archive extraction marks truncation');
+same(true,$excerpt['excerpt_start']>2000&&mb_strlen($excerpt['content'])<=2000&&str_contains($excerpt['content'],'Mã nghiệm thu'),'PLA-006 late matching source preserved without full history in prompt');
+same($excerpt['content'],mb_substr($long_history,$excerpt['excerpt_start'],2000),'PLA-006 compressed window is verbatim source text');
+same(0,PLA_Memory_Store::excerpt($long_history,'unmatched',['unmatched'])['excerpt_start'],'PLA-006 unmatched source falls back to bounded head');
+
 $checks = [
     ['field'=>'income','op'=>'min','value'=>50],
     ['field'=>'expense','op'=>'max','value'=>25],

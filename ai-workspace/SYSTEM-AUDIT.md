@@ -59,3 +59,7 @@ Sau khi mở nguồn từ tìm kiếm, chủ sở hữu có thể xác nhận đ
 ### Skill Library thực thi kiểm định — ứng viên tiếp theo
 
 Kỹ năng/SOP dự án có thể cấu hình hợp đồng JSON quality-checks.v1 với 1–20 tiêu chí exists/equals/min/max, 2–10 ca giả lập và kết quả boolean chính xác. Cần kiểm thử đạt và không đạt cho mỗi tiêu chí; chủ sở hữu xác nhận mới kích hoạt phiên bản có checksum. Chạy tại WordPress, đối chiếu lại toàn bộ ca kiểm thử, xác minh project/version/digest, tôn trọng emergency pause. Không thực thi script, không gọi API, không lưu đầu vào thực thi; chỉ audit phiên bản/digest/kết quả đạt. Chỉnh SOP hoặc áp dụng Evolution vô hiệu hóa runtime cũ và cần kiểm thử lại. Đây là kỹ năng kiểm định tất định, chưa phải runtime tổng quát cho mọi skill hoặc điều phối tự động.
+
+### Nén ngữ cảnh trích xuất có vị trí nguồn — ứng viên tiếp theo
+
+Khi đính kèm một đoạn Drive, xếp hạng toàn bộ văn bản tin nhắn theo cụm truy vấn chính xác (tối đa 120 ký tự), tối đa 12 từ khóa và độ mới. Trích nguyên văn cửa sổ tối đa 2.000 ký tự quanh vị trí khớp, thay vì chỉ cắt đầu tin; giữ vị trí bắt đầu và độ dài văn bản gốc để biết phần bị cắt. Vẫn tối đa 6 tin và một đoạn Drive cho mỗi yêu cầu, không tổng hợp giả định thành dữ kiện. Đây là nén trích xuất cục bộ, chưa phải tóm tắt ngữ nghĩa tự động toàn bộ kho.
