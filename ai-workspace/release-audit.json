@@ -2,21 +2,21 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "e77de0fd17412acb6899a09eb8bd0a568880241d",
+  "reviewed_baseline": "422b75096987c86d237dc1aa14ed74f70a7dbad1",
   "last_verified_ci": {
-    "run_id": 47825498662,
-    "commit": "e77de0fd17412acb6899a09eb8bd0a568880241d",
+    "run_id": 47830302803,
+    "commit": "422b75096987c86d237dc1aa14ed74f70a7dbad1",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47825498662",
-    "note": "CI #103 passed WordPress/MariaDB, upgrade, responsive Chromium, mocked provider, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47830302803",
+    "note": "CI #106 passed WordPress/MariaDB, upgrade, responsive Chromium, mocked provider, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
       "id": "PLA-001",
       "name": "Account / Enterprise / Project",
       "status": "PARTIAL",
-      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98)",
-      "remaining": "Vòng đời tác vụ, code/studio/source control và các kiểu đối tượng workflow khác; nghiệm thu hosting thật",
+      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98); kho tác vụ cuối luồng có cờ hiển thị riêng, khôi phục không chạy lại, giữ tiền đề/bằng chứng/timestamp, phân trang, workflow chạy lại tự hiện (CI #105–106)",
+      "remaining": "Vòng đời code/studio/source control và các kiểu đối tượng workflow khác; nghiệm thu hosting thật",
       "checkpoints": [
         {
           "name": "Owner/account boundary",
@@ -162,8 +162,8 @@
       "id": "PLA-006",
       "name": "Unified Context",
       "status": "PARTIAL",
-      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, đồng bộ Drive, đọc archive phân trang, giải phóng bản sao cũ có xác minh và restore; trích đoạn Drive theo yêu cầu chat có consent, checksum, cache tạm và ref; tìm kiếm archive phân trang theo dự án, cửa sổ trích dẫn theo từ khóa và đính kèm từ hội thoại khác sau khi đồng ý, xác minh phiên bản/checksum, chống thu hồi (CI #92)",
-      "remaining": "Drive primary cho tất cả tầng bộ nhớ, retrieval tự động toàn kho và nghiệm thu Drive/backup thật",
+      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, đồng bộ Drive, đọc archive phân trang, giải phóng bản sao cũ có xác minh và restore; trích đoạn Drive theo yêu cầu chat có consent, checksum, cache tạm và ref; tìm kiếm archive phân trang theo dự án, cửa sổ trích dẫn theo từ khóa và đính kèm từ hội thoại khác sau khi đồng ý, xác minh phiên bản/checksum, chống thu hồi (CI #92); tìm từ khóa trên toàn kho metadata có quyền trước khi xếp hạng giới hạn, trích nguyên văn quanh từ khóa nội dung dài, ưu tiên yêu cầu khóa và loại bản ghi thu hồi (CI #106)",
+      "remaining": "Drive primary cho tất cả tầng bộ nhớ, retrieval tự động toàn kho Drive và semantic toàn kho, nghiệm thu Drive/backup thật",
       "checkpoints": [
         {
           "name": "Scoped keyword and optional semantic context",
