@@ -203,7 +203,7 @@ let j=await api('chat','POST',{conversation:cid,text,agent,request_key:chatReque
 root.addEventListener('click',e=>{let b=e.target.closest('[data-act="search-profile"]');if(b){modal=null;agentId=Number(b.dataset.id);panel='profile';tab=0;render();}});
 let adv={mode:'adaptive',models:'',critic:'',embedding_model:'',daily_calls:80,key_budget:0,paused:false,auto_research:false};
 const localRecords=k=>k==='memory-enterprise'?(db.memory||[]).filter(x=>x.parent===eid):(db[k]||[]).filter(x=>x.parent===pid),recNames={decision:'Quyết định',requirement:'Yêu cầu đã khóa',skill:'Kỹ năng & SOP',memory:'Bộ nhớ dự án','memory-enterprise':'Bộ nhớ doanh nghiệp',automation:'Tự động hóa'};
-function recordsUI(k){return `<section class="card"><div class="row between wraprow"><h2>${recNames[k]}</h2>${btn('Thêm','record-new','plus','small',k)}</div>${localRecords(k).map(x=>`<div class="listline advanced-record"><div class="grow"><strong>${esc(x.title)}</strong><small>v${esc(x.data.version)} · ${x.state==='active'?'Đang hiệu lực':'Lưu trữ'}${x.data.locked?' · Đã khóa':''}</small><p class="record-snippet">${esc(x.data.content)}</p>${x.kind==='skill'&&x.state==='active'?btn(x.data.runtime?'Chạy kỹ năng':'Cấu hình kiểm định','skill-runtime','','small',x.id):''}</div>${ib('edit','record-edit','Sửa',x.id)}${x.state==='active'&&['memory','skill'].includes(x.kind)?ib('spark','evo-open','Cải tiến',x.id):''}</div>`).join('')||`<p class="muted">Chưa có dữ liệu trong ${k==='memory-enterprise'?'doanh nghiệp':'dự án'} này.</p>`}</section>`;}
+function recordsUI(k){return `<section class="card"><div class="row between wraprow"><h2>${recNames[k]}</h2>${btn('Thêm','record-new','plus','small',k)}</div>${localRecords(k).map(x=>`<div class="listline advanced-record"><div class="grow"><strong>${esc(x.title)}</strong><small>v${esc(x.data.version)} · ${x.state==='active'?'Đang hiệu lực':'Lưu trữ'}${x.data.locked?' · Đã khóa':''}</small><p class="record-snippet">${esc(x.data.content)}</p>${x.kind==='skill'&&x.state==='active'?btn(x.data.runtime?'Chạy kỹ năng':'Cấu hình kiểm định','skill-runtime','','small',x.id):''}</div>${ib('edit','record-edit','Sửa',x.id)}${ib('history','record-history','Lịch sử phiên bản',x.id)}${x.state==='active'&&['memory','skill'].includes(x.kind)?ib('spark','evo-open','Cải tiến',x.id):''}</div>`).join('')||`<p class="muted">Chưa có dữ liệu trong ${k==='memory-enterprise'?'doanh nghiệp':'dự án'} này.</p>`}</section>`;}
 function skillRuntime(id,configure=false){
     const skill=localRecords('skill').find(x=>x.id===id&&x.state==='active');if(!skill)return;
     const v=skill.data.version,r=skill.data.runtime;
@@ -355,6 +355,29 @@ function artifactPreview(content){
     });
     const csp="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'";
     return '<meta http-equiv="Content-Security-Policy" content="'+csp+'">'+doc.head.innerHTML+doc.body.innerHTML;
+}
+async function openRecordHistory(id,before=0){
+    const kinds=['decision','requirement','skill','memory','automation'];
+    const node=kinds.map(k=>find(k,id)).find(Boolean);
+    if(!node)throw Error('Không tìm thấy bản ghi.');
+    const enterprise=node.kind==='memory'&&node.parent===eid?eid:0,project=enterprise?0:pid;
+    if(node.parent!==(enterprise||project))throw Error('Phạm vi bản ghi đã thay đổi.');
+    const result=await api('record-history/'+id+'?'+new URLSearchParams({project,enterprise,before}));
+    if((enterprise&&eid!==enterprise)||(project&&pid!==project))return;
+    const current=result.current;
+    const details=v=>`<small>v${v.version} · ${v.state==='active'?'Đang hiệu lực':'Lưu trữ'} · ${v.shared?'Đã cho phép AI':'Không chia sẻ AI'}${v.locked?' · Đã khóa':''}</small><p class="record-snippet">${esc(v.content)}</p>${v.source?'<small>Nguồn: '+esc(v.source)+'</small>':''}`;
+    show('Lịch sử phiên bản',`<div class="stack">
+        <small>Khôi phục nội dung cũ thành phiên bản mới, giữ lịch sử và trạng thái hiện tại. Không tự bật chia sẻ AI, không phục hồi runtime chưa kiểm thử.</small>
+        <article class="card"><h3>Hiện tại · ${esc(current.title)}</h3>${details(current)}</article>
+        ${result.versions.map(v=>`<article class="card"><h3>${esc(v.title)}</h3>${details(v)}
+        ${result.can_restore?`<form class="stack" data-form="record-restore" data-id="${id}" data-project="${project}" data-enterprise="${enterprise}" data-base="${current.version}" data-head="${attr(current.digest)}" data-source="${v.id}" data-digest="${attr(v.digest)}">
+        <label class="field">Lý do khôi phục<input name="reason" required maxlength="400"></label>
+        ${current.locked||v.locked?'<label class="checkline"><input name="approve_locked" type="checkbox" required> Tôi phê duyệt thay đổi yêu cầu đã khóa</label>':''}
+        <label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận khôi phục nội dung</label>
+        <button class="btn outline" type="submit">Khôi phục v${v.version}</button></form>`:''}</article>`).join('')||'<p>Chưa có phiên bản trước.</p>'}
+        ${result.can_restore?'':'<small>Lịch tự động hóa chỉ được xem lịch sử; sửa lịch bằng chức năng riêng.</small>'}
+        ${result.next?btn('Trang tiếp','record-history-next','history','outline',id+':'+result.next):''}
+    </div>`);
 }
 async function openResourceLifecycle(kind='artifact',state='active',before=0){
     const project=pid;
@@ -1211,6 +1234,8 @@ case 'memory-segments':case 'memory-archive-next':{
     ${data.next_before?btn('Trang cũ hơn','memory-archive-next','history','outline',data.next_before):''}</div>`);
     return true;
 }
+case 'record-history':await openRecordHistory(Number(id));return true;
+case 'record-history-next':{const [record,before]=String(id).split(':').map(Number);await openRecordHistory(record,before);return true;}
 case 'brand-catalog':await openBrandCatalog();return true;
 case 'resource-open':{const [kind,state,before]=String(id).split(':');await openResourceLifecycle(kind,state,Number(before||0));return true;}
 case 'knowledge-conflicts':await openKnowledgeConflicts();return true;
@@ -1380,6 +1405,15 @@ case 'svg-toggle':case 'svg-front':case 'svg-back':
     updateSvgLayer(document.getElementById('advanced-artifact'),Number(id),a);return true;
 case 'research':if(!confirm('Chạy một yêu cầu AI phân tích lỗi và đề xuất cải tiến?'))return true;await api('research','POST',{});await refresh();render();toast('Đã lưu đề xuất từ AI.');return true;case 'approve-proposal':case 'reject-proposal':await api('proposal-review/'+id,'POST',{decision:a==='approve-proposal'?'approved':'rejected',digest:find('proposal',id)?.approval_digest});await refresh();render();return true;case 'task-detail':taskDetail(id);return true;case 'cancel-task':await api('task/'+id,'PATCH',{action:'cancel'});await refresh();taskDetail(id);return true;case 'retry-task':if(!confirm('Bạn đã kiểm tra lịch sử OpenRouter và chấp nhận khả năng phát sinh thêm chi phí khi thử lại?'))return true;await api('retry/'+id,'POST',{acknowledge_uncertain:true});await refresh();close();return true;case 'workflow-status':await api('workflow-status/'+id,'POST',{});await refresh();taskDetail(id);return true;case 'simulation':simulationForm();return true;case 'customer-simulations':await openCustomerSimulations();return true;case 'customer-detail':customerSimulationDetail(id);return true;}return false;}
 async function advancedSubmit(f,d,submitter){switch(f.dataset.form||f.id){
+case 'record-restore':{
+    const project=Number(f.dataset.project),enterprise=Number(f.dataset.enterprise),id=Number(f.dataset.id);
+    if((project&&pid!==project)||(enterprise&&eid!==enterprise))throw Error('Phạm vi đã đổi.');
+    await api('record-history/'+id,'POST',{project,enterprise,base_version:Number(f.dataset.base),head_digest:f.dataset.head,source:Number(f.dataset.source),digest:f.dataset.digest,reason:d.reason,confirm:!!d.confirm,approve_locked:!!d.approve_locked});
+    await refresh();
+    if((!project||pid===project)&&(!enterprise||eid===enterprise))await openRecordHistory(id);
+    toast('Đã khôi phục nội dung thành phiên bản mới.');
+    return true;
+}
 case 'resource-transition':{
     const project=Number(f.dataset.project);
     if(pid!==project)throw Error('Phạm vi đã đổi.');

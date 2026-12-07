@@ -5,6 +5,7 @@ final class PLA_Advanced {
     const KINDS=['decision','requirement','skill','memory','automation','artifact','proposal'];
     static function reg(){
         PLA_Core::route('/knowledge-conflicts','GET',[self::class,'knowledge_conflicts']);
+        PLA_Core::route('/record-history/(?P<id>\d+)','GET,POST',[self::class,'record_history']);
         PLA_Core::route('/artifact/(?P<id>\d+)/restore','POST',[self::class,'artifact_restore']);
         PLA_Core::route('/office/(?P<id>\d+)/recheck','POST',[PLA_Office::class,'recheck']);
         foreach(['/records'=>'records','/advanced-settings'=>'settings','/artifact'=>'artifact','/artifact/(?P<id>\d+)'=>'artifact_read','/proposal-review/(?P<id>\d+)'=>'review','/research'=>'research','/retry/(?P<id>\d+)'=>'retry','/workflow-status/(?P<id>\d+)'=>'workflow_status','/simulation'=>'simulation','/cloud'=>'cloud','/office'=>'office'] as $path=>$method) PLA_Core::route($path,$method==='artifact_read'?'GET':($method==='settings'?'GET,POST':'POST'),[self::class,$method]);
@@ -98,7 +99,7 @@ final class PLA_Advanced {
             $scope = $enterprise ? PLA_Core::get($enterprise) : null;
             $valid = $enterprise ? ($scope && $scope['kind']==='enterprise' && $scope['parent']===0 && $scope['state']==='active') : (bool)self::project($project);
             if (!$valid || ($id && (!$old || $old['parent'] !== $scope_id || $old['kind'] !== $kind))) return PLA_Core::err('Sai phạm vi bộ nhớ hoặc dự án.', 404);
-            if ($old && (in_array($kind,['memory','automation'],true)||($kind==='skill'&&!empty($old['data']['runtime']))) && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bộ nhớ đã thay đổi.',409);
+            if ($old && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bản ghi đã thay đổi.',409);
             $title = PLA_Core::text($input['title'] ?? '', 200);
             $content = PLA_Core::text($input['content'] ?? '', 20000);
             $state = $input['state'] ?? 'active';
@@ -132,6 +133,63 @@ final class PLA_Advanced {
         }
         return $saved;
     }
+    private static function history_scope($node,int $project,int $enterprise):bool {
+        if(!$node||!in_array($node['kind'],['decision','requirement','skill','memory','automation'],true)||
+            !in_array($node['state'],['active','archived'],true)||($project>0)==($enterprise>0))return false;
+        if($enterprise){
+            $company=PLA_Core::get($enterprise);
+            return $node['kind']==='memory'&&$node['parent']===$enterprise&&$company&&$company['kind']==='enterprise'&&$company['parent']===0&&$company['state']==='active';
+        }
+        return $node['parent']===$project&&(bool)self::project($project);
+    }
+
+    private static function history_item(array $node):array {
+        $d=$node['data'];
+        return ['id'=>$node['id'],'title'=>$node['title'],'version'=>(int)($d['version']??0),'content'=>$d['content']??'','source'=>$d['source']??'',
+            'state'=>$d['previous_state']??$node['state'],'locked'=>!empty($d['locked']),'shared'=>!empty($d['share_ai']),
+            'runtime'=>!empty($d['runtime']),'restored_from'=>$d['restored_from']??null,
+            'digest'=>hash('sha256',wp_json_encode([$node['id'],$node['parent'],$node['title'],$node['state'],$d]))];
+    }
+
+    static function record_history($r) {
+        $id=(int)$r['id'];$project=(int)$r->get_param('project');$enterprise=(int)$r->get_param('enterprise');
+        $node=PLA_Core::get($id);
+        if(!self::history_scope($node,$project,$enterprise))return PLA_Core::err('Không tìm thấy bản ghi trong phạm vi.',404);
+        if($r->get_method()==='GET'){
+            global $wpdb;$table=PLA_Core::table();$before=max(0,(int)$r->get_param('before'));
+            $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE kind='record_version' AND parent=%d AND state='archived' AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 11",$id,$before,$before),ARRAY_A)?:[];
+            $items=array_map(fn($row)=>self::history_item(PLA_Core::row($row)),array_slice($rows,0,10));
+            return ['current'=>self::history_item($node),'versions'=>$items,'next'=>count($rows)>10?end($items)['id']:null,'can_restore'=>$node['kind']!=='automation'];
+        }
+        if($node['kind']==='automation')return PLA_Core::err('Lịch tự động hóa chỉ xem lịch sử; chỉnh lịch bằng chức năng riêng.',409);
+        $x=$r->get_json_params()??[];$source=(int)($x['source']??0);$base=$x['base_version']??null;
+        $reason=PLA_Core::text($x['reason']??'',400);$digest=$x['digest']??null;$head=$x['head_digest']??null;
+        if(!$source||!is_int($base)||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!is_string($head))
+            return PLA_Core::err('Cần bản đối soát, xác nhận và lý do khôi phục.',422);
+        $scope_id=$enterprise?:$project;
+        $result=PLA_Workspace::locked('records:'.$scope_id,fn()=>PLA_Workspace::transaction(function()use($id,$project,$enterprise,$source,$base,$reason,$digest,$head,$x){
+            $current=PLA_Core::get_for_update($id);$old=PLA_Core::get($source);
+            if(!self::history_scope($current,$project,$enterprise)||!$old||$old['kind']!=='record_version'||$old['parent']!==$id||$old['state']!=='archived')
+                return PLA_Core::err('Không tìm thấy phiên bản trong phạm vi.',404);
+            if($current['kind']==='automation'||$base!==(int)($current['data']['version']??0)||!hash_equals(self::history_item($current)['digest'],$head)||
+                !hash_equals(self::history_item($old)['digest'],$digest)||(int)($old['data']['version']??0)>=$base)
+                return PLA_Core::err('Bản ghi hoặc phiên bản đã thay đổi.',409);
+            $locked=$current['kind']==='requirement'&&(!empty($current['data']['locked'])||!empty($old['data']['locked']));
+            if($locked&&($x['approve_locked']??null)!==true)return PLA_Core::err('Cần phê duyệt thay đổi yêu cầu khóa.',409);
+            // Restore content, not old operational permissions, tests or activation state.
+            $data=['content'=>PLA_Core::text($old['data']['content']??'',20000),'source'=>PLA_Core::text($old['data']['source']??'',500),
+                'reason'=>$reason,'author'=>get_current_user_id(),'version'=>$base+1,'locked'=>$locked,'share_ai'=>false,
+                'restored_from'=>['record_version'=>$source,'version'=>(int)$old['data']['version']]];
+            $snapshot=PLA_Core::create('record_version',$id,$current['title'],$current['data']+['previous_state'=>$current['state']],'archived');
+            if(!$snapshot||!PLA_Core::update($id,$data,$current['state'],$old['title'])||
+                !PLA_Workspace::audit('record.restored',$id,['source'=>$source,'from_version'=>$old['data']['version'],'to_version'=>$base+1,'reason'=>$reason]))
+                return PLA_Workspace::write_error();
+            return PLA_Core::get($id);
+        }));
+        if(!is_wp_error($result))PLA_Context_Search::invalidate($scope_id,$id);
+        return $result;
+    }
+
     static function reserve(int $count=1){
         global $wpdb;$c=self::cfg();
         if($c['paused'])return PLA_Core::err('Đã bật dừng thực thi.');

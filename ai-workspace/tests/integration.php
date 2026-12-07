@@ -126,6 +126,29 @@ verify($skill_edit['data']['version']===3&&!isset($skill_edit['data']['runtime']
     'PLA-007 revised SOP invalidates old executable contract and requires retest');
 verify(request('POST','/task-plan/'.$stale_skill_task['id'].'/verify',['source'=>'Synthetic fixture','evidence'=>['quality'=>90,'approved'=>true]])->get_status()===409,
     'PLA-007 obsolete skill pin cannot certify new evidence');
+$skill_history=ok(request('GET','/record-history/'.$skill['id'],[],['project'=>$project]));
+$previous_skill=$skill_history['versions'][0];
+verify($skill_history['current']['version']===3&&$previous_skill['version']===2&&$previous_skill['runtime']===true&&
+    !isset($previous_skill['tests']), 'PLA-001 record history reveals prior content but not runtime fixtures');
+$skill_restore=['project'=>$project,'source'=>$previous_skill['id'],'base_version'=>3,'head_digest'=>$skill_history['current']['digest'],
+    'digest'=>$previous_skill['digest'],'reason'=>'Restore original procedure only','confirm'=>true];
+verify(request('POST','/record-history/'.$skill['id'],array_replace($skill_restore,['project'=>$foreign_project]))->get_status()===404 &&
+    request('POST','/record-history/'.$skill['id'],array_replace($skill_restore,['digest'=>str_repeat('0',64)]))->get_status()===409,
+    'PLA-001 record restoration checks scope and exact source digest');
+$restored_skill=ok(request('POST','/record-history/'.$skill['id'],$skill_restore));
+verify($restored_skill['data']['version']===4&&$restored_skill['data']['content']===$previous_skill['content']&&
+    !$restored_skill['data']['share_ai']&&!isset($restored_skill['data']['runtime'])&&request('POST','/record-history/'.$skill['id'],$skill_restore)->get_status()===409,
+    'PLA-001 restored SOP retains history without reactivating old runtime or permissions');
+$lock_hist=ok(request('POST','/records',['project'=>$foreign_project,'kind'=>'requirement','title'=>'History lock fixture','content'=>'Old requirement','locked'=>true,'share_ai'=>true]));
+$lock_edit=ok(request('POST','/records',['project'=>$foreign_project,'kind'=>'requirement','id'=>$lock_hist['id'],'version'=>1,'title'=>'History lock fixture','content'=>'New requirement','locked'=>true,'share_ai'=>true,'approve_replacement'=>true,'reason'=>'New version','state'=>'archived']));
+$locked_history=ok(request('GET','/record-history/'.$lock_hist['id'],[],['project'=>$foreign_project]));
+$locked_source=$locked_history['versions'][0];
+$locked_restore=['project'=>$foreign_project,'source'=>$locked_source['id'],'base_version'=>2,'head_digest'=>$locked_history['current']['digest'],'digest'=>$locked_source['digest'],'reason'=>'Historical content','confirm'=>true];
+verify(request('POST','/record-history/'.$lock_hist['id'],$locked_restore)->get_status()===409,'PLA-001 archived locked requirement cannot restore without extra approval');
+$locked_restored=ok(request('POST','/record-history/'.$lock_hist['id'],$locked_restore+['approve_locked'=>true]));
+verify($locked_restored['state']==='archived'&&$locked_restored['data']['locked']&&!$locked_restored['data']['share_ai']&&$locked_restored['data']['content']==='Old requirement',
+    'PLA-001 restored locked content keeps archived state, lock and disabled AI consent');
+
 
 
 $edited = ok(request('PATCH','/node/'.$agent['id'],['title'=>'Quality engineer','skills'=>"Review\nTests",'uuid'=>wp_generate_uuid4(),'code'=>'forged']));
