@@ -416,6 +416,36 @@ try {
         request('GET','/brand-image/'.$brand_image,[],['project'=>$foreign_project])->get_status()===404,
         'PLA-007 brand image endpoint rejects sibling and foreign projects');
     verify(is_wp_error(PLA_Brand_Images::inspect($raster,'image/webp')), 'PLA-014 branded image MIME mismatch rejected');
+    $catalog_args=['project'=>$project,'title'=>'Canonical logo','file'=>$brand_image,'version'=>0,'reason'=>'Initial original','confirm'=>true];
+    $catalog=ok(request('POST','/brand-catalog',$catalog_args));
+    verify($catalog['data']['version']===1 && $catalog['data']['versions'][0]['sha256']===$metadata['sha256'] &&
+        !isset($catalog['data']['versions'][0]['base64']), 'PLA-007 brand catalog pins verified original without storing bytes');
+    $restore_args=['project'=>$project,'id'=>$catalog['id'],'version'=>1,'restore'=>1,'reason'=>'Restore original','confirm'=>true];
+    $restored_brand=ok(request('POST','/brand-catalog',$restore_args));
+    verify($restored_brand['data']['version']===2 && $restored_brand['data']['versions'][0]===$catalog['data']['versions'][0] &&
+        $restored_brand['data']['versions'][1]['restored_from']===1 && request('POST','/brand-catalog',$restore_args)->get_status()===409,
+        'PLA-007 brand restoration appends immutable history and rejects stale writes');
+    verify(request('POST','/brand-catalog',array_replace($catalog_args,['project'=>$sibling]))->get_status()===404 &&
+        request('POST','/brand-catalog',array_replace($catalog_args,['confirm'=>false]))->get_status()===422 &&
+        ok(request('GET','/brand-catalog',[],['project'=>$sibling]))['items']===[],
+        'PLA-007 brand catalog enforces scope and explicit confirmation');
+    wp_set_current_user($other);
+    verify(request('GET','/brand-catalog',[],['project'=>$project])->get_status()===403, 'PLA-014 catalog owner boundary');
+    wp_set_current_user($owner);
+    $conflict_title='Review conflict '.$unique;
+    $conflict_one=PLA_Core::create('decision',$project,$conflict_title,['content'=>'Keep original A','version'=>1]);
+    $conflict_two=PLA_Core::create('requirement',$project,strtoupper($conflict_title),['content'=>'Use alternate B','version'=>2,'locked'=>true]);
+    PLA_Core::create('memory',$sibling,$conflict_title,['content'=>'Unrelated private project','version'=>1]);
+    PLA_Core::create('skill',$project,$conflict_title,['content'=>'Archived choice','version'=>1],'archived');
+    $signals=ok(request('GET','/knowledge-conflicts',[],['project'=>$project]));
+    $matched=array_values(array_filter($signals['groups'],fn($g)=>strtolower($g['title'])===strtolower($conflict_title)));
+    verify(count($matched)===1 && count($matched[0]['records'])===2 && array_column($matched[0]['records'],'id')===[$conflict_one,$conflict_two],
+        'PLA-007 conflicting text signals exclude sibling and archived records, include locked requirement');
+    PLA_Core::update($conflict_two,['content'=>'Keep original A','version'=>3,'locked'=>true]);
+    $resolved_signals=ok(request('GET','/knowledge-conflicts',[],['project'=>$project]));
+    verify(!array_filter($resolved_signals['groups'],fn($g)=>strtolower($g['title'])===strtolower($conflict_title)), 'PLA-007 identical normalized content clears signal');
+    PLA_Core::update($conflict_one,['content'=>'Keep original A','version'=>1],'archived');
+    PLA_Core::update($conflict_two,['content'=>'Keep original A','version'=>3,'locked'=>true],'archived');
     // Media manifests reference strictly scoped, verified brand metadata; never store media bytes.
     $manifest=['schema'=>1,'ratio'=>'16:9','clips'=>[['file'=>$brand_image,'sha256'=>$metadata['sha256'],'seconds'=>2,'caption'=>'Ảnh gốc','transition'=>'fade']]];
     $media_args=['project'=>$project,'title'=>'Media timeline','format'=>'media','content'=>wp_json_encode($manifest)];
@@ -446,6 +476,9 @@ try {
     $drive_files['brand-image-fixture'] .= 'changed';
     verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
         'PLA-009 changed raster bytes rejected before SVG insertion');
+    verify(request('POST','/brand-catalog',array_replace($restore_args,['version'=>2]))->get_status()===502 &&
+        ok(request('GET','/brand-catalog',[],['project'=>$project]))['items'][0]['data']['version']===2,
+        'PLA-007 altered original cannot activate or replace a catalog version');
     // Native Google office content is verified by reading it back, not by HTTP write success alone.
     $office_kind='docs';$office_expected='Tài liệu tiếng Việt';
     $office_writes=0;$office_mode='normal';$office_payload=[];$sheet_resize=null;

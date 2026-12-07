@@ -303,6 +303,15 @@ async function checkLayout(page, label) {
         await page.locator('.composer').waitFor();
         await page.locator('.mobile-only').click();
         await page.locator('[data-act="nav"][data-id="knowledge"]').first().click();
+        await page.getByRole('button',{name:'Thư viện thương hiệu',exact:true}).click();
+        const brandCatalogDialog=page.getByRole('dialog');
+        await brandCatalogDialog.getByRole('button',{name:'Tạo mục',exact:true}).waitFor();
+        await checkLayout(page,'Brand catalog mobile');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button',{name:'Rà soát mâu thuẫn',exact:true}).click();
+        await page.getByRole('dialog').getByText(/Đã rà soát/).waitFor();
+        await checkLayout(page,'Knowledge conflicts mobile');
+        await page.keyboard.press('Escape');
         const evoRow=page.locator('.advanced-record').filter({hasText:'UI evolution fixture'});
         await page.locator('.advanced-record').filter({hasText:'UI executable fixture'}).getByRole('button',{name:'Cấu hình kiểm định'}).click();
         const skillDialog=page.getByRole('dialog');

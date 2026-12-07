@@ -4,6 +4,7 @@ if (!defined('ABSPATH')) exit;
 final class PLA_Advanced {
     const KINDS=['decision','requirement','skill','memory','automation','artifact','proposal'];
     static function reg(){
+        PLA_Core::route('/knowledge-conflicts','GET',[self::class,'knowledge_conflicts']);
         PLA_Core::route('/artifact/(?P<id>\d+)/restore','POST',[self::class,'artifact_restore']);
         PLA_Core::route('/office/(?P<id>\d+)/recheck','POST',[PLA_Office::class,'recheck']);
         foreach(['/records'=>'records','/advanced-settings'=>'settings','/artifact'=>'artifact','/artifact/(?P<id>\d+)'=>'artifact_read','/proposal-review/(?P<id>\d+)'=>'review','/research'=>'research','/retry/(?P<id>\d+)'=>'retry','/workflow-status/(?P<id>\d+)'=>'workflow_status','/simulation'=>'simulation','/cloud'=>'cloud','/office'=>'office'] as $path=>$method) PLA_Core::route($path,$method==='artifact_read'?'GET':($method==='settings'?'GET,POST':'POST'),[self::class,$method]);
@@ -42,6 +43,46 @@ final class PLA_Advanced {
         return $config;
     }
     static function project($id){$p=PLA_Core::get((int)$id);$e=$p?PLA_Core::get($p['parent']):null;return $p&&$p['kind']==='project'&&$p['state']==='active'&&$e&&$e['kind']==='enterprise'&&$e['parent']===0&&$e['state']==='active'?[$p,$e]:null;}
+    // Metadata-only review of like-titled records; differing text is a signal, not a semantic verdict.
+    static function knowledge_conflicts($request) {
+        $project = (int)$request->get_param('project');
+        $chain = self::project($project);
+        if (!$chain) return PLA_Core::err('Dự án không khả dụng.',404);
+        [$p,$e] = $chain;
+        $scanned = 0;
+        $complete = true;
+        $groups = [];
+        $sources = [[$project,'project','decision'],[$project,'project','requirement'],[$project,'project','skill'],[$project,'project','memory'],[$e['id'],'enterprise','memory']];
+        foreach ($sources as [$parent,$scope,$kind]) {
+            $rows = PLA_Core::rows($kind,$parent,101);
+            if (count($rows)>100) $complete = false;
+            foreach (array_slice($rows,0,100) as $row) {
+                if ($row['state'] !== 'active') continue;
+                $data = $row['data'];
+                $content = $data['content'] ?? '';
+                if (!is_string($content) || trim($content)==='') {
+                    $complete = false;
+                    continue;
+                }
+                $key = mb_strtolower(trim(preg_replace('/\s+/u',' ',$row['title']) ?? ''),'UTF-8');
+                if (!$key) continue;
+                $scanned++;
+                $digest = hash('sha256',trim(preg_replace('/\s+/u',' ',$content) ?? $content));
+                $groups[$key][] = ['id'=>$row['id'],'title'=>$row['title'],'scope'=>$scope,'kind'=>$kind,
+                    'version'=>(int)($data['version']??1),'locked'=>!empty($data['locked']),'sha256'=>$digest,
+                    'excerpt'=>mb_substr($content,0,500)];
+            }
+        }
+        $result = [];
+        foreach ($groups as $records) {
+            if (count(array_unique(array_column($records,'sha256'))) < 2) continue;
+            if (count($records)>10 || count($result)>=30) $complete = false;
+            if (count($result)>=30) break;
+            $result[] = ['title'=>$records[0]['title'],'records'=>array_slice($records,0,10)];
+        }
+        if (!self::project($project)) return PLA_Core::err('Dự án không khả dụng.',404);
+        return ['scanned'=>$scanned,'complete'=>$complete,'groups'=>$result];
+    }
     static function records($r) {
         $input = $r->get_json_params();
         $kind = $input['kind'] ?? '';
