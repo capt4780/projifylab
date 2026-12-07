@@ -362,6 +362,8 @@ final class PLA_Advanced {
         if(!isset($map[$a]))$a=0;
         if($stage==='plan'&&!$map) return self::fail($id,$d,'Cần nhân sự hoạt động trong đội dự án.');
         if(in_array($stage,['draft','revise','review','cross_review'],true)&&!isset($map[(int)($d['raci']['R']??0)])) return self::fail($id,$d,'Nhân sự thực hiện không còn trong đội dự án.');
+        $fresh=PLA_Core::chain($c['id']);
+        if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])||!PLA_Workforce_Policy::task_current($fresh,$d))return self::fail($id,$d,'Ma trận RACI-VS hoặc quyền AI đã thay đổi.');
         $restricted=!empty(PLA_Workforce_Policy::policy($p)['enabled']);
         $ids=array_keys($map);
         $eligible=fn($role)=>PLA_Workforce_Policy::candidates($p,$ids,$role);
@@ -520,6 +522,7 @@ final class PLA_Advanced {
                 $chain = PLA_Core::chain($node['parent']);
                 if (!$chain || !PLA_Workspace::allows_ai($chain[2]) || !in_array($node['state'], ['failed','interrupted'], true)) return PLA_Core::err('Không thể thử lại tác vụ này.', 409);
                 $data = $node['data'];
+                if(($data['type']??'')==='chat'&&!PLA_Workforce_Policy::task_current($chain,$data))return PLA_Core::err('Ma trận RACI-VS đã thay đổi; tạo yêu cầu mới.',409);
                 if (($data['parallel_status']??'')==='dispatching') return PLA_Core::err('Lượt kiểm định song song chưa đối soát. Không tự phát lại; kiểm tra nhà cung cấp trước khi tạo yêu cầu mới.',409);
                 if (in_array($data['stage']??'', ['complete','provider_returned'],true)) return PLA_Core::err('Cần đối soát kết quả trước khi thử lại.',409);
                 if ($node['state'] === 'interrupted' && ($r->get_json_params()['acknowledge_uncertain'] ?? null) !== true) {

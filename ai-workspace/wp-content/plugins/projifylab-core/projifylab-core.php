@@ -357,6 +357,9 @@ final class PLA_Core {
             }
             $attachments=PLA_Chat_Context::hydrate($chain[0]['id'],$data['attachment_refs']??[]);
             if(is_wp_error($attachments))return PLA_Advanced::fail($id,$data,'Không xác minh được tệp đã chọn. Không gửi yêu cầu AI; tải lại tài liệu.');
+            $fresh=self::chain($task['parent']);
+            if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])||!PLA_Workforce_Policy::task_current($fresh,$data))return PLA_Advanced::fail($id,$data,'Ma trận RACI-VS hoặc quyền AI đã thay đổi.');
+            $chain=$fresh;
             $embedding_model = PLA_Advanced::cfg()['embedding_model'];
             if ($embedding_model !== '' && !isset($data['retrieval']) && !isset($data['stage'])) {
                 $retrieval = PLA_Context_Search::prepare($chain[1]['id'], $data['prompt'] ?? '', $embedding_model);

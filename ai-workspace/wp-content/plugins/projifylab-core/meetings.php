@@ -19,7 +19,10 @@ final class PLA_Meetings {
         $ctx=PLA_Advanced::context($p,$e,$c,'');
         $requirements=array_values(array_filter($ctx['records'],fn($r)=>$r['kind']==='requirement'&&!empty($r['locked'])));
         $coverage=PLA_Advanced::locked_coverage($p['id'],$requirements);
-        $out=['conversation'=>$c['id'],'project'=>$p['id'],'enterprise'=>$e['id'],'roster'=>$roster,'requirements'=>$requirements,'coverage'=>$coverage,'models'=>PLA_Model_Trials::models(),'parallel_available'=>self::parallel_available(),'workforce_digest'=>PLA_Workforce_Policy::task_digest($p,$e)];
+        $ids=array_column($roster,'id');
+        $speakers=PLA_Workforce_Policy::candidates($p,$ids,'R');
+        $moderators=PLA_Workforce_Policy::candidates($p,PLA_Workforce_Policy::candidates($p,$ids,'A'),'V');
+        $out=['eligible_speakers'=>$speakers,'eligible_moderators'=>$moderators,'conversation'=>$c['id'],'project'=>$p['id'],'enterprise'=>$e['id'],'roster'=>$roster,'requirements'=>$requirements,'coverage'=>$coverage,'models'=>PLA_Model_Trials::models(),'parallel_available'=>self::parallel_available(),'workforce_digest'=>PLA_Workforce_Policy::task_digest($p,$e)];
         return $out+['digest'=>PLA_Evolution::hash($out),'blocked'=>$coverage['missing']>0||$coverage['unreadable']||$coverage['private']>0];
     }
     static function parallel_available():bool {

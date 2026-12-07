@@ -122,7 +122,7 @@ final class PLA_Parallel_Review {
         if(is_wp_error($saved))return;
         $current=PLA_Core::get($id);$chain=PLA_Core::chain($conversation['id']);
         if(!$current||$current['state']!=='running')return;
-        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||PLA_Advanced::cfg()['paused']||empty(PLA_Advanced::cfg()['parallel_review'])){
+        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||!PLA_Workforce_Policy::task_current($chain,$data)||PLA_Advanced::cfg()['paused']||empty(PLA_Advanced::cfg()['parallel_review'])){
             PLA_Advanced::fail($id,$data,'Quyền hoặc cấu hình thực thi đã thay đổi.');return;
         }
         $roster=array_column(PLA_Advanced::roster($chain[1],$chain[2]),'id');

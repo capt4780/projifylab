@@ -2791,9 +2791,11 @@ try {
     $wc_inflight=ok(request('POST','/chat',array_replace($wc_chat,['request_key'=>wp_generate_uuid4(),'agent'=>$kn_agent])))['task'];
     $wc_revoke=true;PLA_Core::run($wc_inflight);$wc_revoke=false;
     verify(PLA_Core::get($wc_inflight)['state']==='failed'&&empty(PLA_Core::get($wc_inflight)['data']['answer_message'])&&count($wc_calls)===3,'PLA-003 revoked during provider response discards unauthorized answer');
+    verify(request('POST','/retry/'.$wc_inflight)->get_status()===409,'PLA-003 revoked chat cannot be replayed via retry');
     $wc_update($wc_rows);
     update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['models'=>'openai/gpt-4.1-mini,google/gemini-2.5-flash']),false);
     $wc_preview=ok(request('GET','/meetings',[],['conversation'=>$wc_conv]));
+    verify(count($wc_preview['eligible_speakers'])===2&&in_array($kn_agent,$wc_preview['eligible_speakers'],true)&&in_array($wp_new,$wc_preview['eligible_speakers'],true)&&$wc_preview['eligible_moderators']===[$kn_other],'PLA-003 meeting picker exposes only eligible speakers and moderators');
     $wc_meeting=['conversation'=>$wc_conv,'digest'=>$wc_preview['digest'],'agenda'=>'Policy meeting fixture','speakers'=>[$kn_agent,$wp_new],'moderator'=>$kn_other,'speaker_model'=>'openai/gpt-4.1-mini','moderator_model'=>'google/gemini-2.5-flash','confirm'=>true,'request_key'=>wp_generate_uuid4()];
     verify(request('POST','/meetings',array_replace($wc_meeting,['speakers'=>[$kn_agent,$kn_other],'moderator'=>$wp_new]))->get_status()===403,'PLA-003 meeting rejects unauthorized speaker or moderator');
     $wc_mt=ok(request('POST','/meetings',$wc_meeting))['task'];$wc_update($wc_denied);PLA_Core::run($wc_mt);
