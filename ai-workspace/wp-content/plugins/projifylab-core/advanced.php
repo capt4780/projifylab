@@ -362,7 +362,34 @@ final class PLA_Advanced {
         if(!isset($map[$a]))$a=0;
         if($stage==='plan'&&!$map) return self::fail($id,$d,'Cần nhân sự hoạt động trong đội dự án.');
         if(in_array($stage,['draft','revise','review','cross_review'],true)&&!isset($map[(int)($d['raci']['R']??0)])) return self::fail($id,$d,'Nhân sự thực hiện không còn trong đội dự án.');
-        if($stage==='plan'){$r=self::ai($policy.' Chọn R (thực hiện), A (chịu trách nhiệm), V (kiểm định độc lập khác R) từ danh sách ID; C/I/S tùy nhu cầu. Trả JSON {"R":1,"A":1,"V":2,"C":[],"I":[],"S":[],"plan":"...","criteria":["..."]}. Không bịa ID.',$in+['roster'=>array_values($map)],$d['attempted_model'],true);if(is_wp_error($r))return self::fail($id,$d,$r);$v=json_decode($r['content'],true);if(!is_array($v))return self::fail($id,$d,'Kế hoạch JSON không hợp lệ.');$R=$a?:((isset($map[(int)($v['R']??0)]))?(int)$v['R']:(int)array_key_first($map));$A=isset($map[(int)($v['A']??0)])?(int)$v['A']:$R;$V=(int)($v['V']??0);if(!isset($map[$V])||$V===$R){$V=0;foreach($map as $aid=>$x)if($aid!==$R){$V=$aid;break;}}$d['raci']=['R'=>$R,'A'=>$A,'V'=>$V,'C'=>[],'I'=>[],'S'=>'owner_if_required'];foreach(['C','I'] as $k)$d['raci'][$k]=array_values(array_filter(array_map('intval',(array)($v[$k]??[])),fn($x)=>isset($map[$x])));$d['plan']=PLA_Core::text($v['plan']??'',6000);$d['criteria']=array_values(array_map(fn($x)=>PLA_Core::text($x,500),array_slice((array)($v['criteria']??[]),0,20)));$d['agent']=$R;self::log($d,$r,$stage,$R);$d['stage']='draft';PLA_Workspace::checkpoint($id,$d,'queued');return;}
+        $restricted=!empty(PLA_Workforce_Policy::policy($p)['enabled']);
+        $ids=array_keys($map);
+        $eligible=fn($role)=>PLA_Workforce_Policy::candidates($p,$ids,$role);
+        if($restricted&&$stage==='quick'){
+            $a=$a?:($eligible('R')[0]??0);
+            if(!$a||!in_array($a,$eligible('R'),true))return self::fail($id,$d,'Không có nhân sự được quyền R.');
+            $d['agent']=$a;$d['raci']=['R'=>$a];
+        }
+        if($stage==='plan'){
+            $rs=$eligible('R');$as=$eligible('A');$vs=$eligible('V');
+            if($restricted){
+                $rs=array_values(array_filter($rs,fn($r)=>count(array_diff($vs,[$r]))>0));
+                if(!$rs||!$as||($a&&!in_array($a,$rs,true)))return self::fail($id,$d,'Thiếu tổ hợp R, A, V độc lập được cấp quyền.');
+            }
+            $r=self::ai($policy.' Chọn R (thực hiện), A (chịu trách nhiệm), V (kiểm định độc lập khác R) từ danh sách ID; C/I/S tùy nhu cầu. Trả JSON {"R":1,"A":1,"V":2,"C":[],"I":[],"S":[],"plan":"...","criteria":["..."]}. Không bịa ID.',$in+['roster'=>array_values($map)],$d['attempted_model'],true);
+            if(is_wp_error($r))return self::fail($id,$d,$r);
+            $v=json_decode($r['content'],true);
+            if(!is_array($v))return self::fail($id,$d,'Kế hoạch JSON không hợp lệ.');
+            $pick=fn($role,$candidates,$fallback)=>in_array((int)($v[$role]??0),$candidates,true)?(int)$v[$role]:$fallback;
+            $R=$a?:$pick('R',$rs,$rs[0]??0);
+            $A=$pick('A',$as,$restricted?($as[0]??0):$R);
+            $vs=array_values(array_diff($vs,[$R]));
+            $V=$pick('V',$vs,$vs[0]??0);
+            $d['raci']=['R'=>$R,'A'=>$A,'V'=>$V,'C'=>[],'I'=>[],'S'=>'owner_if_required'];
+            foreach(['C','I'] as $k)$d['raci'][$k]=array_values(array_unique(array_filter(array_map('intval',(array)($v[$k]??[])),fn($x)=>in_array($x,$eligible($k),true))));
+            $d['plan']=PLA_Core::text($v['plan']??'',6000);$d['criteria']=array_values(array_map(fn($x)=>PLA_Core::text($x,500),array_slice((array)($v['criteria']??[]),0,20)));$d['agent']=$R;
+            self::log($d,$r,$stage,$R);$d['stage']='draft';PLA_Workspace::checkpoint($id,$d,'queued');return;
+        }
         if($stage==='quick'||$stage==='draft'||$stage==='revise'){$R=(int)($d['raci']['R']??$a);$r=self::ai($policy.' Thực hiện yêu cầu theo chuyên môn được giao. Nếu dữ liệu không đủ, trả câu hỏi cụ thể, không giả định đã hoàn thành.',$in+['role'=>$map[$R]??null,'plan'=>$d['plan']??'','criteria'=>$d['criteria']??[],'draft'=>$d['draft']??'','review'=>$d['review']??null],$d['attempted_model']);if(is_wp_error($r))return self::fail($id,$d,$r);self::log($d,$r,$stage,$R);if($stage==='quick')return self::finish($id,$d,$c,$r['content'],'not_required');$d['draft']=$r['content'];$d['draft_model']=$r['model'];unset($d['review'],$d['cross_review'],$d['review_model'],$d['independent_agent']);$d['stage']='review';if($stage==='revise')$d['revised']=true;PLA_Workspace::checkpoint($id,$d,'queued');return;}
         if(in_array($stage,['review','cross_review'],true)){
             $V=(int)($d['raci']['V']??0);$R=(int)($d['raci']['R']??0);

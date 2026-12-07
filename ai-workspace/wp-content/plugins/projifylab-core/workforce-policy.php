@@ -20,6 +20,28 @@ final class PLA_Workforce_Policy {
             if(!in_array($role,self::roles($p,$id),true))return false;
         return true;
     }
+    // Restricted tasks pin both the active roster and policy revision. Disabled policies retain legacy behavior.
+    static function task_digest(array $p,array $e):?string {
+        return empty(self::policy($p)['enabled'])?null:self::snapshot($p,PLA_Advanced::roster($p,$e));
+    }
+    static function task_current(array $chain,array $d):bool {
+        [$c,$p,$e]=$chain;
+        if(($d['workforce_digest']??null)!==self::task_digest($p,$e))return false;
+        if(empty(self::policy($p)['enabled']))return true;
+        $ids=array_column(PLA_Advanced::roster($p,$e),'id');
+        $raci=$d['raci']??[];
+        if(!empty($d['requested_agent']))$raci['R']=array_merge((array)($raci['R']??[]),[(int)$d['requested_agent']]);
+        foreach(self::ROLES as $role){
+            if($role==='S'&&is_string($raci[$role]??null))continue; // owner approval, never an AI grant
+            foreach((array)($raci[$role]??[]) as $id){
+                if(!is_int($id)||!in_array($id,$ids,true)||!in_array($role,self::roles($p,$id),true))return false;
+            }
+        }
+        return true;
+    }
+    static function candidates(array $p,array $ids,string $role):array {
+        return array_values(array_filter($ids,fn($id)=>in_array($role,self::roles($p,$id),true)));
+    }
     static function suggestions(array $a):array {
         $code=$a['data']['code']??'';
         // Conservative suggestions, never implicit grants or proof of expertise.

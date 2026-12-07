@@ -19,7 +19,7 @@ final class PLA_Meetings {
         $ctx=PLA_Advanced::context($p,$e,$c,'');
         $requirements=array_values(array_filter($ctx['records'],fn($r)=>$r['kind']==='requirement'&&!empty($r['locked'])));
         $coverage=PLA_Advanced::locked_coverage($p['id'],$requirements);
-        $out=['conversation'=>$c['id'],'project'=>$p['id'],'enterprise'=>$e['id'],'roster'=>$roster,'requirements'=>$requirements,'coverage'=>$coverage,'models'=>PLA_Model_Trials::models(),'parallel_available'=>self::parallel_available()];
+        $out=['conversation'=>$c['id'],'project'=>$p['id'],'enterprise'=>$e['id'],'roster'=>$roster,'requirements'=>$requirements,'coverage'=>$coverage,'models'=>PLA_Model_Trials::models(),'parallel_available'=>self::parallel_available(),'workforce_digest'=>PLA_Workforce_Policy::task_digest($p,$e)];
         return $out+['digest'=>PLA_Evolution::hash($out),'blocked'=>$coverage['missing']>0||$coverage['unreadable']||$coverage['private']>0];
     }
     static function parallel_available():bool {
@@ -50,7 +50,9 @@ final class PLA_Meetings {
         $d=['parallel_discussion'=>$parallel,'parallel_batches'=>[],'type'=>'meeting','stage'=>'meeting_discussion','participants'=>$participants,'speakers'=>$speakers,'moderator'=>$moderator,'speaker_model'=>$model,'moderator_model'=>$moderator_model,
             'requirements'=>$preview['requirements'],'locked_digest'=>$preview['coverage']['digest'],'max_calls'=>2*count($speakers)+1,'turns'=>[],
             'raci'=>['R'=>$speakers,'A'=>[$moderator],'V'=>[$moderator],'C'=>[],'I'=>[],'S'=>'owner_review'],'gate'=>'pending_advisory_meeting'];
-        $d['meeting_digest']=PLA_Evolution::hash([$agenda,$d]);
+        if(!PLA_Workforce_Policy::task_current($chain,$d+['workforce_digest'=>$preview['workforce_digest']]))return PLA_Core::err('Người phát biểu cần R; điều phối viên cần A và V.',403);
+        $d['meeting_digest']=PLA_Evolution::hash($preview['workforce_digest']===null?[$agenda,$d]:[$agenda,$d,$preview['workforce_digest']]);
+        $d['workforce_digest']=$preview['workforce_digest'];
         $saved=PLA_Workspace::enqueue($conversation,$agenda,0,$key,$d);
         if(!is_wp_error($saved))PLA_Workspace::wake();
         return $saved;
@@ -59,6 +61,7 @@ final class PLA_Meetings {
         $chain=PLA_Core::chain($task['parent']);
         if(!$chain||!PLA_Workspace::allows_ai($chain[2])||!PLA_Model_Trials::pair($d['speaker_model'],$d['moderator_model'])||
             $chain[1]['id']!==$d['project']||$chain[2]['id']!==$d['enterprise'])return null;
+        if(!PLA_Workforce_Policy::task_current($chain,$d))return null;
         $preview=self::preview($chain);
         if($preview['blocked']||!hash_equals($d['locked_digest'],$preview['coverage']['digest']))return null;
         $map=array_column($preview['roster'],null,'id');

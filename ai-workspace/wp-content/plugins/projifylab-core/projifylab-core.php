@@ -338,6 +338,8 @@ final class PLA_Core {
             return;
         }
         try {
+            if(!PLA_Workforce_Policy::task_current($chain,$data))
+                return PLA_Advanced::fail($id,$data,'Ma trận RACI-VS hoặc đội ngũ đã thay đổi; tạo yêu cầu mới.');
             if(!empty($data['conversation_refs'])&&is_wp_error(PLA_Conversation_Context::hydrate($chain[0]['id'],$data['conversation_refs']))){
                 unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);$data['stage']='context_invalid';
                 return PLA_Advanced::fail($id,$data,'Ngữ cảnh hội thoại nguồn đã đổi hoặc hết quyền.');

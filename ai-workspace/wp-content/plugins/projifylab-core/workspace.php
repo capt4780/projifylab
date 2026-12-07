@@ -119,6 +119,15 @@ final class PLA_Workspace {
                 $team = array_map('intval', (array)($p['data']['team'] ?? []));
                 if ($team && !in_array($agent, $team, true)) return PLA_Core::err('Nhân sự chưa được phân công vào dự án.', 403);
             }
+            $digest=PLA_Workforce_Policy::task_digest($p,$e);
+            if(array_key_exists('workforce_digest',$extra)&&$extra['workforce_digest']!==$digest)return PLA_Core::err('Ma trận RACI-VS đã thay đổi. Tải lại.',409);
+            $extra['workforce_digest']=$digest;
+            if($digest!==null){
+                $ids=array_column(PLA_Advanced::roster($p,$e),'id');
+                if(!PLA_Workforce_Policy::task_current($chain,$extra+['requested_agent'=>$agent])||
+                    (($extra['type']??'chat')==='chat'&&!PLA_Workforce_Policy::candidates($p,$ids,'R')))
+                    return PLA_Core::err('Ma trận RACI-VS không cấp quyền thực thi cho nhân sự được chọn.',403);
+            }
             $table = PLA_Core::table();
             $previous = PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s", $conversation, $key), ARRAY_A));
             if(!empty($extra['archive_reference'])){
@@ -169,6 +178,15 @@ final class PLA_Workspace {
                 unset($data['draft'], $data['result']);
                 $state = 'cancelled';
                 $answer = null;
+            }
+            if($current['state']!=='cancelling'&&in_array($current['data']['type']??'',['chat','meeting'],true)&&($answer!==null||$state==='queued'||$state==='running')){
+                $chain=PLA_Core::chain($current['parent']);
+                if(!$chain||!PLA_Workforce_Policy::task_current($chain,$data)){
+                    $data['error']='Ma trận RACI-VS hoặc đội ngũ đã thay đổi trong lúc thực thi.';
+                    unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);
+                    if(($data['type']??'')==='meeting')$data['turns']=$current['data']['turns']??[];
+                    $data['stage']='workforce_revoked';$data['gate']='needs_review';$state='failed';$answer=null;
+                }
             }
             if($current['state']!=='cancelling'&&!empty($current['data']['conversation_refs'])&&($answer!==null||$state==='queued')){
                 $chain=PLA_Core::chain($current['parent']);

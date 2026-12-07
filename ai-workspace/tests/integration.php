@@ -2751,6 +2751,54 @@ try {
     verify(PLA_Workforce_Policy::roles($wp_now,$wp_new)===[]&&PLA_Workforce_Policy::roles(PLA_Core::get($kn_project),$wp_new)===PLA_Workforce_Policy::ROLES,'PLA-003 new member denied by default only on restricted project; project isolation');
     verify(request('POST',$wp_path,array_replace($wp_write,['digest'=>$wp_rev['digest']]))->get_status()===409,'PLA-003 roster change invalidates policy edit digest');
     remove_filter('pre_http_request',$wp_mock,19);
+    // Chat and advisory meeting share the same owner-controlled project policy, with a pinned roster.
+    $wc_project=PLA_Core::create('project',$kn_ent,'Restricted chat project',['team'=>[$kn_agent,$kn_other,$wp_new]]);
+    $wc_conv=PLA_Core::create('conversation',$wc_project,'Restricted chat conversation',[]);
+    $wc_path='/workforce-policy/'.$wc_project;$wc_scope=['enterprise'=>$kn_ent];
+    $wc_rows=[
+        ['id'=>$kn_agent,'roles'=>['R'],'manager'=>0,'collaborators'=>[]],
+        ['id'=>$kn_other,'roles'=>['A','V'],'manager'=>0,'collaborators'=>[]],
+        ['id'=>$wp_new,'roles'=>['R'],'manager'=>0,'collaborators'=>[]]
+    ];
+    $wc_update=function($rows)use($wc_path,$wc_scope){
+        $snapshot=ok(request('GET',$wc_path,[],$wc_scope));
+        return ok(request('POST',$wc_path,$wc_scope+['digest'=>$snapshot['digest'],'enabled'=>true,'confirm'=>true,'members'=>$rows]));
+    };
+    $wc_update($wc_rows);
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['mode'=>'quick','embedding_model'=>'','cross_review'=>false,'parallel_review'=>false]),false);
+    $wc_calls=[];$wc_revoke=false;
+    $wc_mock=function($pre,$args,$url)use(&$wc_calls,&$wc_revoke,$wc_update,$wc_rows,$kn_agent,$kn_other){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $payload=json_decode($args['body'],true);$wc_calls[]=$payload;
+        if($wc_revoke){$rows=$wc_rows;$rows[0]['roles']=[];$wc_update($rows);}
+        $content=str_contains($payload['messages'][0]['content'],'Chọn R (thực hiện)')?wp_json_encode(['R'=>$kn_other,'A'=>$kn_agent,'V'=>$kn_agent,'C'=>[$kn_other],'I'=>[$kn_agent],'plan'=>'Allowed role fixture','criteria'=>[]]):'RESTRICTED_CHAT_REPLY';
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'chat-policy-fixture','model'=>'openai/gpt-4.1-mini','usage'=>['total_tokens'=>5],'choices'=>[['message'=>['content'=>$content]]]])];
+    };
+    add_filter('pre_http_request',$wc_mock,19,3);
+    $wc_chat=['conversation'=>$wc_conv,'text'=>'Policy quick fixture','request_key'=>wp_generate_uuid4()];
+    verify(request('POST','/chat',$wc_chat+['agent'=>$kn_other])->get_status()===403&&count($wc_calls)===0,'PLA-003 restricted chat rejects direct mention without R');
+    $wc_quick=ok(request('POST','/chat',$wc_chat))['task'];PLA_Core::run($wc_quick);
+    $wc_done=PLA_Core::get($wc_quick);
+    verify($wc_done['state']==='done'&&in_array($wc_done['data']['raci']['R'],[$kn_agent,$wp_new],true)&&count($wc_calls)===1,'PLA-003 restricted quick chat auto-selects granted R');
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['mode'=>'team']),false);
+    $wc_team=ok(request('POST','/chat',array_replace($wc_chat,['request_key'=>wp_generate_uuid4(),'agent'=>$kn_agent])))['task'];PLA_Core::run($wc_team);
+    $wc_planned=PLA_Core::get($wc_team);
+    verify($wc_planned['state']==='queued'&&$wc_planned['data']['raci']['R']===$kn_agent&&$wc_planned['data']['raci']['A']===$kn_other&&$wc_planned['data']['raci']['V']===$kn_other&&$wc_planned['data']['raci']['C']===[]&&$wc_planned['data']['raci']['I']===[],'PLA-003 model cannot assign forbidden chat roles');
+    $wc_denied=$wc_rows;$wc_denied[0]['roles']=[];$wc_update($wc_denied);PLA_Core::run($wc_team);
+    verify(PLA_Core::get($wc_team)['state']==='failed'&&count($wc_calls)===2,'PLA-003 changed policy blocks draft before provider dispatch');
+    $wc_update($wc_rows);
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['mode'=>'quick']),false);
+    $wc_inflight=ok(request('POST','/chat',array_replace($wc_chat,['request_key'=>wp_generate_uuid4(),'agent'=>$kn_agent])))['task'];
+    $wc_revoke=true;PLA_Core::run($wc_inflight);$wc_revoke=false;
+    verify(PLA_Core::get($wc_inflight)['state']==='failed'&&empty(PLA_Core::get($wc_inflight)['data']['answer_message'])&&count($wc_calls)===3,'PLA-003 revoked during provider response discards unauthorized answer');
+    $wc_update($wc_rows);
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['models'=>'openai/gpt-4.1-mini,google/gemini-2.5-flash']),false);
+    $wc_preview=ok(request('GET','/meetings',[],['conversation'=>$wc_conv]));
+    $wc_meeting=['conversation'=>$wc_conv,'digest'=>$wc_preview['digest'],'agenda'=>'Policy meeting fixture','speakers'=>[$kn_agent,$wp_new],'moderator'=>$kn_other,'speaker_model'=>'openai/gpt-4.1-mini','moderator_model'=>'google/gemini-2.5-flash','confirm'=>true,'request_key'=>wp_generate_uuid4()];
+    verify(request('POST','/meetings',array_replace($wc_meeting,['speakers'=>[$kn_agent,$kn_other],'moderator'=>$wp_new]))->get_status()===403,'PLA-003 meeting rejects unauthorized speaker or moderator');
+    $wc_mt=ok(request('POST','/meetings',$wc_meeting))['task'];$wc_update($wc_denied);PLA_Core::run($wc_mt);
+    verify(PLA_Core::get($wc_mt)['state']==='failed'&&count($wc_calls)===3,'PLA-003 meeting policy revocation blocks provider dispatch');
+    remove_filter('pre_http_request',$wc_mock,19);
     update_option('pla_config',$wp_bas,false);update_option('pla_advanced',$wp_cfg,false);
 } finally {
     wp_set_current_user($owner);
