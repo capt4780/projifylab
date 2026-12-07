@@ -2,21 +2,21 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "855e640e8d2a23de2b3f10228ab80929df9e6957",
+  "reviewed_baseline": "f84fa0b5f27ca650f278ef8fed27c3de7895b75e",
   "last_verified_ci": {
-    "run_id": 47835839676,
-    "commit": "855e640e8d2a23de2b3f10228ab80929df9e6957",
+    "run_id": 47841418519,
+    "commit": "f84fa0b5f27ca650f278ef8fed27c3de7895b75e",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47835839676",
-    "note": "CI #108 passed WordPress/MariaDB, upgrade, responsive Chromium, mocked providers, recovery and CI packaging (artifact 16067415896); no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47841418519",
+    "note": "CI #110 passed WordPress/MariaDB, upgrade, responsive Chromium, mocked providers, recovery and CI packaging (artifact 16068613507); no live provider or production acceptance."
   },
   "requirements": [
     {
       "id": "PLA-001",
       "name": "Account / Enterprise / Project",
       "status": "PARTIAL",
-      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98); kho tác vụ cuối luồng có cờ hiển thị riêng, khôi phục không chạy lại, giữ tiền đề/bằng chứng/timestamp, phân trang, workflow chạy lại tự hiện (CI #105–106); lưu trữ/khôi phục gói mã nguồn, giữ lịch sử Drive và khóa cùng đường ghi; chặn phiên sửa, quyền AI và yêu cầu GitHub cũ theo vòng đời; chặn lưu trữ nếu có revision pending hoặc source candidate chưa kết thúc (CI #108)",
-      "remaining": "Vòng đời GitHub snapshot/build, source candidate, model trial/route và các đối tượng workflow chuyên biệt khác; đối soát candidate/revision gián đoạn trước lưu trữ; nghiệm thu hosting thật",
+      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98); kho tác vụ cuối luồng có cờ hiển thị riêng, khôi phục không chạy lại, giữ tiền đề/bằng chứng/timestamp, phân trang, workflow chạy lại tự hiện (CI #105–106); lưu trữ/khôi phục gói mã nguồn, giữ lịch sử Drive và khóa cùng đường ghi; chặn phiên sửa, quyền AI và yêu cầu GitHub cũ theo vòng đời; chặn lưu trữ nếu có revision pending hoặc source candidate chưa kết thúc (CI #108); kho hiển thị snapshot/build/ứng viên GitHub giữ trạng thái, timestamp, provenance và liên kết; build lần chạy mới tự hiện; đóng ứng viên gián đoạn trước bước ref với lý do/digest, không gọi lại GitHub; ref chưa đối soát không cho đóng/lưu trữ (CI #110)",
+      "remaining": "Vòng đời model trial/route và các đối tượng workflow chuyên biệt khác; đối soát ref/revision gián đoạn trước lưu trữ; nghiệm thu hosting thật",
       "checkpoints": [
         {
           "name": "Owner/account boundary",
