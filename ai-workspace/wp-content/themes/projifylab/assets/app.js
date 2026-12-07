@@ -436,21 +436,22 @@ async function openTaskLifecycle(scope='project',state='active',before=0){
 async function openResourceLifecycle(kind='artifact',state='active',before=0){
     const project=pid;
     if(!project)return;
-    const labels={artifact:'Sản phẩm',file:'Tệp Drive',brand_asset:'Thương hiệu',code_bundle:'Gói mã nguồn'};
+    const labels={artifact:'Sản phẩm',file:'Tệp Drive',brand_asset:'Thương hiệu',code_bundle:'Gói mã nguồn',github_snapshot:'Snapshot GitHub',github_build:'Build GitHub',source_candidate:'Ứng viên mã'};
     if(!labels[kind]||!['active','archived'].includes(state))throw Error('Phạm vi không hợp lệ.');
     const result=await api('resource-lifecycle?'+new URLSearchParams({project,kind,state,before}));
     if(pid!==project)return;
     const target=state==='active'?'archived':'active';
+    const history=['github_snapshot','github_build','source_candidate'].includes(kind);
     show('Quản lý lưu trữ',`<div class="stack">
-        <small>Chỉ đổi trạng thái trong ProjifyLab, không xóa file hoặc phiên bản trên Drive. Khi lưu trữ, tài nguyên không được dùng cho tác vụ mới. Khôi phục có thể cho phép các tham chiếu đã được cấp quyền trước đó hoạt động lại; nội dung Drive vẫn cần xác minh khi sử dụng. Riêng gói mã nguồn yêu cầu mở lại và cấp quyền chỉnh sửa mới sau khôi phục.</small>
+        <small>${history?'Chỉ lưu trữ hiển thị: giữ nguyên trạng thái, lịch sử và quyền tham chiếu bằng chứng. Không xóa GitHub, không chạy lại workflow hoặc tác vụ. Build có lần chạy mới sẽ tự hiện.':'Chỉ đổi trạng thái trong ProjifyLab, không xóa file hoặc phiên bản trên Drive. Khi lưu trữ, tài nguyên không được dùng cho tác vụ mới. Khôi phục có thể cho phép các tham chiếu đã được cấp quyền trước đó hoạt động lại; nội dung Drive vẫn cần xác minh khi sử dụng. Riêng gói mã nguồn yêu cầu mở lại và cấp quyền chỉnh sửa mới sau khôi phục.'}</small>
         <div class="row wraprow">${Object.entries(labels).map(([k,label])=>btn(label,'resource-open','',kind===k?'primary':'outline',k+':'+state+':0')).join('')}</div>
         <div class="row wraprow">${['active','archived'].map(k=>btn(k==='active'?'Đang hoạt động':'Đã lưu trữ','resource-open','',state===k?'primary':'outline',kind+':'+k+':0')).join('')}</div>
-        ${result.items.map(item=>`<article class="card"><strong>${esc(item.title)}</strong><small>#${item.id} · ${esc(item.category)} ${item.version?' · v'+item.version:''} · ${esc(item.office_status||'')}</small>
-        <form class="stack" data-form="resource-transition" data-project="${project}" data-id="${item.id}" data-kind="${kind}" data-state="${state}" data-before="${before}" data-digest="${attr(item.digest)}">
+        ${result.items.map(item=>`<article class="card"><strong>${esc(item.title)}</strong><small>#${item.id} · ${esc(item.category)} ${item.version?' · v'+item.version:''} · ${esc(item.office_status||item.execution_state||'')}</small>
+        ${state==='active'&&item.can_archive===false?'<small>Chưa hoàn tất hoặc cần đối soát.</small>':`<form class="stack" data-form="resource-transition" data-project="${project}" data-id="${item.id}" data-kind="${kind}" data-state="${state}" data-before="${before}" data-digest="${attr(item.digest)}">
             <label class="field">Lý do<input name="reason" required maxlength="400"></label>
             <label class="checkline"><input name="confirm" type="checkbox" required> Tôi xác nhận ${target==='active'?'khôi phục':'lưu trữ'} mục này</label>
             <button class="btn outline" type="submit">${target==='active'?'Khôi phục':'Lưu trữ'}</button>
-        </form></article>`).join('')||'<p>Không có mục trong trang này.</p>'}
+        </form>`}</article>`).join('')||'<p>Không có mục trong trang này.</p>'}
         <div class="row wraprow">${before?btn('Trang đầu','resource-open','history','outline',kind+':'+state+':0'):''}${result.next?btn('Trang tiếp','resource-open','chevron','outline',kind+':'+state+':'+result.next):''}</div>
     </div>`);
 }
@@ -845,10 +846,11 @@ async function openSourceCandidates(project=pid){
     if(!project||project!==pid)return;
     const candidates=await api('source-candidates?project='+project);if(pid!==project)return;
     sourceCandidateView={project,candidates};
-    show('Ứng viên mã nguồn',`<div class="stack"><small>Chỉ repository riêng tư độc lập có tên kết thúc -pla-sandbox. Phiên bản đã lưu, chỉ sửa file HTML/CSS/MD/TXT có sẵn. Không thêm/xóa file hoặc sửa workflow. Tạo Git object trước, chờ duyệt chính xác SHA mới tạo nhánh; nhánh mới có thể kích hoạt workflow push hiện có. Không có lệnh merge/deploy.</small>${btn('Làm mới','source-candidates','refresh','outline')}
+    show('Ứng viên mã nguồn',`<div class="stack"><small>Chỉ repository riêng tư độc lập có tên kết thúc -pla-sandbox. Phiên bản đã lưu, chỉ sửa file HTML/CSS/MD/TXT có sẵn. Không thêm/xóa file hoặc sửa workflow. Tạo Git object trước, chờ duyệt chính xác SHA mới tạo nhánh; nhánh mới có thể kích hoạt workflow push hiện có. Không có lệnh merge/deploy.</small>${btn('Làm mới','source-candidates','refresh','outline')}${btn('Kho lịch sử ứng viên','resource-open','history','outline','source_candidate:active:0')}
     ${candidates.map(n=>{const d=n.data;return `<article class="card"><strong>${esc(d.repo)}</strong>${detail('Phiên bản Drive','v'+d.version)}${d.task_origin?detail('Tác vụ AI đã nghiệm thu','#'+d.task_origin.task):''}${detail('Trạng thái',n.state)}${detail('Checkpoint',d.stage)}${detail('Base SHA',d.base)}${d.commit?detail('Commit SHA',d.commit):''}${detail('Nhánh',d.branch)}${d.changed?detail('File sửa',d.changed.join(' · ')):''}${d.error?'<p>'+esc(d.error)+'</p>':''}
     ${n.state==='awaiting_approval'?`<div class="row wraprow"><a href="https://github.com/${attr(d.repo)}/commit/${attr(d.commit)}" target="_blank" rel="noopener noreferrer">Xem commit ứng viên</a>${btn('Duyệt tạo nhánh','source-publish','shield-check','primary',n.id)}${btn('Từ chối','source-reject','close','outline',n.id)}</div>`:''}
     ${n.state==='interrupted'&&d.stage==='ref'?btn('Đối soát nhánh','source-reconcile','history','outline',n.id):''}
+    ${d.abandon_digest?`<form class="stack" data-form="source-abandon" data-project="${project}" data-id="${n.id}" data-digest="${attr(d.abandon_digest)}"><small>Chưa tới bước tạo nhánh. Có thể còn Git object chưa đối soát; đóng ứng viên không xóa hoặc gửi lại các object này.</small><label class="field">Lý do đóng<input name="reason" required maxlength="400"></label><label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận không tiếp tục ứng viên này</label><button type="submit" class="btn outline">Đóng ứng viên gián đoạn</button></form>`:''}
     ${n.state==='published'?`<a href="https://github.com/${attr(d.repo)}/tree/${attr(d.branch)}" target="_blank" rel="noopener noreferrer">Mở nhánh thử nghiệm</a>${btn('Tìm run đúng nhánh & SHA','source-runs','shield-check','outline',n.id)}${btn('Kiểm tra build','github-builds','shield-check','outline',d.published_snapshot)}`:''}</article>`;}).join('')||'<p>Chưa có ứng viên.</p>'}</div>`);
 }
 
@@ -861,7 +863,7 @@ async function openGitHubSnapshots(project=pid){
     githubStudioView={project,snapshots};
     show('Nguồn GitHub & Build',`<div class="stack"><small>Chỉ đọc GitHub App. Chọn chính xác commit SHA và 1–20 đường dẫn file. Không tự push, không chạy workflow, không gửi mã nguồn tới AI. Nguồn nhập không đồng nghĩa toàn repository.</small>
     <form id="github-snapshot-form" class="stack" data-project="${project}" data-key="${crypto.randomUUID()}">${field('Repository (owner/repo)','repo')}${field('Commit SHA đầy đủ','commit')}${area('Đường dẫn file, mỗi dòng một file','paths','index.html\nassets/style.css')}<label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận đọc file từ repository và commit này.</label><button class="btn primary" type="submit">Xác minh nguồn GitHub</button></form>
-    <h3>Nguồn đã xác minh</h3>${snapshots.map(n=>`<article class="card"><strong>${esc(n.data.repo)}</strong><small>${esc(n.data.commit)} · ${n.data.files.length} file</small><div class="row wraprow">${btn('Nhập vào bản nháp','github-import','file','primary',n.id)}${btn('Kiểm tra build','github-builds','shield-check','outline',n.id)}</div><a href="https://github.com/${attr(n.data.repo)}/commit/${attr(n.data.commit)}" target="_blank" rel="noopener noreferrer">Xem commit</a></article>`).join('')||'<p>Chưa có nguồn GitHub.</p>'}</div>`);
+    <h3>Nguồn đã xác minh</h3>${btn('Kho snapshot','resource-open','history','outline','github_snapshot:active:0')}${snapshots.map(n=>`<article class="card"><strong>${esc(n.data.repo)}</strong><small>${esc(n.data.commit)} · ${n.data.files.length} file</small><div class="row wraprow">${btn('Nhập vào bản nháp','github-import','file','primary',n.id)}${btn('Kiểm tra build','github-builds','shield-check','outline',n.id)}</div><a href="https://github.com/${attr(n.data.repo)}/commit/${attr(n.data.commit)}" target="_blank" rel="noopener noreferrer">Xem commit</a></article>`).join('')||'<p>Chưa có nguồn GitHub.</p>'}</div>`);
 }
 let candidateRunsView=null;
 async function openCandidateRuns(id){
@@ -895,7 +897,7 @@ async function openGitHubBuilds(snapshot,project=pid){
     githubStudioView={...githubStudioView,project};
     show('Bằng chứng GitHub Actions',`<div class="stack"><small>Chỉ kiểm tra metadata của run đúng commit nguồn. Không phải build bản nháp, không kiểm tra bytes artifact, không tự triển khai. Kết quả là lần quan sát gần nhất, có thể thay đổi khi rerun.</small>
     <form id="github-build-form" class="stack" data-project="${project}" data-snapshot="${snapshot}">${field('Actions run ID','run_id','','number')}${field('Đường dẫn workflow','workflow','.github/workflows/build.yml')}<label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận kiểm tra run đã có.</label><button type="submit" class="btn primary">Kiểm tra / cập nhật build</button></form>
-    ${list.map(n=>{const v=n.data;return `<article class="card"><strong>Run #${v.run_id} · attempt ${v.run_attempt}</strong>${detail('Trạng thái',v.status)}${detail('Kết luận GitHub',v.conclusion||'Chưa có')}${detail('Commit',v.commit)}${detail('Workflow',v.workflow)}${detail('Kiểm tra lúc',v.checked_at)}${v.status==='completed'&&v.conclusion==='failure'?btn('Phân tích lỗi ứng viên AI','build-diagnostics','code','outline',n.id):''}<a href="https://github.com/${attr(v.repo)}/actions/runs/${v.run_id}" target="_blank" rel="noopener noreferrer">Mở GitHub Actions</a><h3>Artifact metadata (${esc(v.artifact_listing)})</h3>${(v.artifacts||[]).map(a=>`<div class="card"><strong>${esc(a.name)}</strong><small>${a.bytes} bytes · ${a.expired?'Đã hết hạn':'Chưa báo hết hạn'}</small><small>${esc(a.digest||'Chưa có checksum')} · Chưa kiểm chứng bytes</small></div>`).join('')||'<small>Không có artifact xác nhận.</small>'}</article>`;}).join('')||'<p>Chưa kiểm tra run nào.</p>'}${btn('Quay lại nguồn GitHub','github-snapshots','history','outline')}</div>`);
+    ${btn('Kho bằng chứng build','resource-open','history','outline','github_build:active:0')}${list.map(n=>{const v=n.data;return `<article class="card"><strong>Run #${v.run_id} · attempt ${v.run_attempt}</strong>${detail('Trạng thái',v.status)}${detail('Kết luận GitHub',v.conclusion||'Chưa có')}${detail('Commit',v.commit)}${detail('Workflow',v.workflow)}${detail('Kiểm tra lúc',v.checked_at)}${v.status==='completed'&&v.conclusion==='failure'?btn('Phân tích lỗi ứng viên AI','build-diagnostics','code','outline',n.id):''}<a href="https://github.com/${attr(v.repo)}/actions/runs/${v.run_id}" target="_blank" rel="noopener noreferrer">Mở GitHub Actions</a><h3>Artifact metadata (${esc(v.artifact_listing)})</h3>${(v.artifacts||[]).map(a=>`<div class="card"><strong>${esc(a.name)}</strong><small>${a.bytes} bytes · ${a.expired?'Đã hết hạn':'Chưa báo hết hạn'}</small><small>${esc(a.digest||'Chưa có checksum')} · Chưa kiểm chứng bytes</small></div>`).join('')||'<small>Không có artifact xác nhận.</small>'}</article>`;}).join('')||'<p>Chưa kiểm tra run nào.</p>'}${btn('Quay lại nguồn GitHub','github-snapshots','history','outline')}</div>`);
 }
 async function importGitHubSnapshot(id){
     const view=githubStudioView,n=view?.snapshots?.find(x=>x.id===Number(id));
@@ -1480,6 +1482,13 @@ case 'task-lifecycle-transition':{
     if(project&&pid!==project)throw Error('Phạm vi đã đổi.');
     await api('task-lifecycle/'+Number(f.dataset.id),'POST',{project,archived:f.dataset.state==='active',reason:d.reason,confirm:!!d.confirm,digest:f.dataset.digest});
     await refresh();await openTaskLifecycle(f.dataset.scope,f.dataset.state,Number(f.dataset.before));toast('Đã cập nhật kho tác vụ.');return true;
+}
+case 'source-abandon':{
+    const project=Number(f.dataset.project);
+    if(pid!==project)throw Error('Phạm vi đã đổi.');
+    await api('source-candidates/'+Number(f.dataset.id)+'/abandon','POST',{project,digest:f.dataset.digest,reason:d.reason,confirm:!!d.confirm});
+    if(pid===project)await openSourceCandidates(project);
+    toast('Đã đóng ứng viên; không gửi lại yêu cầu GitHub.');return true;
 }
 case 'resource-transition':{
     const project=Number(f.dataset.project);

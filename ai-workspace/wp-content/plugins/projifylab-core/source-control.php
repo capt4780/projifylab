@@ -13,6 +13,7 @@ final class PLA_Source_Control {
         PLA_Core::route('/source-candidates/(?P<id>\d+)/runs','GET',[self::class,'runs']);
         PLA_Core::route('/source-candidates/(?P<id>\d+)/review','POST',[self::class,'review']);
         PLA_Core::route('/source-candidates/(?P<id>\d+)/reconcile','POST',[self::class,'reconcile']);
+        PLA_Core::route('/source-candidates/(?P<id>\d+)/abandon','POST',[self::class,'abandon']);
     }
     static function target(int $id,int $project):?array {
         $n=PLA_Core::get($id);
@@ -48,7 +49,28 @@ final class PLA_Source_Control {
     }
     static function describe(array $n):array {
         if($n['state']==='awaiting_approval')$n['data']['approval_digest']=self::digest($n['data']);
+        if(self::can_abandon($n))$n['data']['abandon_digest']=self::abandon_digest($n);
         return $n;
+    }
+    private static function can_abandon(array $n):bool {
+        return $n['state']==='interrupted'&&in_array($n['data']['stage']??null,['tree','verify','commit'],true)&&
+            empty($n['data']['approval'])&&empty($n['data']['published_snapshot']);
+    }
+    private static function abandon_digest(array $n):string {
+        return hash('sha256',wp_json_encode([$n['id'],$n['parent'],$n['state'],$n['data']]));
+    }
+    // A pre-ref interruption may leave unreachable Git objects; never replay or delete them.
+    static function abandon($r) {
+        $x=$r->get_json_params()??[];$id=(int)$r['id'];$project=(int)($x['project']??0);
+        $reason=PLA_Core::text($x['reason']??'',400);
+        if(($x['confirm']??null)!==true||!$reason||!is_string($x['digest']??null))return PLA_Core::err('Cần xác nhận, lý do và bản đối soát ứng viên.',422);
+        return PLA_Workspace::locked('source:'.$id,fn()=>PLA_Workspace::transaction(function()use($id,$project,$x,$reason){
+            $n=self::target($id,$project);
+            if(!$n||!self::can_abandon($n)||!hash_equals(self::abandon_digest($n),$x['digest']))return PLA_Core::err('Không thể đóng ứng viên; trạng thái đã đổi hoặc cần đối soát nhánh.',409);
+            $d=$n['data'];$d['abandoned']=['reason'=>$reason,'actor'=>get_current_user_id(),'at'=>gmdate('c'),'stage'=>$d['stage'],'remote_objects'=>'not_reconciled'];
+            if(!PLA_Core::update($id,$d,'failed')||!PLA_Workspace::audit('source.abandoned',$id,['stage'=>$d['stage'],'reason'=>$reason]))return PLA_Workspace::write_error();
+            return PLA_Core::get($id);
+        }));
     }
     static function digest(array $d):string {
         $parts=[$d['project'],$d['bundle'],$d['version'],$d['bundle_sha'],$d['snapshot'],$d['repo'],$d['repo_id'],
@@ -60,7 +82,7 @@ final class PLA_Source_Control {
     static function endpoint($r) {
         $x=$r->get_json_params()??[];$project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
         if(!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
-        if($r->get_method()==='GET')return array_map([self::class,'describe'],PLA_Core::rows('source_candidate',$project,30));
+        if($r->get_method()==='GET')return array_map([self::class,'describe'],PLA_Workspace::visible_history('source_candidate',$project,30));
         $bundle=$x['bundle']??null;$version=$x['version']??null;$key=$x['request_key']??null;
         if(($x['confirm']??null)!==true||!is_int($bundle)||!is_int($version)||$version<1||!is_string($key)||!wp_is_uuid($key,4))
             return PLA_Core::err('Cần phiên bản đã lưu và xác nhận tạo Git object trên sandbox riêng tư.',422);

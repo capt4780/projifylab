@@ -363,6 +363,73 @@ final class PLA_Workspace {
         }));
     }
 
+    // GitHub evidence must retain its operational state and immutable references.
+    private const HISTORY_KINDS = ['github_snapshot','github_build','source_candidate'];
+    static function history_archived(array $n):bool {
+        return ($n['data']['history_archive']['archived']??false)===true;
+    }
+    static function history_archivable(array $n):bool {
+        return match($n['kind']){
+            'github_snapshot'=>$n['state']==='active',
+            'github_build'=>$n['state']==='active'&&($n['data']['status']??null)==='completed',
+            'source_candidate'=>in_array($n['state'],['published','rejected','failed'],true),
+            default=>false
+        };
+    }
+    private static function history_in_scope(array $n,int $project):bool {
+        if(!in_array($n['kind'],self::HISTORY_KINDS,true)||!PLA_Advanced::project($project))return false;
+        if($n['kind']==='github_build')return PLA_GitHub_Studio::target($n['parent'],$project)!==null&&$n['state']==='active';
+        return $n['parent']===$project&&!in_array($n['state'],['trash','archived'],true);
+    }
+    // Filter prior to LIMIT so archived history cannot hide older visible records.
+    static function visible_history(string $kind,int $parent,int $limit):array {
+        global $wpdb;$table=PLA_Core::table();
+        $json="IF(JSON_VALID(payload),payload,'{}')";
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND kind=%s AND state NOT IN ('trash','archived') AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT($json,'$.history_archive.archived')),'false')<>'true' ORDER BY id DESC LIMIT %d",$parent,$kind,$limit),ARRAY_A);
+        return array_map([PLA_Core::class,'row'],$rows?:[]);
+    }
+    private static function history_summary(array $n):array {
+        $d=$n['data'];
+        return ['id'=>$n['id'],'kind'=>$n['kind'],'title'=>$n['title'],'state'=>self::history_archived($n)?'archived':'active',
+            'mode'=>'history','execution_state'=>$n['kind']==='github_build'?($d['status']??$n['state']):$n['state'],
+            'can_archive'=>self::history_archivable($n),'category'=>$d['repo']??'','version'=>0,'office_status'=>'',
+            'lifecycle_revision'=>(int)($d['history_archive']['revision']??0),
+            'digest'=>hash('sha256',wp_json_encode([$n['id'],$n['parent'],$n['kind'],$n['state'],$n['title'],$d]))];
+    }
+    private static function history_list(int $project,string $kind,string $state,int $before) {
+        global $wpdb;$table=PLA_Core::table();
+        $json="IF(JSON_VALID(n.payload),n.payload,'{}')";
+        $flag="COALESCE(JSON_UNQUOTE(JSON_EXTRACT($json,'$.history_archive.archived')),'false')";
+        $test=$state==='archived'?"$flag='true'":"$flag<>'true'";
+        $join=$kind==='github_build'?"INNER JOIN $table p ON p.id=n.parent AND p.kind='github_snapshot' AND p.state='active'":"";
+        $scope=$kind==='github_build'?'p.parent':'n.parent';
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT n.* FROM $table n $join WHERE $scope=%d AND n.kind=%s AND n.state NOT IN ('trash','archived') AND $test AND (%d=0 OR n.id<%d) ORDER BY n.id DESC LIMIT 51",$project,$kind,$before,$before),ARRAY_A);
+        if(!is_array($rows))return self::write_error();
+        $items=array_map(fn($x)=>self::history_summary(PLA_Core::row($x)),array_slice($rows,0,50));
+        return ['items'=>$items,'next'=>count($rows)>50?end($items)['id']:null];
+    }
+    private static function history_transition(array $node,int $project,string $target,string $reason,string $digest) {
+        $id=$node['id'];$lock=match($node['kind']){
+            'github_snapshot'=>'github-snapshot:'.$project,
+            'github_build'=>'github-build:'.$node['parent'].':'.(int)($node['data']['run_id']??0),
+            'source_candidate'=>'source:'.$id
+        };
+        return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
+            global $wpdb;
+            $n=PLA_Core::get_for_update($id);
+            if(!$n||!self::history_in_scope($n,$project))return PLA_Core::err('Phạm vi không còn hiệu lực.',404);
+            $current=self::history_summary($n);$archive=$target==='archived';
+            if(!hash_equals($current['digest'],$digest)||$current['state']===$target||($archive&&!$current['can_archive']))
+                return PLA_Core::err('Bằng chứng đã đổi, chưa hoàn tất hoặc cần đối soát; tải lại.',409);
+            $d=$n['data'];$revision=$current['lifecycle_revision']+1;
+            $d['history_archive']=['archived'=>$archive,'revision'=>$revision,'at'=>gmdate('c'),'actor'=>get_current_user_id(),'reason'=>$reason];
+            // Only presentation metadata, no remote calls, state changes or replay.
+            $ok=$wpdb->update(PLA_Core::table(),['payload'=>wp_json_encode($d,JSON_UNESCAPED_UNICODE)],['id'=>$id]);
+            if($ok!==1||!self::audit($archive?'history.archived':'history.restored',$id,['project'=>$project,'kind'=>$n['kind'],'revision'=>$revision,'reason'=>$reason]))return self::write_error();
+            return self::history_summary(PLA_Core::get($id));
+        }));
+    }
+
     private const RESOURCE_KINDS = ['artifact','file','brand_asset','code_bundle'];
 
     private static function resource_summary(array $node):array {
@@ -380,7 +447,9 @@ final class PLA_Workspace {
         $state=$r->get_param('state')?:'active';
         $before=max(0,(int)$r->get_param('before'));
         if(!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
-        if(!in_array($kind,self::RESOURCE_KINDS,true)||!in_array($state,['active','archived'],true))return PLA_Core::err('Loại hoặc trạng thái không hợp lệ.',422);
+        if(!in_array($state,['active','archived'],true))return PLA_Core::err('Trạng thái không hợp lệ.',422);
+        if(in_array($kind,self::HISTORY_KINDS,true))return self::history_list($project,$kind,$state,$before);
+        if(!in_array($kind,self::RESOURCE_KINDS,true))return PLA_Core::err('Loại không hợp lệ.',422);
         $table=PLA_Core::table();
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND kind=%s AND state=%s AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 51",$project,$kind,$state,$before,$before),ARRAY_A)?:[];
         $items=array_map(fn($x)=>self::resource_summary(PLA_Core::row($x)),array_slice($rows,0,50));
@@ -390,11 +459,13 @@ final class PLA_Workspace {
     static function resource_transition($r) {
         $id=(int)$r['id'];$x=$r->get_json_params()??[];$project=(int)($x['project']??0);
         $node=PLA_Core::get($id);
-        if(!$node||!in_array($node['kind'],self::RESOURCE_KINDS,true)||$node['parent']!==$project||!PLA_Advanced::project($project))
+        $history=$node&&in_array($node['kind'],self::HISTORY_KINDS,true);
+        if(!$node||($history?!self::history_in_scope($node,$project):(!in_array($node['kind'],self::RESOURCE_KINDS,true)||$node['parent']!==$project||!PLA_Advanced::project($project))))
             return PLA_Core::err('Không tìm thấy tài nguyên trong dự án.',404);
         $target=$x['state']??null;$reason=PLA_Core::text($x['reason']??'',400);$digest=$x['digest']??null;
         if(!in_array($target,['active','archived'],true)||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))
             return PLA_Core::err('Cần trạng thái, lý do, bản đối soát và xác nhận.',422);
+        if($history)return self::history_transition($node,$project,$target,$reason,$digest);
         $lock=match($node['kind']){'artifact'=>'artifact:'.$id,'file'=>'office:'.$project,'brand_asset'=>'brand-catalog:'.$project,'code_bundle'=>'code-bundle:'.$project};
         return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
             $node=PLA_Core::get_for_update($id);

@@ -31,7 +31,7 @@ final class PLA_GitHub_Studio {
     static function snapshots($r) {
         $x=$r->get_json_params()??[];$project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
         if(!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
-        if($r->get_method()==='GET')return array_values(array_filter(PLA_Core::rows('github_snapshot',$project,50),fn($n)=>$n['state']==='active'));
+        if($r->get_method()==='GET')return PLA_Workspace::visible_history('github_snapshot',$project,50);
         $repo=$x['repo']??null;$commit=$x['commit']??null;$paths=$x['paths']??null;$key=$x['request_key']??null;
         if(($x['confirm']??null)!==true||!self::repo($repo)||!self::sha($commit)||!is_array($paths)||!array_is_list($paths)||
             !is_string($key)||!wp_is_uuid($key,4))return PLA_Core::err('Cần repository, SHA commit đầy đủ, danh sách file và xác nhận chỉ đọc.',422);
@@ -176,7 +176,7 @@ final class PLA_GitHub_Studio {
         $x=$r->get_json_params()??[];$project=(int)($r->get_method()==='POST'?($x['project']??0):$r->get_param('project'));
         $snapshot=self::target((int)$r['id'],$project);
         if(!$snapshot)return PLA_Core::err('Không tìm thấy nguồn GitHub trong dự án.',404);
-        if($r->get_method()==='GET')return PLA_Core::rows('github_build',$snapshot['id'],30);
+        if($r->get_method()==='GET')return PLA_Workspace::visible_history('github_build',$snapshot['id'],30);
         $run=$x['run_id']??null;$workflow=$x['workflow']??null;
         if(($x['confirm']??null)!==true||!is_int($run)||$run<1||!is_string($workflow)||!preg_match('~^\.github/workflows/[A-Za-z0-9_.-]{1,120}\.ya?ml$~D',$workflow))
             return PLA_Core::err('Cần run ID, đường dẫn workflow và xác nhận chỉ đọc.',422);
@@ -209,6 +209,15 @@ final class PLA_GitHub_Studio {
                 if($old){
                     if($old['kind']!=='github_build'||$old['data']['workflow']!==$evidence['workflow']||$old['data']['run_attempt']>$evidence['run_attempt']||($old['data']['run_attempt']===$evidence['run_attempt']&&$old['data']['status']==='completed'&&$evidence['status']!=='completed'))
                         return PLA_Core::err('Bằng chứng build không khớp lần chạy.',409);
+                    // Keep archive history on re-observation; a new attempt becomes visible.
+                    if(isset($old['data']['history_archive'])){
+                        $evidence['history_archive']=$old['data']['history_archive'];
+                        if(PLA_Workspace::history_archived($old)&&$old['data']['run_attempt']!==$evidence['run_attempt']){
+                            $evidence['history_archive']=['archived'=>false,'revision'=>(int)$old['data']['history_archive']['revision']+1,
+                                'at'=>gmdate('c'),'actor'=>get_current_user_id(),'reason'=>'New observed run attempt'];
+                            if(!PLA_Workspace::audit('history.new_attempt',$old['id'],['attempt'=>$evidence['run_attempt']]))return PLA_Workspace::write_error();
+                        }
+                    }
                     $id=$old['id'];if(!PLA_Core::update($id,$evidence,'active'))return PLA_Workspace::write_error();
                 }else{$id=PLA_Core::create('github_build',$snapshot['id'],'Actions #'.$run,$evidence,'active',$key);}
                 if(!$id||!PLA_Workspace::audit('github.build_observed',$id,['run_id'=>$run,'attempt'=>$evidence['run_attempt'],'status'=>$evidence['status'],'conclusion'=>$evidence['conclusion']]))return PLA_Workspace::write_error();

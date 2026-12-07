@@ -1900,6 +1900,17 @@ try {
     $git_mode='valid';$snap=ok(request('POST','/github-snapshots',$git_input));$snap_path='/github-snapshots/'.$snap['id'];
     $git_before=count($git_requests);
     verify(ok(request('POST','/github-snapshots',$git_input))['id']===$snap['id']&&count($git_requests)===$git_before,'PLA-009 immutable source selection replay is idempotent');
+    $snap_life=$lifecycle_lookup('github_snapshot',$snap['id']);
+    $snap_archive=array_replace($arch_args,['digest'=>$snap_life['digest']]);
+    $snap_arch=ok(request('POST','/resource-lifecycle/'.$snap['id'],$snap_archive));
+    verify($snap_arch['mode']==='history'&&$snap_arch['state']==='archived'&&$snap_arch['execution_state']==='active'&&
+        !in_array($snap['id'],array_column(ok(request('GET','/github-snapshots',[],['project'=>$project])),'id'),true)&&
+        PLA_GitHub_Studio::target($snap['id'],$project)['data']['commit']===$git_commit&&count($git_requests)===$git_before,
+        'PLA-001 snapshot archive hides listing without revoking historical source or calling GitHub');
+    verify(request('POST','/resource-lifecycle/'.$snap['id'],array_replace($restore_life,['digest'=>$snap_arch['digest'],'project'=>$foreign_project]))->get_status()===404,
+        'PLA-014 snapshot restore is project scoped');
+    ok(request('POST','/resource-lifecycle/'.$snap['id'],array_replace($restore_life,['digest'=>$snap_arch['digest']])));
+    verify(request('POST','/resource-lifecycle/'.$snap['id'],$snap_archive)->get_status()===409&&PLA_Core::get($snap['id'])['updated']===$snap['updated'],'PLA-001 stale snapshot archive blocked and original observation timestamp retained');
     verify(request('GET',$snap_path.'/file',[],['project'=>$foreign_project,'path'=>'index.html'])->get_status()===404&&count($git_requests)===$git_before,'PLA-014 foreign project cannot read Git blob');
     verify(request('GET',$snap_path.'/file',[],['project'=>$project,'path'=>'secret.txt'])->get_status()===404,'PLA-014 unselected file cannot be read');
     $git_mode='tampered';
@@ -1972,6 +1983,23 @@ try {
     $publish_mode='public';$sc_public=ok(request('POST','/source-candidates',array_replace($sc_input,['request_key'=>wp_generate_uuid4()])));
     PLA_Source_Control::step($sc_public['id']);
     verify(PLA_Core::get($sc_public['id'])['state']==='interrupted'&&count($source_writes)===0,'PLA-012 public repo cannot receive Git objects');
+    $abandon_view=PLA_Source_Control::describe(PLA_Core::get($sc_public['id']));
+    $abandon_path='/source-candidates/'.$sc_public['id'].'/abandon';
+    $abandon_input=['project'=>$project,'digest'=>$abandon_view['data']['abandon_digest'],'reason'=>'Close pre-ref attempt','confirm'=>true];
+    $uncertain_life=$lifecycle_lookup('source_candidate',$sc_public['id']);
+    verify(request('POST','/resource-lifecycle/'.$sc_public['id'],array_replace($arch_args,['digest'=>$uncertain_life['digest']]))->get_status()===409&&
+        request('POST',$abandon_path,array_replace($abandon_input,['digest'=>str_repeat('0',64)]))->get_status()===409,
+        'PLA-001 interrupted candidate must be resolved explicitly with fresh digest');
+    $abandoned=ok(request('POST',$abandon_path,$abandon_input));
+    PLA_Source_Control::step($sc_public['id']);
+    verify($abandoned['state']==='failed'&&$abandoned['data']['abandoned']['remote_objects']==='not_reconciled'&&count($source_writes)===0&&
+        request('POST',$abandon_path,$abandon_input)->get_status()===409,'PLA-012 close pre-ref candidate without replay or erasing uncertainty about objects');
+    $abandoned_life=$lifecycle_lookup('source_candidate',$sc_public['id']);
+    $archive_candidate=ok(request('POST','/resource-lifecycle/'.$sc_public['id'],array_replace($arch_args,['digest'=>$abandoned_life['digest']])));
+    verify($archive_candidate['execution_state']==='failed'&&!in_array($sc_public['id'],array_column(ok(request('GET','/source-candidates',[],['project'=>$project])),'id'),true),'PLA-001 closed candidate hidden from current list');
+    ok(request('POST','/resource-lifecycle/'.$sc_public['id'],array_replace($restore_life,['digest'=>$archive_candidate['digest']])));
+    PLA_Source_Control::step($sc_public['id']);
+    verify(PLA_Core::get($sc_public['id'])['state']==='failed'&&count($source_writes)===0,'PLA-001 restoring history never requeues closed candidate');
     $publish_mode='extra';$sc_extra=ok(request('POST','/source-candidates',array_replace($sc_input,['request_key'=>wp_generate_uuid4()])));
     PLA_Source_Control::step($sc_extra['id']);PLA_Source_Control::step($sc_extra['id']);
     verify(PLA_Core::get($sc_extra['id'])['state']==='failed'&&count($source_writes)===1,'PLA-012 whole-tree comparison rejects unrelated file modification');
@@ -2010,10 +2038,20 @@ try {
     ok(request('POST',$review_path,$sc_review));
     PLA_Source_Control::step($sc['id']);
     verify(PLA_Core::get($sc['id'])['state']==='interrupted'&&array_column($source_writes,0)===['/git/trees','/git/commits','/git/refs'],'PLA-012 uncertain ref is not automatically replayed');
+    $ref_life=$lifecycle_lookup('source_candidate',$sc['id']);
+    verify(request('POST','/resource-lifecycle/'.$sc['id'],array_replace($arch_args,['digest'=>$ref_life['digest']]))->get_status()===409&&
+        request('POST','/source-candidates/'.$sc['id'].'/abandon',array_replace($abandon_input,['digest'=>$ref_life['digest']]))->get_status()===409,
+        'PLA-012 uncertain ref cannot be hidden or closed before reconciliation');
     PLA_Source_Control::step($sc['id']);
     $published=ok(request('POST','/source-candidates/'.$sc['id'].'/reconcile',['project'=>$project]));
     $published_snapshot=PLA_GitHub_Studio::target($published['data']['published_snapshot'],$project);
     verify($published['state']==='published'&&$published_snapshot['data']['commit']===$candidate_commit&&$published_snapshot['data']['files'][0]['blob']===$edited_blob&&count($source_writes)===3,'PLA-012 reconcile exact ref and link new commit snapshot for Actions monitoring');
+    $pub_life=$lifecycle_lookup('source_candidate',$published['id']);
+    $pub_archive=ok(request('POST','/resource-lifecycle/'.$published['id'],array_replace($arch_args,['digest'=>$pub_life['digest']])));
+    verify($pub_archive['execution_state']==='published'&&PLA_Source_Control::target($published['id'],$project)['data']['published_snapshot']===$published_snapshot['id'],'PLA-001 published candidate keeps evidence links while hidden');
+    ok(request('POST','/resource-lifecycle/'.$published['id'],array_replace($restore_life,['digest'=>$pub_archive['digest']])));
+    PLA_Source_Control::step($published['id']);
+    verify(count($source_writes)===3&&PLA_Core::get($published['id'])['updated']===$published['updated'],'PLA-001 restore published candidate preserves timestamp and never writes GitHub');
     $run_branch=$published['data']['branch'];$discovery_mode='valid';$discovery_calls=0;
     $discovery_fixture=function($pre,$args,$url)use($git_repo,$git_repo_id,$candidate_commit,$run_branch,&$discovery_mode,&$discovery_calls){
         if(!str_starts_with($url,'https://api.github.com/repos/'.$git_repo.'/actions/runs?'))return $pre;
@@ -2085,6 +2123,19 @@ try {
     $repair_checked=ok(request('POST','/task-plan/'.$repair_task['id'].'/verify',['source'=>'Owner patch review, not a successful build','evidence'=>['reviewed_patch'=>true]]));
     $repair_signed=ok(request('POST','/task-plan/'.$repair_task['id'].'/signoff',['digest'=>$repair_checked['data']['signoff_digest'],'verified_evidence'=>true,'reason'=>'Reviewed patch, subsequent build not yet run']));
     verify(PLA_Source_Control::task_origin($repair_signed)['repair_depth']===1&&PLA_Self_Fix::MAX_DEPTH===3,'PLA-012 lineage carries bounded repair depth');
+    $build_path='/github-snapshots/'.$published_snapshot['id'].'/builds';
+    $observe=['project'=>$project,'run_id'=>982,'workflow'=>'.github/workflows/build.yml','confirm'=>true];
+    $build_life=$lifecycle_lookup('github_build',$failed_build['id']);
+    $build_arch=ok(request('POST','/resource-lifecycle/'.$failed_build['id'],array_replace($arch_args,['digest'=>$build_life['digest']])));
+    verify($build_arch['execution_state']==='completed'&&!in_array($failed_build['id'],array_column(ok(request('GET',$build_path,[],['project'=>$project])),'id'),true)&&
+        request('POST','/resource-lifecycle/'.$failed_build['id'],array_replace($restore_life,['digest'=>$build_arch['digest'],'project'=>$foreign_project]))->get_status()===404,
+        'PLA-001 build history hidden locally and scoped through parent snapshot');
+    $same_build=ok(request('POST',$build_path,$observe));
+    verify(PLA_Workspace::history_archived($same_build)&&$same_build['data']['history_archive']['revision']===1,'PLA-001 re-observing same run attempt preserves archive flag');
+    $failure_mode='rerun';$fresh_build=ok(request('POST',$build_path,$observe));
+    verify(!PLA_Workspace::history_archived($fresh_build)&&$fresh_build['data']['run_attempt']===2&&$fresh_build['data']['history_archive']['revision']===2&&
+        in_array($failed_build['id'],array_column(ok(request('GET',$build_path,[],['project'=>$project])),'id'),true)&&count($source_writes)===3,
+        'PLA-001 new remote attempt becomes visible without launching a workflow');
     remove_filter('pre_http_request',$failure_fixture,13);
     remove_filter('pre_http_request',$source_fixture,12);
     remove_filter('pre_http_request',$source_id_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
