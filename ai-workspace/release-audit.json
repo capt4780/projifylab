@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "08556ba2546bc73379eba287da81f93186dd2aa1",
+  "reviewed_baseline": "55ac0677aa40e4e8bb6aab780f6ddb4872da090d",
   "last_verified_ci": {
-    "run_id": 47639999137,
-    "commit": "08556ba2546bc73379eba287da81f93186dd2aa1",
+    "run_id": 47753851380,
+    "commit": "55ac0677aa40e4e8bb6aab780f6ddb4872da090d",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47639999137",
-    "note": "WordPress/MariaDB, Chromium, mock cloud, local recovery rehearsal. No live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47753851380",
+    "note": "CI #92 passed WordPress/MariaDB, upgrade, pure functions, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -162,7 +162,7 @@
       "id": "PLA-006",
       "name": "Unified Context",
       "status": "PARTIAL",
-      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, đồng bộ Drive, đọc archive phân trang, giải phóng bản sao cũ có xác minh và restore; trích đoạn Drive theo yêu cầu chat có consent, checksum, cache tạm và ref",
+      "implemented": "Bộ nhớ doanh nghiệp/dự án, embedding, đồng bộ Drive, đọc archive phân trang, giải phóng bản sao cũ có xác minh và restore; trích đoạn Drive theo yêu cầu chat có consent, checksum, cache tạm và ref; tìm kiếm archive phân trang theo dự án, cửa sổ trích dẫn theo từ khóa và đính kèm từ hội thoại khác sau khi đồng ý, xác minh phiên bản/checksum, chống thu hồi (CI #92)",
       "remaining": "Drive primary cho tất cả tầng bộ nhớ, retrieval tự động toàn kho và nghiệm thu Drive/backup thật",
       "checkpoints": [
         {
@@ -191,8 +191,8 @@
       "id": "PLA-007",
       "name": "Knowledge / Skills / Brand",
       "status": "PARTIAL",
-      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc",
-      "remaining": "Executable skill, mâu thuẫn, thư viện brand phiên bản đầy đủ",
+      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92)",
+      "remaining": "Mâu thuẫn đa nguồn, thư viện brand phiên bản đầy đủ; runtime hiện chỉ hỗ trợ tiêu chí JSON xác định, không chạy mã tùy ý",
       "checkpoints": [
         {
           "name": "Versioned scoped knowledge/skills and sources",
@@ -208,7 +208,8 @@
         },
         {
           "name": "Executable tested skills",
-          "status": "OPEN"
+          "status": "IMPLEMENTED",
+          "verification": "CI #92 success (47753851380): deterministic JSON criteria, positive/negative fixtures, integration and browser validation; tested skill pinned to task quality gate; no arbitrary code execution"
         },
         {
           "name": "Conflict detection and full versioned brand catalog",
