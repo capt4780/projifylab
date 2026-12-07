@@ -67,6 +67,30 @@ verify(array_column($state['project'],'id') === [$project] && array_column($stat
 verify(array_unique(array_column($state['agent'],'parent')) === [$enterprise], 'PLA-013 initial workforce is scoped');
 verify(request('GET','/items',[],['kind'=>'agent','parent'=>$project])->get_status() === 404, 'PLA-001 list endpoint checks parent kind');
 verify(request('PATCH','/node/'.$project,['team'=>[$foreign_agent['id']]])->get_status() === 422, 'PLA-001 cross-enterprise personnel assignment denied');
+// Version-pinned executable skill, deterministic test coverage, no external tool or input persistence.
+$skill=ok(request('POST','/records',['project'=>$project,'kind'=>'skill','title'=>'Runtime quality fixture','content'=>'Validate quality']));
+$rule=[['field'=>'quality','op'=>'min','value'=>80],['field'=>'approved','op'=>'equals','value'=>true]];
+$cases=[['input'=>['quality'=>90,'approved'=>true],'expected'=>[true,true]],['input'=>['quality'=>70,'approved'=>false],'expected'=>[false,false]]];
+$skill_setup=['project'=>$project,'version'=>1,'action'=>'configure','checks'=>$rule,'tests'=>$cases,'confirm'=>true];
+$runtime_path='/skill-runtime/'.$skill['id'];
+verify(request('POST',$runtime_path,array_replace($skill_setup,['project'=>$foreign_project]))->get_status()===404,'PLA-007 executable skill is project scoped');
+verify(request('POST',$runtime_path,array_replace($skill_setup,['confirm'=>false]))->get_status()===422,'PLA-007 owner confirmation required for executable skill');
+$wrong_cases=$cases;$wrong_cases[1]['expected']=[true,false];
+verify(request('POST',$runtime_path,array_replace($skill_setup,['tests'=>$wrong_cases]))->get_status()===422,'PLA-007 activation rejects failed tests');
+verify(request('POST',$runtime_path,array_replace($skill_setup,['tests'=>[$cases[0],$cases[0]]]))->get_status()===422,'PLA-007 activation requires positive and negative coverage for each rule');
+$skill=ok(request('POST',$runtime_path,$skill_setup));$runtime=$skill['data']['runtime'];
+verify($skill['data']['version']===2&&$runtime['test_count']===2,'PLA-007 verified contract is stored as a new skill version');
+$skill_run=['project'=>$project,'version'=>2,'action'=>'run','sha256'=>$runtime['sha256'],'input'=>['quality'=>95,'approved'=>true,'private'=>'Unstored runtime fixture']];
+verify(ok(request('POST',$runtime_path,$skill_run))['pass']===true,'PLA-007 executable skill runs deterministic rules');
+$failed_skill=ok(request('POST',$runtime_path,array_replace($skill_run,['input'=>['quality'=>90,'approved'=>'true']])));
+verify($failed_skill['pass']===false&&array_column($failed_skill['results'],'pass')===[true,false],'PLA-007 skill distinguishes strict JSON types');
+verify(!str_contains(wp_json_encode(PLA_Core::get($skill['id'])),'Unstored runtime fixture'),'PLA-007 skill execution does not persist raw evidence in record');
+verify(request('POST',$runtime_path,array_replace($skill_run,['sha256'=>str_repeat('0',64)]))->get_status()===409,'PLA-007 incorrect contract digest rejected');
+verify(request('POST',$runtime_path,$skill_setup)->get_status()===409,'PLA-007 stale configuration cannot overwrite current contract');
+$skill_edit=ok(request('POST','/records',['id'=>$skill['id'],'project'=>$project,'version'=>2,'kind'=>'skill','title'=>'Revised quality fixture','content'=>'Revised SOP']));
+verify($skill_edit['data']['version']===3&&!isset($skill_edit['data']['runtime'])&&request('POST',$runtime_path,$skill_run)->get_status()===409,
+    'PLA-007 revised SOP invalidates old executable contract and requires retest');
+
 $edited = ok(request('PATCH','/node/'.$agent['id'],['title'=>'Quality engineer','skills'=>"Review\nTests",'uuid'=>wp_generate_uuid4(),'code'=>'forged']));
 verify($edited['data']['uuid'] === $agent['data']['uuid'] && $edited['data']['code'] === $agent['data']['code'], 'PLA-003 immutable code and UUID');
 $next_agent = ok(request('POST','/agent',['enterprise'=>$enterprise,'role'=>'Second developer','group'=>'DEV']));

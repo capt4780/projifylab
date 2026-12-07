@@ -57,7 +57,7 @@ final class PLA_Advanced {
             $scope = $enterprise ? PLA_Core::get($enterprise) : null;
             $valid = $enterprise ? ($scope && $scope['kind']==='enterprise' && $scope['parent']===0 && $scope['state']==='active') : (bool)self::project($project);
             if (!$valid || ($id && (!$old || $old['parent'] !== $scope_id || $old['kind'] !== $kind))) return PLA_Core::err('Sai phạm vi bộ nhớ hoặc dự án.', 404);
-            if ($old && $kind==='memory' && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bộ nhớ đã thay đổi.',409);
+            if ($old && ($kind==='memory'||($kind==='skill'&&!empty($old['data']['runtime']))) && (int)($input['version']??0)!==(int)($old['data']['version']??0)) return PLA_Core::err('Phiên bản bộ nhớ đã thay đổi.',409);
             $title = PLA_Core::text($input['title'] ?? '', 200);
             $content = PLA_Core::text($input['content'] ?? '', 20000);
             $state = $input['state'] ?? 'active';

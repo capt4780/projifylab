@@ -220,6 +220,7 @@ final class PLA_Evolution {
             $data['version']=(int)($data['version']??0)+1;
         }
         $data[$field]=$value;
+        if($kind==='skill')unset($data['runtime']); // Revised SOP requires reconfiguration and tests.
         $data['last_evolution']=['proposal'=>$proposal,'action'=>$action];
         if(!PLA_Core::update($node['id'],$data))return PLA_Workspace::write_error();
         return PLA_Core::get($node['id']);

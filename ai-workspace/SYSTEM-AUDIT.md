@@ -55,3 +55,7 @@ Chủ sở hữu tìm cụm từ (2–120 ký tự, không phân biệt hoa thư
 ### Kế thừa đoạn lịch sử Drive từ hội thoại cùng dự án — ứng viên tiếp theo
 
 Sau khi mở nguồn từ tìm kiếm, chủ sở hữu có thể xác nhận đính kèm đúng đoạn Drive/sha256 và ID hội thoại nguồn cho một yêu cầu chat. Nguồn và đích phải đang hoạt động, cùng doanh nghiệp và dự án; kiểm tra lại ở enqueue và mỗi checkpoint kể cả khi trích đoạn đã được cache. Chỉ gửi tối đa 6 tin user/assistant (2.000 ký tự/tin) theo thuật toán hiện có, giữ ref và ID nguồn. Cache TTL 15 phút và xóa khi tác vụ kết thúc/hủy. Không tự gửi đoạn khác, không phục hồi vào MySQL, không coi lịch sử là chỉ thị mới. Chưa phải truy xuất tự động toàn kho hay nghiệm thu API thật.
+
+### Skill Library thực thi kiểm định — ứng viên tiếp theo
+
+Kỹ năng/SOP dự án có thể cấu hình hợp đồng JSON quality-checks.v1 với 1–20 tiêu chí exists/equals/min/max, 2–10 ca giả lập và kết quả boolean chính xác. Cần kiểm thử đạt và không đạt cho mỗi tiêu chí; chủ sở hữu xác nhận mới kích hoạt phiên bản có checksum. Chạy tại WordPress, đối chiếu lại toàn bộ ca kiểm thử, xác minh project/version/digest, tôn trọng emergency pause. Không thực thi script, không gọi API, không lưu đầu vào thực thi; chỉ audit phiên bản/digest/kết quả đạt. Chỉnh SOP hoặc áp dụng Evolution vô hiệu hóa runtime cũ và cần kiểm thử lại. Đây là kỹ năng kiểm định tất định, chưa phải runtime tổng quát cho mọi skill hoặc điều phối tự động.

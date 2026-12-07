@@ -297,12 +297,25 @@ async function checkLayout(page, label) {
         console.log('PASS PLA-UI workforce matrix editing and versioning');
         // Manual knowledge evolution with the real REST API, exact approval and rollback.
         const evoRecord=await rest(page,'records','POST',{project:started.projects[0],kind:'skill',title:'UI evolution fixture',content:'Original procedure',share_ai:false});
+        await rest(page,'records','POST',{project:started.projects[0],kind:'skill',title:'UI executable fixture',content:'Validate quality',share_ai:false});
         await page.setViewportSize({width:390,height:844});
         await page.reload();
         await page.locator('.composer').waitFor();
         await page.locator('.mobile-only').click();
         await page.locator('[data-act="nav"][data-id="knowledge"]').first().click();
         const evoRow=page.locator('.advanced-record').filter({hasText:'UI evolution fixture'});
+        await page.locator('.advanced-record').filter({hasText:'UI executable fixture'}).getByRole('button',{name:'Cấu hình kiểm định'}).click();
+        const skillDialog=page.getByRole('dialog');
+        await skillDialog.locator('#skill-runtime-configure input[name="confirm"]').check();
+        await skillDialog.getByRole('button',{name:'Kiểm thử và lưu phiên bản'}).click();
+        await skillDialog.locator('#skill-runtime-run').waitFor();
+        await checkLayout(page,'Executable skill mobile');
+        await skillDialog.getByRole('button',{name:'Chạy kiểm định'}).click();
+        await skillDialog.getByText('Đạt toàn bộ tiêu chí',{exact:true}).waitFor();
+        await skillDialog.locator('[name="input"]').fill('{"quality":50}');
+        await skillDialog.getByRole('button',{name:'Chạy kiểm định'}).click();
+        await skillDialog.getByText('Chưa đạt toàn bộ tiêu chí',{exact:true}).waitFor();
+        await page.keyboard.press('Escape');
         await evoRow.locator('[data-act="evo-open"]').click();
         const evoDialog=page.getByRole('dialog');
         await evoDialog.waitFor();

@@ -571,6 +571,7 @@ require_once __DIR__.'/media-timeline.php';
 require_once __DIR__.'/connectors.php';
 require_once __DIR__.'/objective-artifacts.php';
 require_once __DIR__.'/objective-tasks.php';
+require_once __DIR__.'/skill-runtime.php';
 require_once __DIR__.'/objective-parallel.php';
 require_once __DIR__.'/objective-tools.php';
 require_once __DIR__.'/workforce-assignment.php';
