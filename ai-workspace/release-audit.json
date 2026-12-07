@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "cc22b058a5db33af0a9f8a1f0ee01c223d347f69",
+  "reviewed_baseline": "5fe34c75682e57940b995ad1cb705fb3e2daf6cb",
   "last_verified_ci": {
-    "run_id": 47754573753,
-    "commit": "cc22b058a5db33af0a9f8a1f0ee01c223d347f69",
+    "run_id": 47755006729,
+    "commit": "5fe34c75682e57940b995ad1cb705fb3e2daf6cb",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47754573753",
-    "note": "CI #94 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47755006729",
+    "note": "CI #95 passed WordPress/MariaDB, upgrade, responsive Chromium, mock cloud, recovery and CI packaging; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -221,7 +221,7 @@
       "id": "PLA-008",
       "name": "Execution",
       "status": "PARTIAL",
-      "implemented": "Objective DAG, signed handoffs, pinned Drive versions, approved AI Drive/Office/code creation/revision, checkpoint, backoff; điều phối song song tùy chọn hai bản nháp văn bản độc lập cùng dự án, tiền đề hoàn tất, hai R khác nhau, không chạy tool (ứng viên CI)",
+      "implemented": "Objective DAG, signed handoffs, pinned Drive versions, approved AI Drive/Office/code creation/revision, checkpoint, backoff; điều phối song song tùy chọn hai bản nháp văn bản độc lập cùng dự án, tiền đề hoàn tất, hai R khác nhau, không chạy tool (ứng viên CI); lịch đến hạn có thứ tự, bỏ qua hội thoại bận, chống chạy dồn sau gián đoạn, pin phiên bản và chặn tác vụ nếu lịch thay đổi (CI #95)",
       "remaining": "Tích hợp mọi tool, tự động hóa lịch đầy đủ, concurrency và tải thật",
       "checkpoints": [
         {
