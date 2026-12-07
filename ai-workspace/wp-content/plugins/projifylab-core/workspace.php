@@ -363,7 +363,7 @@ final class PLA_Workspace {
         }));
     }
 
-    private const RESOURCE_KINDS = ['artifact','file','brand_asset'];
+    private const RESOURCE_KINDS = ['artifact','file','brand_asset','code_bundle'];
 
     private static function resource_summary(array $node):array {
         $data=$node['data'];
@@ -395,7 +395,7 @@ final class PLA_Workspace {
         $target=$x['state']??null;$reason=PLA_Core::text($x['reason']??'',400);$digest=$x['digest']??null;
         if(!in_array($target,['active','archived'],true)||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))
             return PLA_Core::err('Cần trạng thái, lý do, bản đối soát và xác nhận.',422);
-        $lock=match($node['kind']){'artifact'=>'artifact:'.$id,'file'=>'office:'.$project,'brand_asset'=>'brand-catalog:'.$project};
+        $lock=match($node['kind']){'artifact'=>'artifact:'.$id,'file'=>'office:'.$project,'brand_asset'=>'brand-catalog:'.$project,'code_bundle'=>'code-bundle:'.$project};
         return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
             $node=PLA_Core::get_for_update($id);
             if(!$node||$node['parent']!==$project||!in_array($node['kind'],self::RESOURCE_KINDS,true)||!PLA_Advanced::project($project))
@@ -405,6 +405,16 @@ final class PLA_Workspace {
             $data=$node['data'];
             if($node['kind']==='file'&&in_array($data['office_status']??'',['creating','writing'],true))
                 return PLA_Core::err('Tài liệu đang ghi hoặc chưa xác nhận trạng thái; không lưu trữ.',409);
+            if($node['kind']==='code_bundle'&&$target==='archived'){
+                global $wpdb;$table=PLA_Core::table();
+                $pending=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE parent=%d AND kind='code_revision' AND state='pending' LIMIT 1",$id));
+                if($wpdb->last_error)return self::write_error();
+                if($pending)return PLA_Core::err('Phiên bản mã đang ghi hoặc chưa đối soát; không lưu trữ.',409);
+                $json="IF(JSON_VALID(payload),payload,'{}')";
+                $candidate=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE parent=%d AND kind='source_candidate' AND state NOT IN ('published','rejected','failed') AND JSON_UNQUOTE(JSON_EXTRACT($json,'$.bundle'))=%d LIMIT 1",$project,$id));
+                if($wpdb->last_error)return self::write_error();
+                if($candidate)return PLA_Core::err('Ứng viên GitHub chưa hoàn tất hoặc chưa đối soát; không lưu trữ.',409);
+            }
             $data['lifecycle_revision']=(int)($data['lifecycle_revision']??0)+1;
             if(!PLA_Core::update($id,$data,$target)||!self::audit('resource.'.$target,$id,['kind'=>$node['kind'],'project'=>$project,'reason'=>$reason,'lifecycle_revision'=>$data['lifecycle_revision']]))
                 return self::write_error();

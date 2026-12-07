@@ -29,6 +29,7 @@ final class PLA_Self_Fix {
         $report=['build'=>$build['id'],'snapshot'=>$snap['id'],'candidate'=>$candidate['id'],'run'=>$b['run_id'],'attempt'=>$b['run_attempt'],
             'commit'=>$b['commit'],'workflow'=>$b['workflow'],'bundle'=>$d['bundle'],'version'=>$d['version'],'sha256'=>$d['bundle_sha'],
             'depth'=>$depth,'jobs'=>$jobs['jobs'],'listing'=>$jobs['listing']];
+        if(!empty($d['lifecycle_revision']))$report['lifecycle_revision']=$d['lifecycle_revision'];
         return ['report'=>$report,'digest'=>hash('sha256',wp_json_encode($report))];
     }
     static function diagnostics($r) {
@@ -44,6 +45,7 @@ final class PLA_Self_Fix {
         return $p['snapshot']===$snap['id']&&$p['candidate']===$candidate['id']&&$p['attempt']===$b['run_attempt']&&$p['run']===$b['run_id']&&
             $p['commit']===$b['commit']&&$p['workflow']===$b['workflow']&&$p['bundle']===$d['bundle']&&$p['version']===$d['version']&&$p['sha256']===$d['bundle_sha']&&$p['depth']===$depth&&
             ($data['code_pin']['bundle']??null)===$p['bundle']&&($data['code_pin']['version']??null)===$p['version']&&($data['code_pin']['sha256']??null)===$p['sha256']&&
+            ($data['code_pin']['lifecycle_revision']??0)===($p['lifecycle_revision']??0)&&($p['lifecycle_revision']??0)===($d['lifecycle_revision']??0)&&
             hash_equals(hash('sha256',wp_json_encode($p)),$repair['digest']??'');
     }
     static function current(array $data):bool {
@@ -77,11 +79,11 @@ final class PLA_Self_Fix {
             if(!hash_equals($report['digest'],$x['digest']))return PLA_Core::err('Báo cáo lỗi đã thay đổi; mở lại để duyệt.',409);
             $report['excerpt']=$excerpt;
             $p=$report['report'];$pin=PLA_Objective_Tools::pin($project,$p['bundle'],$p['version']);
-            if(is_wp_error($pin)||$pin['sha256']!==$p['sha256'])return PLA_Core::err('Gói mã đã thay đổi; không sửa nhầm phiên bản.',409);
+            if(is_wp_error($pin)||$pin['sha256']!==$p['sha256']||($pin['lifecycle_revision']??0)!==($p['lifecycle_revision']??0))return PLA_Core::err('Gói mã đã thay đổi; không sửa nhầm phiên bản.',409);
             $req=new WP_REST_Request('POST');$req->set_header('Content-Type','application/json');
             $req->set_body(wp_json_encode(['conversation'=>$parent['parent'],'title'=>'Self-Fix · Actions #'.$p['run'].' · lượt '.$p['depth'],
                 'raci'=>$parent['data']['raci'],'depends_on'=>[$parent['id']],'critical'=>!empty($parent['data']['critical']),
-                'auto_execute'=>true,'share_execution'=>true,'share_code'=>true,'code_target'=>['bundle'=>$p['bundle'],'version'=>$p['version']],
+                'auto_execute'=>true,'share_execution'=>true,'share_code'=>true,'code_target'=>['bundle'=>$p['bundle'],'version'=>$p['version'],'base_lifecycle'=>$p['lifecycle_revision']??0],
                 'instructions'=>'Phân tích báo cáo lỗi đã cấp quyền. Nếu có đủ bằng chứng, đề xuất sửa nội dung các tệp được chọn; nếu thiếu dữ liệu, nêu rõ. Không suy diễn đã build thành công.',
                 'criteria'=>[['field'=>'reviewed_patch','op'=>'equals','value'=>true]],'require_signoff'=>true]));
             return PLA_Objective_Tasks::create($req,$report,$key);

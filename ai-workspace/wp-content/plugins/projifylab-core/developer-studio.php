@@ -48,7 +48,12 @@ final class PLA_Developer_Studio {
         $project=(int)$r->get_param('project');
         if($r->get_method()==='POST')$project=(int)($r->get_json_params()['project']??0);
         if(!PLA_Advanced::project($project))return PLA_Core::err('Dự án không khả dụng.',404);
-        if($r->get_method()==='GET')return array_values(array_filter(PLA_Core::rows('code_bundle',$project,50),fn($n)=>$n['state']==='active'));
+        if($r->get_method()==='GET'){
+            global $wpdb;$table=PLA_Core::table();
+            $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE kind='code_bundle' AND parent=%d AND state='active' ORDER BY id DESC LIMIT 50",$project),ARRAY_A);
+            if($wpdb->last_error)return PLA_Workspace::write_error();
+            return array_map([PLA_Core::class,'row'],$rows?:[]);
+        }
         return self::save($project,0,$r->get_json_params()??[]);
     }
     static function bundle($r) {
@@ -70,7 +75,8 @@ final class PLA_Developer_Studio {
         if(($doc['format']??null)!=='projifylab.source.v1')return PLA_Core::err('Định dạng gói không hợp lệ.',422);
         $files=self::normalize($doc['files']??null);
         if(is_wp_error($files)||self::payload($files)!==$raw)return PLA_Core::err('Nội dung gói không hợp lệ.',422);
-        if(!self::target($n['id'],$n['parent']))return PLA_Core::err('Phạm vi đã thay đổi.',409);
+        $fresh=self::target($n['id'],$n['parent']);
+        if(!$fresh||($fresh['data']['lifecycle_revision']??0)!==($n['data']['lifecycle_revision']??0))return PLA_Core::err('Phạm vi đã thay đổi.',409);
         return ['bundle'=>$n,'version'=>$version,'sha256'=>$v['sha256'],'files'=>$files];
     }
     private static function read(string $token,string $file) {
@@ -80,11 +86,13 @@ final class PLA_Developer_Studio {
         $title=PLA_Core::text($x['title']??'',180);$key=$x['request_key']??null;$base=$x['base_version']??null;
         if(!$title||!is_string($key)||!wp_is_uuid($key,4)||!is_int($base)||$base<0||(!$id&&$base!==0))
             return PLA_Core::err('Cần tên, mã yêu cầu và phiên bản gốc hợp lệ.',422);
+        $life=$x['base_lifecycle']??0;
+        if(!is_int($life)||$life<0||(!$id&&$life!==0))return PLA_Core::err('Phiên bản vòng đời không hợp lệ.',422);
         $restore=$x['restore_version']??0;$snapshot=$x['source_snapshot']??0;
         if(!is_int($snapshot)||$snapshot<0||($restore&&$snapshot))return PLA_Core::err('Nguồn GitHub không hợp lệ.',422);
         if(!is_int($restore)||$restore<0||($restore&&(!$id||$restore>=$base||($x['confirm']??null)!==true)))
             return PLA_Core::err('Chọn phiên bản cũ và xác nhận khôi phục.',422);
-        return PLA_Workspace::locked('code-bundle:'.$project,function()use($project,$id,$title,$key,$base,$restore,$snapshot,$x,$authorize,$read_only){
+        return PLA_Workspace::locked('code-bundle:'.$project,function()use($project,$id,$title,$key,$base,$life,$restore,$snapshot,$x,$authorize,$read_only){
             global $wpdb;$table=PLA_Core::table();
             $scope=PLA_Advanced::project($project);if(!$scope)return PLA_Core::err('Dự án không khả dụng.',404);
             $node=$id?self::target($id,$project):null;
@@ -97,6 +105,7 @@ final class PLA_Developer_Studio {
                     $node=$old;$id=$old['id'];
                 }
             }
+            if($node&&($node['data']['lifecycle_revision']??0)!==$life)return PLA_Core::err('Gói mã đã lưu trữ hoặc khôi phục. Mở lại gói mã.',409);
             if($restore){$loaded=self::load($node,$restore);if(is_wp_error($loaded))return $loaded;$files=$loaded['files'];}
             else $files=self::normalize($x['files']??null);
             if(is_wp_error($files))return $files;
@@ -157,9 +166,9 @@ final class PLA_Developer_Studio {
             }
             if(is_wp_error($remote))return $remote;
             if(!is_string($remote)||!hash_equals($sha,hash('sha256',$remote)))return PLA_Core::err('Drive không xác nhận đúng nội dung; chưa tạo phiên bản.',409);
-            return PLA_Workspace::transaction(function()use($id,$project,$base,$title,$rev,$meta,$file,$sha,$key,$restore,$files,$origin){
+            return PLA_Workspace::transaction(function()use($id,$project,$base,$life,$title,$rev,$meta,$file,$sha,$key,$restore,$files,$origin){
                 $fresh=PLA_Core::get_for_update($id);
-                if(!$fresh||$fresh['kind']!=='code_bundle'||$fresh['state']!=='active'||$fresh['parent']!==$project||!PLA_Advanced::project($project)||$fresh['data']['version']!==$base)
+                if(!$fresh||$fresh['kind']!=='code_bundle'||$fresh['state']!=='active'||$fresh['parent']!==$project||!PLA_Advanced::project($project)||$fresh['data']['version']!==$base||($fresh['data']['lifecycle_revision']??0)!==$life)
                     return PLA_Core::err('Phạm vi hoặc phiên bản đã đổi.',409);
                 $data=$fresh['data'];$data['version']=$base+1;$data['file_count']=count($files);
                 $data['versions'][]=['version'=>$base+1,'drive_id'=>$file,'sha256'=>$sha,'title'=>$title,'request_key'=>$key,'restored_from'=>$restore,'github_origin'=>$origin,'verified_at'=>gmdate('c')];

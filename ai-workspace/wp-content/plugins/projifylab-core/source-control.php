@@ -54,6 +54,7 @@ final class PLA_Source_Control {
         $parts=[$d['project'],$d['bundle'],$d['version'],$d['bundle_sha'],$d['snapshot'],$d['repo'],$d['repo_id'],
             $d['base'],$d['base_tree'],$d['tree'],$d['commit'],$d['branch'],$d['expected']];
         if(isset($d['task_origin']))$parts[]=$d['task_origin'];
+        if(!empty($d['lifecycle_revision']))$parts[]=$d['lifecycle_revision'];
         return hash('sha256',wp_json_encode($parts));
     }
     static function endpoint($r) {
@@ -63,11 +64,18 @@ final class PLA_Source_Control {
         $bundle=$x['bundle']??null;$version=$x['version']??null;$key=$x['request_key']??null;
         if(($x['confirm']??null)!==true||!is_int($bundle)||!is_int($version)||$version<1||!is_string($key)||!wp_is_uuid($key,4))
             return PLA_Core::err('Cần phiên bản đã lưu và xác nhận tạo Git object trên sandbox riêng tư.',422);
-        return self::prepare($project,$bundle,$version,$key);
+        $life=$x['base_lifecycle']??0;
+        if(!is_int($life)||$life<0)return PLA_Core::err('Phiên bản vòng đời không hợp lệ.',422);
+        return self::prepare($project,$bundle,$version,$key,null,$life);
     }
-    static function prepare(int $project,int $bundle,int $version,string $key,?array $origin_task=null) {
+    static function prepare(int $project,int $bundle,int $version,string $key,?array $origin_task=null,int $life=0) {
+        // Use the same lock as code writes and lifecycle changes, before the source queue lock.
+        return PLA_Workspace::locked('code-bundle:'.$project,fn()=>self::prepare_locked($project,$bundle,$version,$key,$origin_task,$life));
+    }
+    private static function prepare_locked(int $project,int $bundle,int $version,string $key,?array $origin_task,int $life) {
         if(PLA_Advanced::cfg()['paused'])return PLA_Core::err('Đang dừng thực thi.',409);
         $node=PLA_Developer_Studio::target($bundle,$project);$v=null;
+        if(!$node||($node['data']['lifecycle_revision']??0)!==$life)return PLA_Core::err('Gói mã đã đổi vòng đời; cần xác nhận lại.',409);
         foreach($node['data']['versions']??[] as $entry)if($entry['version']===$version){$v=$entry;break;}
         $origin=$v['github_origin']??null;$snapshot=is_array($origin)?PLA_GitHub_Studio::target((int)$origin['snapshot'],$project):null;
         if(!$v||!$snapshot||!self::permitted_repo($snapshot['data'])||$origin['commit']!==$snapshot['data']['commit']||
@@ -76,12 +84,12 @@ final class PLA_Source_Control {
         $s=$snapshot['data'];
         foreach($s['files'] as $f)if(!self::safe_path($f['path'])||($f['mode']??null)!=='100644')
             return PLA_Core::err('Nguồn phải là file HTML/CSS/MD/TXT thường, không workflow. Chọn lại snapshot.',422);
-        return PLA_Workspace::locked('source-queue:'.$project,fn()=>PLA_Workspace::transaction(function()use($project,$bundle,$version,$key,$v,$snapshot,$s,$origin_task){
+        return PLA_Workspace::locked('source-queue:'.$project,fn()=>PLA_Workspace::transaction(function()use($project,$bundle,$version,$key,$v,$snapshot,$s,$origin_task,$life){
             global $wpdb;$table=PLA_Core::table();
             $old=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$project,$key),ARRAY_A));
             if($wpdb->last_error)return PLA_Workspace::write_error();
             if($old){
-                if($old['kind']!=='source_candidate'||$old['data']['bundle']!==$bundle||$old['data']['version']!==$version||$old['data']['bundle_sha']!==$v['sha256']||($old['data']['task_origin']??null)!==$origin_task)
+                if($old['kind']!=='source_candidate'||$old['data']['bundle']!==$bundle||$old['data']['version']!==$version||$old['data']['bundle_sha']!==$v['sha256']||($old['data']['task_origin']??null)!==$origin_task||($old['data']['lifecycle_revision']??0)!==$life)
                     return PLA_Core::err('Mã yêu cầu đã dùng cho phiên bản khác.',409);
                 return self::describe($old);
             }
@@ -91,6 +99,7 @@ final class PLA_Source_Control {
                 'repo'=>$s['repo'],'repo_id'=>$s['repo_id'],'base'=>$s['commit'],'base_tree'=>$s['tree'],
                 'branch'=>'pla-candidate-'.substr(hash('sha256',get_option('pla_install_uuid').':'.$project.':'.$key),0,24),
                 'stage'=>'tree','consent_by'=>get_current_user_id(),'consent_at'=>gmdate('c'),'production'=>'blocked'];
+            if($life)$d['lifecycle_revision']=$life;
             if($origin_task){
                 $d['task_origin']=$origin_task;
                 if(!self::task_valid($d))return PLA_Core::err('Nghiệm thu hoặc kết quả mã nguồn không còn khớp.',409);
@@ -133,7 +142,7 @@ final class PLA_Source_Control {
         // Deterministic UUID per signed output: retries cannot prepare duplicate candidates.
         $h=hash('sha256','pla-task-source:'.get_option('pla_install_uuid').':'.$id.':'.$origin['signoff'].':'.$origin['tool_approval']);
         $key=substr($h,0,8).'-'.substr($h,8,4).'-4'.substr($h,13,3).'-a'.substr($h,17,3).'-'.substr($h,20,12);
-        return self::prepare($task['data']['project'],$out['bundle'],$out['version'],$key,$origin);
+        return self::prepare($task['data']['project'],$out['bundle'],$out['version'],$key,$origin,$task['data']['code_pin']['lifecycle_revision']??0);
     }
     static function runs($r) {
         $id=(int)$r['id'];$project=(int)$r->get_param('project');$n=self::target($id,$project);
@@ -164,7 +173,7 @@ final class PLA_Source_Control {
     }
     static function source(array $d) {
         $snap=PLA_GitHub_Studio::target($d['snapshot'],$d['project']);$bundle=PLA_Developer_Studio::target($d['bundle'],$d['project']);
-        if(!$snap||!$bundle||$snap['data']['repo_id']!==$d['repo_id']||$snap['data']['commit']!==$d['base']||$snap['data']['tree']!==$d['base_tree'])
+        if(!$snap||!$bundle||($bundle['data']['lifecycle_revision']??0)!==($d['lifecycle_revision']??0)||$snap['data']['repo_id']!==$d['repo_id']||$snap['data']['commit']!==$d['base']||$snap['data']['tree']!==$d['base_tree'])
             return PLA_Core::err('Nguồn hoặc phạm vi đã thay đổi.',409);
         $loaded=PLA_Developer_Studio::load($bundle,$d['version']);if(is_wp_error($loaded))return $loaded;
         if(!hash_equals($d['bundle_sha'],$loaded['sha256']))return PLA_Core::err('Checksum phiên bản đã thay đổi.',409);

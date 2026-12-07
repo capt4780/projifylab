@@ -838,6 +838,31 @@ try {
     $export=ok(request('GET',$bundle_path.'/zip',[],['project'=>$project,'version'=>3]));
     $zip_bytes=base64_decode($export['base64'],true);$zip_tmp=wp_tempnam('test-src.zip');file_put_contents($zip_tmp,$zip_bytes);
     $zip=new ZipArchive();verify($zip->open($zip_tmp)===true&&$zip->numFiles===2&&$zip->getFromName('index.html')===$source_files[0]['content']&&hash('sha256',$zip_bytes)===$export['sha256'],'PLA-009 ZIP exports exact saved files');$zip->close();unlink($zip_tmp);
+    // Lifecycle uses the Studio write lock and leaves every verified Drive version intact.
+    $code_life=$lifecycle_lookup('code_bundle',$bundle['id']);
+    $code_path='/resource-lifecycle/'.$bundle['id'];
+    $code_archive=array_replace($arch_args,['digest'=>$code_life['digest']]);
+    $pending_revision=PLA_Core::create('code_revision',$bundle['id'],'Pending fixture',[],'pending');
+    verify(request('POST',$code_path,$code_archive)->get_status()===409,'PLA-001 source archive blocked while a revision is unconfirmed');
+    PLA_Core::update($pending_revision,[],'active');
+    $pending_candidate=PLA_Core::create('source_candidate',$project,'Pending fixture',['bundle'=>$bundle['id']],'awaiting_approval');
+    verify(request('POST',$code_path,$code_archive)->get_status()===409,'PLA-001 source archive blocked while a candidate is awaiting approval');
+    $wpdb->delete(PLA_Core::table(),['id'=>$pending_candidate]);
+    $source_uploads=$upload_attempts;
+    $code_archived=ok(request('POST',$code_path,$code_archive));
+    verify($code_archived['lifecycle_revision']===1&&!$lifecycle_lookup('code_bundle',$bundle['id'])&&
+        request('GET',$bundle_path,[],['project'=>$project])->get_status()===404&&
+        request('GET',$bundle_path.'/zip',[],['project'=>$project])->get_status()===404&&
+        is_wp_error(PLA_Objective_Tools::pin($project,$bundle['id'],3)),'PLA-001 archived source blocks read, ZIP and AI pin');
+    $code_restored=ok(request('POST',$code_path,array_replace($restore_life,['digest'=>$code_archived['digest']])));
+    $new_code=['project'=>$project,'title'=>'Source fixture','base_version'=>3,'files'=>$changed_source,'request_key'=>wp_generate_uuid4()];
+    verify($code_restored['lifecycle_revision']===2&&request('POST',$bundle_path,$new_code)->get_status()===409&&
+        request('POST',$code_path,$code_archive)->get_status()===409&&$upload_attempts===$source_uploads&&
+        ok(request('GET',$bundle_path,[],['project'=>$project,'version'=>1]))['files']===$source_read['files']&&
+        PLA_Objective_Tools::pin($project,$bundle['id'],3)['lifecycle_revision']===2,
+        'PLA-001 source restore retains history and rejects old edit and lifecycle requests');
+    $v4=ok(request('POST',$bundle_path,array_replace($new_code,['base_lifecycle'=>2])));
+    verify($v4['data']['version']===4&&$v4['data']['lifecycle_revision']===2&&$v4['data']['versions'][2]===$v3['data']['versions'][2],'PLA-009 fresh editor creates a new immutable revision after restore');
     $file_id=$v3['data']['versions'][2]['drive_id'];$drive_files[$file_id].='tampered';
     verify(request('GET',$bundle_path.'/zip',[],['project'=>$project,'version'=>3])->get_status()===409,'PLA-009 corrupt Drive source cannot be exported');
     remove_filter('pre_http_request',$source_id_fixture,21);
@@ -1335,6 +1360,15 @@ try {
     ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>false,'tool'=>'developer.revise_code_bundle']));
     PLA_Core::run($edit_revoked['id']);
     verify(PLA_Core::get($edit_revoked['id'])['state']==='interrupted'&&$upload_attempts===$edit_start+2,'PLA-014 revoking AI edit rights blocks write');
+    ok(request('POST','/agent/'.$agent['id'].'/tool-permission',['enabled'=>true,'tool'=>'developer.revise_code_bundle']));
+    $pre_archive_task=$make_edit($edit_plan,str_replace('44','46',$edit_draft2));$approve_native($pre_archive_task);
+    $before_life=$lifecycle_lookup('code_bundle',$bundle['id']);
+    $arch_ai=ok(request('POST','/resource-lifecycle/'.$bundle['id'],array_replace($arch_args,['digest'=>$before_life['digest']])));
+    ok(request('POST','/resource-lifecycle/'.$bundle['id'],array_replace($restore_life,['digest'=>$arch_ai['digest']])));
+    verify(!PLA_Objective_Tools::pin_valid(PLA_Core::get($pre_archive_task['id'])['data'])&&
+        request('POST','/task-plan',$edit_plan)->get_status()===409,'PLA-014 restored source invalidates prior AI grants and stale consent form');
+    PLA_Core::run($pre_archive_task['id']);
+    verify(PLA_Core::get($pre_archive_task['id'])['state']==='interrupted'&&$upload_attempts===$edit_start+2,'PLA-014 old approved AI edit cannot write after archive and restore');
     remove_filter('pre_http_request',$tool_drive_fixture,21);remove_filter('pre_http_request',$drive,20);delete_transient('pla_google_access');
     // AI plan proposals validate graph and live roster, then atomically create children only on approval.
     $plan_request=['conversation'=>$conversation,'goal'=>'Fixture multi-step project','share_planning'=>true];

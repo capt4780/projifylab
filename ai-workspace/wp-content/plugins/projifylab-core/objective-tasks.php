@@ -58,6 +58,7 @@ final class PLA_Objective_Tasks {
             if(!$auto||($data['share_code']??null)!==true||!is_array($target)||!is_int($target['bundle']??null)||!is_int($target['version']??null)||!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::EDIT))
                 return PLA_Core::err('Cần quyền sửa mã và đồng ý gửi đúng gói mã cho AI.',403);
             $code_pin=PLA_Objective_Tools::pin($project['id'],$target['bundle'],$target['version']);if(is_wp_error($code_pin))return $code_pin;
+            if(($target['base_lifecycle']??0)!==($code_pin['lifecycle_revision']??0))return PLA_Core::err('Gói mã đã đổi vòng đời; chọn lại trước khi cấp quyền.',409);
             if(!empty($data['allow_code_tool'])||!empty($data['allow_drive_tool'])||!empty($data['allow_office_tool']))return PLA_Core::err('Tác vụ sửa mã chỉ được dùng công cụ sửa đúng gói đã chọn.',422);
         }
         $allow_office_tool=$auto&&($data['allow_office_tool']??null)===true;

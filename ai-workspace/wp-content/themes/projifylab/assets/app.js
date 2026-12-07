@@ -319,7 +319,7 @@ async function objectiveForm(knowledge=null){
         <label class="checkline"><input type="checkbox" name="auto_execute" ${knowledge?'checked required':''}> AI tự tạo bản kết quả khi tiền đề đã hoàn tất (chỉ một nhân sự R)</label>
         ${area('Chỉ dẫn thực thi AI','instructions','','Mô tả đầu ra cụ thể cần tạo')}
         <label class="checkline"><input type="checkbox" name="receive_handoffs" ${knowledge?'disabled':''}> Cho phép nhận nội dung bàn giao đã công bố của các tiền đề trực tiếp và gửi tới OpenRouter. Không tự gửi bằng chứng.</label>
-        <label class="field">Gói mã cần AI sửa (chỉ chọn nếu sửa mã)<select name="code_target" ${knowledge?'disabled':''}><option value="">Không chọn</option>${bundles.map(n=>`<option value="${n.id}:${n.data.version}">${esc(n.title)} · v${n.data.version}</option>`).join('')}</select></label>
+        <label class="field">Gói mã cần AI sửa (chỉ chọn nếu sửa mã)<select name="code_target" ${knowledge?'disabled':''}><option value="">Không chọn</option>${bundles.map(n=>`<option value="${n.id}:${n.data.version}:${n.data.lifecycle_revision||0}">${esc(n.title)} · v${n.data.version}</option>`).join('')}</select></label>
         <label class="checkline"><input type="checkbox" name="share_code" ${knowledge?'disabled':''}> Đồng ý gửi toàn bộ nội dung phiên bản mã đã chọn (tối đa 16 KB) tới OpenRouter. Không chứa khóa API/mật khẩu; chỉ sửa nội dung tệp hiện có, không chọn công cụ tạo mới khác.</label>
         <label class="checkline"><input type="checkbox" name="allow_code_tool" ${knowledge?'disabled':''}> Cho phép R đề xuất gói mã Developer Studio (không chạy mã, không push GitHub; cần duyệt riêng).</label>
         <label class="checkline"><input type="checkbox" name="allow_office_tool" ${knowledge?'disabled':''}> Cho phép R đề xuất tạo Google Docs/Sheets/Slides (cần quyền Workspace của nhân sự và duyệt thao tác riêng).</label>
@@ -436,13 +436,13 @@ async function openTaskLifecycle(scope='project',state='active',before=0){
 async function openResourceLifecycle(kind='artifact',state='active',before=0){
     const project=pid;
     if(!project)return;
-    const labels={artifact:'Sản phẩm',file:'Tệp Drive',brand_asset:'Thương hiệu'};
+    const labels={artifact:'Sản phẩm',file:'Tệp Drive',brand_asset:'Thương hiệu',code_bundle:'Gói mã nguồn'};
     if(!labels[kind]||!['active','archived'].includes(state))throw Error('Phạm vi không hợp lệ.');
     const result=await api('resource-lifecycle?'+new URLSearchParams({project,kind,state,before}));
     if(pid!==project)return;
     const target=state==='active'?'archived':'active';
     show('Quản lý lưu trữ',`<div class="stack">
-        <small>Chỉ đổi trạng thái trong ProjifyLab, không xóa file hoặc phiên bản trên Drive. Khi lưu trữ, tài nguyên không được dùng cho tác vụ mới. Khôi phục có thể cho phép các tham chiếu đã được cấp quyền trước đó hoạt động lại; nội dung Drive vẫn cần xác minh khi sử dụng.</small>
+        <small>Chỉ đổi trạng thái trong ProjifyLab, không xóa file hoặc phiên bản trên Drive. Khi lưu trữ, tài nguyên không được dùng cho tác vụ mới. Khôi phục có thể cho phép các tham chiếu đã được cấp quyền trước đó hoạt động lại; nội dung Drive vẫn cần xác minh khi sử dụng. Riêng gói mã nguồn yêu cầu mở lại và cấp quyền chỉnh sửa mới sau khôi phục.</small>
         <div class="row wraprow">${Object.entries(labels).map(([k,label])=>btn(label,'resource-open','',kind===k?'primary':'outline',k+':'+state+':0')).join('')}</div>
         <div class="row wraprow">${['active','archived'].map(k=>btn(k==='active'?'Đang hoạt động':'Đã lưu trữ','resource-open','',state===k?'primary':'outline',kind+':'+k+':0')).join('')}</div>
         ${result.items.map(item=>`<article class="card"><strong>${esc(item.title)}</strong><small>#${item.id} · ${esc(item.category)} ${item.version?' · v'+item.version:''} · ${esc(item.office_status||'')}</small>
@@ -915,7 +915,7 @@ async function importGitHubSnapshot(id){
 async function codeBundles(){
     if(!pid){toast('Chọn dự án trước.');return;}
     const list=await api('code-bundles?project='+pid);
-    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small><div class="row wraprow">${btn('Tạo gói mã','code-new','plus','primary')}${btn('Nguồn GitHub & Build','github-snapshots','github','outline')}${btn('Ứng viên mã nguồn','source-candidates','git-branch','outline')}</div>${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
+    show('Developer Studio',`<div class="stack"><small>Gói mã nguồn UTF-8, tối đa 20 file và 512 KiB. Lưu trên Drive, không chạy mã trên hosting.</small><div class="row wraprow">${btn('Tạo gói mã','code-new','plus','primary')}${btn('Nguồn GitHub & Build','github-snapshots','github','outline')}${btn('Ứng viên mã nguồn','source-candidates','git-branch','outline')}${btn('Lưu trữ gói mã','resource-open','history','outline','code_bundle:active:0')}</div>${list.map(n=>`<article class="card"><strong>${esc(n.title)}</strong><small>v${n.data.version} · ${n.data.file_count||0} file</small>${n.data.version?btn('Mở gói mã','code-open','code','outline',n.id):'<p>Chưa xác minh phiên bản đầu tiên. Giữ bản nháp hoặc tạo gói mới.</p>'}</article>`).join('')||'<p>Chưa có gói mã.</p>'}</div>`);
 }
 function codeCapture(){
     const f=document.getElementById('code-form');if(!f||!codeDraft)return;
@@ -936,7 +936,7 @@ function codeEditor(){
 }
 async function codeOpen(id,version=0){
     const r=await api('code-bundles/'+id+'?project='+pid+'&version='+version);
-    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,viewed:r.version,versions:r.bundle.data.versions,origin:r.bundle.data.versions.find(v=>v.version===r.version)?.github_origin||null,files:r.files,selected:0,key:crypto.randomUUID()};
+    codeDraft={id:r.bundle.id,project:pid,title:r.bundle.title,base:r.bundle.data.version,life:r.bundle.data.lifecycle_revision||0,viewed:r.version,versions:r.bundle.data.versions,origin:r.bundle.data.versions.find(v=>v.version===r.version)?.github_origin||null,files:r.files,selected:0,key:crypto.randomUUID()};
     codeEditor();
 }
 function codePreview(){
@@ -1170,7 +1170,7 @@ case 'source-prepare':{
     const origin=d.versions.find(x=>x.version===v)?.github_origin;
     if(!origin||origin.exact_selected_files||!/-pla-sandbox$/i.test(origin.repo))throw Error('Cần bản lưu đã sửa từ repo -pla-sandbox; không dùng bản nháp chưa lưu.');
     if(!confirm('Cho phép tạo Git tree/commit từ bản lưu v'+v+' trong '+origin.repo+'? Chỉ file tĩnh đã chọn; chưa tạo nhánh. Không có bí mật trong mã nguồn.'))return true;
-    await api('source-candidates','POST',{project:d.project,bundle:d.id,version:v,request_key:crypto.randomUUID(),confirm:true});await openSourceCandidates(d.project);return true;
+    await api('source-candidates','POST',{project:d.project,bundle:d.id,version:v,base_lifecycle:d.life||0,request_key:crypto.randomUUID(),confirm:true});await openSourceCandidates(d.project);return true;
 }
 case 'source-publish':case 'source-reject':{
     const view=sourceCandidateView,n=view?.candidates.find(x=>x.id===Number(id));
@@ -1204,7 +1204,7 @@ case 'code-version-open':{
 case 'code-restore':{
     const d=codeDraft,v=Number(document.getElementById('code-version').value);
     if(v>=d.base||!confirm('Khôi phục phiên bản cũ thành phiên bản mới, bỏ bản nháp hiện tại?'))return true;
-    await api('code-bundles/'+d.id,'POST',{project:d.project,title:d.title,base_version:d.base,restore_version:v,confirm:true,request_key:crypto.randomUUID()});
+    await api('code-bundles/'+d.id,'POST',{project:d.project,title:d.title,base_version:d.base,base_lifecycle:d.life||0,restore_version:v,confirm:true,request_key:crypto.randomUUID()});
     await codeOpen(d.id);return true;
 }
 case 'code-zip':{
@@ -1637,7 +1637,7 @@ case 'github-build-form':{
 }
 case 'code-form':{
     codeCapture();const v=codeDraft;if(v.project!==pid)throw Error('Sai phạm vi dự án.');
-    const node=await api(v.id?'code-bundles/'+v.id:'code-bundles','POST',{project:v.project,title:v.title,base_version:v.base,files:v.files,request_key:v.key,source_snapshot:v.origin?.snapshot||0});
+    const node=await api(v.id?'code-bundles/'+v.id:'code-bundles','POST',{project:v.project,title:v.title,base_version:v.base,base_lifecycle:v.life||0,files:v.files,request_key:v.key,source_snapshot:v.origin?.snapshot||0});
     await codeOpen(node.id);toast('Đã xác minh phiên bản mã nguồn trên Drive.');return true;
 }
 case 'system-health-form':await openSystemHealth(Number(d.days));return true;
@@ -1715,7 +1715,7 @@ case 'objective-form':{
         raci:{R:form.getAll('R').map(Number),A:[Number(d.A)],V:d.V?[Number(d.V)]:[],C:form.getAll('C').map(Number),I:form.getAll('I').map(Number),S:form.getAll('S').map(Number)}};
     if(d.skill_ref){const [id,version,sha256]=d.skill_ref.split(':');payload.skill_ref={id:Number(id),version:Number(version),sha256};}
     const selectedKnowledge=JSON.parse(f.dataset.knowledge||'[]');if(selectedKnowledge.length){payload.knowledge_refs=selectedKnowledge;payload.share_knowledge=!!d.share_knowledge;}
-    if(d.code_target){const [bundle,version]=d.code_target.split(':').map(Number);payload.code_target={bundle,version};payload.share_code=!!d.share_code;}
+    if(d.code_target){const [bundle,version,base_lifecycle=0]=d.code_target.split(':').map(Number);payload.code_target={bundle,version,base_lifecycle};payload.share_code=!!d.share_code;}
     const task=await api('task-plan','POST',payload);
     await refresh();taskDetail(task.id);return true;
 }

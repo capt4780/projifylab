@@ -71,14 +71,16 @@ final class PLA_Objective_Tools {
             return PLA_Core::err('Chọn phiên bản hiện tại của gói mã cùng dự án (chưa đạt giới hạn).',409);
         $v=$node['data']['versions'][$version-1]??[];
         if(($v['version']??0)!==$version||!preg_match('/^[a-f0-9]{64}$/D',$v['sha256']??''))return PLA_Core::err('Phiên bản chưa xác minh.',409);
-        return ['bundle'=>$id,'version'=>$version,'sha256'=>$v['sha256'],'title'=>$v['title'],'snapshot'=>$v['github_origin']['snapshot']??0];
+        $pin=['bundle'=>$id,'version'=>$version,'sha256'=>$v['sha256'],'title'=>$v['title'],'snapshot'=>$v['github_origin']['snapshot']??0];
+        if(!empty($node['data']['lifecycle_revision']))$pin['lifecycle_revision']=$node['data']['lifecycle_revision'];
+        return $pin;
     }
     // Only the pinned base or the exact revision already committed by this intent may be current.
     static function pin_valid(array $data,bool $committed=false): bool {
         $p=$data['code_pin']??null;
         if(!$p||empty($data['share_code'])||!self::allowed((int)($data['raci']['R'][0]??0),self::EDIT))return false;
         $n=PLA_Developer_Studio::target($p['bundle'],$data['project']);
-        if(!$n)return false;
+        if(!$n||($n['data']['lifecycle_revision']??0)!==($p['lifecycle_revision']??0))return false;
         $v=$n['data']['versions'][$p['version']-1]??[];
         if(($v['version']??0)!==$p['version']||($v['sha256']??'')!==$p['sha256']||($v['title']??'')!==$p['title']||($v['github_origin']['snapshot']??0)!==$p['snapshot'])return false;
         if($n['data']['version']===$p['version'])return true;
@@ -298,7 +300,7 @@ final class PLA_Objective_Tools {
             }
         }
         $bundle=PLA_Developer_Studio::save($data['project'],$target['bundle']??0,['title'=>$p['title'],'base_version'=>$base,'request_key'=>$intent['request_key'],
-            'source_snapshot'=>$target['snapshot']??0,'files'=>json_decode($data['draft'],true)],$guard,$read_only);
+            'base_lifecycle'=>$target['lifecycle_revision']??0,'source_snapshot'=>$target['snapshot']??0,'files'=>json_decode($data['draft'],true)],$guard,$read_only);
         if(is_wp_error($bundle)){self::fail($id,$data,$bundle,true);return;}
         $v=$bundle['data']['versions'][$base]??[];
         if(($v['request_key']??'')!==$intent['request_key']||($v['sha256']??'')!==$p['content_sha256']||($v['version']??0)!==$base+1){
