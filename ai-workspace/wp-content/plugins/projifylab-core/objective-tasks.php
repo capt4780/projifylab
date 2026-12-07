@@ -36,9 +36,18 @@ final class PLA_Objective_Tasks {
         if (!$racivs['R'] || count($racivs['A']) !== 1 || ($critical && (count($racivs['V']) !== 1 || array_intersect($racivs['V'], $racivs['R'])))) {
             return PLA_Core::err('Cần ít nhất một R, đúng một A và V độc lập cho tác vụ quan trọng.', 422);
         }
-        $criteria = self::criteria($data['criteria'] ?? null);
-        if (is_wp_error($criteria)) return $criteria;
         $auto=($data['auto_execute']??null)===true;
+        $skill_ref=null;
+        if(array_key_exists('skill_ref',$data)&&$data['skill_ref']!==null){
+            $skill=PLA_Skill_Runtime::resolve($project['id'],$data['skill_ref'],$auto||$critical);
+            if(is_wp_error($skill))return $skill;
+            if(isset($data['criteria'])&&$data['criteria']!==$skill['checks'])
+                return PLA_Core::err('Không thể thay tiêu chí đã khóa của kỹ năng đã chọn.',422);
+            $criteria=$skill['checks'];$skill_ref=$skill['ref'];
+        }else{
+            $criteria=self::criteria($data['criteria']??null);
+            if(is_wp_error($criteria))return $criteria;
+        }
         $instructions=PLA_Core::text($data['instructions']??'',4000);
         if($auto&&(!$instructions||count($racivs['R'])!==1))return PLA_Core::err('Tự thực thi cần chỉ dẫn cụ thể và đúng một R.',422);
         if($auto&&(($data['share_execution']??null)!==true||!PLA_Workspace::allows_ai($enterprise)||!PLA_Core::secret('openrouter_key')))
@@ -67,11 +76,11 @@ final class PLA_Objective_Tasks {
             if(is_wp_error($knowledge))return $knowledge;
         }
         $require_signoff=$auto||$critical||!empty($racivs['S'])||($data['require_signoff']??null)===true;
-        $result=PLA_Workspace::transaction(function () use ($conversation, $project, $enterprise, $title, $dependency_ids, $racivs, $criteria, $critical, $require_signoff, $auto, $instructions, $receive_handoffs, $receive_artifacts, $allow_drive_tool, $allow_office_tool, $allow_code_tool,$code_pin,$repair,$request_key,$knowledge_refs) {
+        $result=PLA_Workspace::transaction(function () use ($conversation, $project, $enterprise, $title, $dependency_ids, $racivs, $criteria, $critical, $require_signoff, $auto, $instructions, $receive_handoffs, $receive_artifacts, $allow_drive_tool, $allow_office_tool, $allow_code_tool,$code_pin,$repair,$request_key,$knowledge_refs,$skill_ref) {
             $id = PLA_Core::create('task', $conversation['id'], $title, [
                 'type'=>'objective', 'project'=>$project['id'], 'enterprise'=>$enterprise['id'],
                 'depends_on'=>$dependency_ids, 'raci'=>$racivs, 'critical'=>$critical,
-                'checks'=>$criteria, 'attempts'=>[], 'require_signoff'=>$require_signoff,
+                'checks'=>$criteria, 'skill_ref'=>$skill_ref, 'attempts'=>[], 'require_signoff'=>$require_signoff,
                 'knowledge_refs'=>$knowledge_refs, 'auto_execute'=>$auto, 'receive_handoffs'=>$receive_handoffs, 'receive_artifacts'=>$receive_artifacts, 'allow_drive_tool'=>$allow_drive_tool, 'allow_office_tool'=>$allow_office_tool, 'allow_code_tool'=>$allow_code_tool,'code_pin'=>$code_pin,'share_code'=>(bool)$code_pin,'repair'=>$repair, 'instructions'=>$auto?$instructions:'', 'stage'=>$auto?'waiting_dependencies':'planned',
             ], $auto?'waiting':'planned',$request_key);
             if (!$id || !PLA_Workspace::audit('task.planned', $id)) return PLA_Workspace::write_error();
@@ -100,6 +109,14 @@ final class PLA_Objective_Tasks {
                     $d=$task['data'];$d['error']='Ma trận quyền dự án đã thay đổi; cần phân công lại.';
                     if(!PLA_Core::update($id,$d,'failed')||!PLA_Workspace::audit('objective.permission_blocked',$id))return PLA_Workspace::write_error();
                     return false;
+                }
+                if($scope&&!empty($task['data']['skill_ref'])){
+                    $skill=PLA_Skill_Runtime::resolve($scope[1]['id'],$task['data']['skill_ref'],true);
+                    if(is_wp_error($skill)||$skill['checks']!==$task['data']['checks']){
+                        $d=$task['data'];$d['error']='Kỹ năng kiểm định đã đổi hoặc mất quyền; cần lập tác vụ mới.';
+                        if(!PLA_Core::update($id,$d,'failed')||!PLA_Workspace::audit('objective.skill_blocked',$id))return PLA_Workspace::write_error();
+                        return false;
+                    }
                 }
                 $chain=self::validate_execution($task);
                 if(is_wp_error($chain)||!PLA_Workspace::allows_ai($chain[2])||!PLA_Core::secret('openrouter_key'))return false;
@@ -350,6 +367,11 @@ final class PLA_Objective_Tasks {
         $chain=PLA_Core::chain($task['parent']);
         if(!$chain) return PLA_Core::err('Phạm vi tác vụ không còn hiệu lực.',404);
         $data=$task['data'];$project=$chain[1]['id'];
+        if(!empty($data['skill_ref'])){
+            $skill=PLA_Skill_Runtime::resolve($project,$data['skill_ref'],!empty($data['auto_execute'])||!empty($data['critical']));
+            if(is_wp_error($skill)||$skill['checks']!==$data['checks'])
+                return PLA_Core::err('Kỹ năng kiểm định đã đổi hoặc mất quyền; cần lập tác vụ mới.',409);
+        }
         $roster=array_column(PLA_Advanced::roster($chain[1],$chain[2]),'id');
         foreach(['R','A','C','I','V','S'] as $role) {
             if(array_diff((array)($data['raci'][$role]??[]),$roster)) return PLA_Core::err('Nhân sự được phân công không còn trong đội dự án.',409);
@@ -364,9 +386,11 @@ final class PLA_Objective_Tasks {
         return $chain;
     }
     static function evidence_digest(int $id,array $data): string {
-        return hash('sha256',wp_json_encode(['task'=>$id,'project'=>$data['project'],'checks'=>$data['checks'],
+        $payload=['task'=>$id,'project'=>$data['project'],'checks'=>$data['checks'],
             'raci'=>$data['raci'],'depends_on'=>$data['depends_on'],'critical'=>$data['critical'],
-            'attempt'=>end($data['attempts']),'attempt_count'=>count($data['attempts'])]));
+            'attempt'=>end($data['attempts']),'attempt_count'=>count($data['attempts'])];
+        if(!empty($data['skill_ref']))$payload['skill_ref']=$data['skill_ref'];
+        return hash('sha256',wp_json_encode($payload));
     }
     static function signoff_digest(int $id,array $data): string {
         return hash('sha256',wp_json_encode(['evidence'=>self::evidence_digest($id,$data),'review'=>$data['review']??null]));

@@ -49,6 +49,25 @@ final class PLA_Skill_Runtime {
         return $contract+['sha256'=>$digest,'test_count'=>count($tests)];
     }
 
+    // Reference only the current active tested version; never include fixture data in AI prompts.
+    static function resolve(int $project,$ref,bool $share_ai=false) {
+        if(!is_array($ref)||!is_int($ref['id']??null)||!is_int($ref['version']??null)||
+            !is_string($ref['sha256']??null)||!preg_match('/^[a-f0-9]{64}$/D',$ref['sha256']))
+            return PLA_Core::err('Tham chiếu kỹ năng không hợp lệ.',422);
+        $scope=PLA_Advanced::project($project);$node=PLA_Core::get($ref['id']);
+        if(!$scope||!$node||$node['kind']!=='skill'||$node['parent']!==$project||$node['state']!=='active')
+            return PLA_Core::err('Kỹ năng không thuộc dự án hoặc không hoạt động.',404);
+        if($share_ai&&empty($node['data']['share_ai']))return PLA_Core::err('Kỹ năng chưa cho phép gửi tiêu chí đến AI.',403);
+        $runtime=$node['data']['runtime']??null;
+        if((int)($node['data']['version']??0)!==$ref['version']||!is_array($runtime)||
+            !is_string($runtime['sha256']??null)||!hash_equals($runtime['sha256'],$ref['sha256']))
+            return PLA_Core::err('Phiên bản kỹ năng không còn hiệu lực.',409);
+        $verified=self::validate($runtime['checks']??null,$runtime['tests']??null);
+        if(is_wp_error($verified)||!hash_equals($verified['sha256'],$ref['sha256']))
+            return PLA_Core::err('Kiểm thử kỹ năng không còn khớp hợp đồng.',409);
+        return ['ref'=>['id'=>$node['id'],'version'=>$ref['version'],'sha256'=>$ref['sha256']],'checks'=>$verified['checks']];
+    }
+
     static function endpoint($request) {
         $id=(int)$request['id'];$input=$request->get_json_params()??[];
         $project=$input['project']??null;$version=$input['version']??null;$action=$input['action']??'';

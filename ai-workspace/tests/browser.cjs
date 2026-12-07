@@ -315,6 +315,7 @@ async function checkLayout(page, label) {
         await skillDialog.locator('[name="input"]').fill('{"quality":50}');
         await skillDialog.getByRole('button',{name:'Chạy kiểm định'}).click();
         await skillDialog.getByText('Chưa đạt toàn bộ tiêu chí',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>document.activeElement?.id),'skill-runtime-result');
         await page.keyboard.press('Escape');
         await evoRow.locator('[data-act="evo-open"]').click();
         const evoDialog=page.getByRole('dialog');

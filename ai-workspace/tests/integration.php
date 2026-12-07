@@ -87,9 +87,23 @@ verify($failed_skill['pass']===false&&array_column($failed_skill['results'],'pas
 verify(!str_contains(wp_json_encode(PLA_Core::get($skill['id'])),'Unstored runtime fixture'),'PLA-007 skill execution does not persist raw evidence in record');
 verify(request('POST',$runtime_path,array_replace($skill_run,['sha256'=>str_repeat('0',64)]))->get_status()===409,'PLA-007 incorrect contract digest rejected');
 verify(request('POST',$runtime_path,$skill_setup)->get_status()===409,'PLA-007 stale configuration cannot overwrite current contract');
+$skill_pin=['id'=>$skill['id'],'version'=>2,'sha256'=>$runtime['sha256']];
+$skill_plan=['conversation'=>$conversation,'title'=>'Skill-backed task fixture','raci'=>['R'=>[$agent['id']],'A'=>[$other_agent['id']]],'skill_ref'=>$skill_pin];
+verify(request('POST','/task-plan',array_replace($skill_plan,['criteria'=>[['field'=>'quality','op'=>'min','value'=>0]]]))->get_status()===422,
+    'PLA-007 skill-pinned tasks reject overridden criteria');
+verify(request('POST','/task-plan',array_replace($skill_plan,['auto_execute'=>true]))->get_status()===403,
+    'PLA-014 nonshared executable skill cannot send check criteria to AI');
+$skill_task=ok(request('POST','/task-plan',$skill_plan));
+verify($skill_task['data']['skill_ref']===$skill_pin&&$skill_task['data']['checks']===$rule,'PLA-007 task pins exact tested skill contract');
+$skill_verified=ok(request('POST','/task-plan/'.$skill_task['id'].'/verify',['source'=>'Synthetic fixture','evidence'=>['quality'=>90,'approved'=>true]]));
+verify($skill_verified['data']['gate']==='passed_objective_checks','PLA-007 skill criteria operate in task Quality Gate');
+$stale_skill_task=ok(request('POST','/task-plan',array_replace($skill_plan,['title'=>'Stale skill task fixture'])));
 $skill_edit=ok(request('POST','/records',['id'=>$skill['id'],'project'=>$project,'version'=>2,'kind'=>'skill','title'=>'Revised quality fixture','content'=>'Revised SOP']));
 verify($skill_edit['data']['version']===3&&!isset($skill_edit['data']['runtime'])&&request('POST',$runtime_path,$skill_run)->get_status()===409,
     'PLA-007 revised SOP invalidates old executable contract and requires retest');
+verify(request('POST','/task-plan/'.$stale_skill_task['id'].'/verify',['source'=>'Synthetic fixture','evidence'=>['quality'=>90,'approved'=>true]])->get_status()===409,
+    'PLA-007 obsolete skill pin cannot certify new evidence');
+
 
 $edited = ok(request('PATCH','/node/'.$agent['id'],['title'=>'Quality engineer','skills'=>"Review\nTests",'uuid'=>wp_generate_uuid4(),'code'=>'forged']));
 verify($edited['data']['uuid'] === $agent['data']['uuid'] && $edited['data']['code'] === $agent['data']['code'], 'PLA-003 immutable code and UUID');

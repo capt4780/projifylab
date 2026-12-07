@@ -63,3 +63,7 @@ Kỹ năng/SOP dự án có thể cấu hình hợp đồng JSON quality-checks.
 ### Nén ngữ cảnh trích xuất có vị trí nguồn — ứng viên tiếp theo
 
 Khi đính kèm một đoạn Drive, xếp hạng toàn bộ văn bản tin nhắn theo cụm truy vấn chính xác (tối đa 120 ký tự), tối đa 12 từ khóa và độ mới. Trích nguyên văn cửa sổ tối đa 2.000 ký tự quanh vị trí khớp, thay vì chỉ cắt đầu tin; giữ vị trí bắt đầu và độ dài văn bản gốc để biết phần bị cắt. Vẫn tối đa 6 tin và một đoạn Drive cho mỗi yêu cầu, không tổng hợp giả định thành dữ kiện. Đây là nén trích xuất cục bộ, chưa phải tóm tắt ngữ nghĩa tự động toàn bộ kho.
+
+### Kỹ năng kiểm định gắn với Quality Gate — ứng viên tiếp theo
+
+Tác vụ có thể chọn đúng kỹ năng kiểm định đang hoạt động bằng ID, phiên bản, checksum; máy chủ chạy lại test suite và lấy criteria từ hợp đồng, từ chối thay riêng tiêu chí. Tự thực thi/kiểm định AI quan trọng chỉ dùng kỹ năng cho phép chia sẻ; chỉ gửi criteria, không gửi fixture. Kiểm tra lại ở dispatch, thực thi, kiểm định, công cụ và nghiệm thu. Kỹ năng đổi hay mất quyền sẽ chặn luồng cũ; hồ sơ nghiệm thu gắn skill_ref. Không tự nâng quyền.
