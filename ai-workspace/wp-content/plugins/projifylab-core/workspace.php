@@ -13,6 +13,7 @@ final class PLA_Workspace {
     static function register() {
         PLA_Core::route('/task/(?P<id>\d+)', 'GET,PATCH', [self::class, 'task']);
         PLA_Core::route('/setup-draft', 'GET,POST,DELETE', [self::class, 'draft']);
+        PLA_Core::route('/setup-draft-history','GET,POST',[self::class,'draft_history']);
         PLA_Core::route('/agent', 'POST', [self::class, 'add_agent']);
         PLA_Core::route('/items', 'GET', [self::class, 'items']);
         PLA_Core::route('/task-lifecycle', 'GET', [self::class, 'task_inventory']);
@@ -20,6 +21,7 @@ final class PLA_Workspace {
         PLA_Core::route('/task-lifecycle/(?P<id>\d+)/close', 'POST', [self::class, 'meeting_close']);
         PLA_Core::route('/role-benchmark-history', 'GET', [self::class, 'benchmark_history']);
         PLA_Core::route('/role-benchmark-history/(?P<id>\d+)', 'POST', [self::class, 'benchmark_transition']);
+        PLA_Core::route('/model-observation-history','GET',[self::class,'observation_history']);
         PLA_Core::route('/special-history', 'GET', [self::class, 'special_history']);
         PLA_Core::route('/special-history/(?P<id>\d+)', 'POST', [self::class, 'special_transition']);
         PLA_Core::route('/resource-lifecycle', 'GET', [self::class, 'resource_list']);
@@ -257,6 +259,7 @@ final class PLA_Workspace {
         }
         return self::locked('task:' . $id, fn() => self::transaction(function () use ($id) {
             $current = PLA_Core::get($id);
+            if(self::task_archived($current))return PLA_Core::err('Khôi phục hiển thị trước khi thay đổi tác vụ.',409);
             if ($current['state'] === 'cancelled' || $current['state'] === 'cancelling') return $current;
             $allowed=in_array($current['data']['type']??'',['objective','objective_plan'],true)?['waiting','planned','needs_review','queued','running','failed','interrupted']:['queued','running'];
             if (!in_array($current['state'], $allowed, true)) return PLA_Core::err('Tác vụ đã kết thúc.', 409);
@@ -295,14 +298,37 @@ final class PLA_Workspace {
             $draft = PLA_Core::rows('setup_draft', 0, 1)[0] ?? null;
             if ($r->get_method() === 'GET') return ['draft' => $draft && $draft['state'] === 'active' ? $draft['data'] : null];
             if ($r->get_method() === 'DELETE') {
-                if ($draft && !PLA_Core::update($draft['id'], [], 'trash')) return self::write_error();
+                if ($draft && $draft['state']==='active' && !PLA_Core::update($draft['id'], $draft['data'], 'archived')) return self::write_error();
                 return ['draft' => null];
             }
             $data = $r->get_json_params();
             if (!is_array($data) || strlen(wp_json_encode($data)) > 256000) return PLA_Core::err('Bản nháp vượt giới hạn.', 413);
-            $saved = $draft ? PLA_Core::update($draft['id'], $data, 'active') : PLA_Core::create('setup_draft', 0, 'Thiết lập doanh nghiệp', $data);
+            $saved = $draft && $draft['state']==='active' ? PLA_Core::update($draft['id'], $data, 'active') : PLA_Core::create('setup_draft', 0, 'Thiết lập doanh nghiệp', $data);
             return $saved ? ['draft' => $data] : self::write_error();
         });
+    }
+
+    private static function draft_digest(array $d):string {
+        return hash('sha256',wp_json_encode([$d['id'],$d['state'],$d['data']]));
+    }
+    static function draft_history($r) {
+        if($r->get_method()==='GET'){
+            global $wpdb;$table=PLA_Core::table();$before=max(0,(int)$r->get_param('before'));
+            $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE parent=0 AND kind='setup_draft' AND state IN ('archived','consumed') AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 51",$before,$before),ARRAY_A);
+            if(!is_array($rows))return self::write_error();
+            $items=array_map(function($row){$d=PLA_Core::row($row);return ['id'=>$d['id'],'state'=>$d['state'],'name'=>PLA_Core::text($d['data']['name']??'',200),'updated'=>$d['updated'],'digest'=>self::draft_digest($d)];},array_slice($rows,0,50));
+            return ['items'=>$items,'next'=>count($rows)>50?end($items)['id']:null];
+        }
+        $x=$r->get_json_params()??[];$id=(int)($x['id']??0);$digest=$x['digest']??null;
+        if(($x['confirm']??null)!==true||!is_string($digest))return PLA_Core::err('Cần xác nhận bản nháp.',422);
+        return self::locked('setup',fn()=>self::transaction(function()use($id,$digest){
+            $old=PLA_Core::get_for_update($id);$latest=PLA_Core::rows('setup_draft',0,1)[0]??null;
+            if(!$old||$old['kind']!=='setup_draft'||$old['parent']!==0||$old['state']!=='archived'||!hash_equals(self::draft_digest($old),$digest)||($latest&&$latest['state']==='active'))return PLA_Core::err('Bản nháp đã đổi, đã sử dụng hoặc đang có bản nháp mới.',409);
+            $d=$old['data'];$d['ai_allowed']=false;unset($d['approved']);
+            $new=PLA_Core::create('setup_draft',0,'Thiết lập doanh nghiệp',$d,'active');
+            if(!$new||!self::audit('setup.draft_restored',$new,['source'=>$id,'consent_reset'=>true]))return self::write_error();
+            return ['draft'=>$d,'id'=>$new];
+        }));
     }
 
     // Archive is a presentation flag, not an execution state. Never break a completed dependency.
@@ -311,26 +337,26 @@ final class PLA_Workspace {
     }
     static function task_archivable(array $task):bool {
         $d=$task['data'];$state=$task['state'];
-        if(($d['type']??'')==='meeting'){
-            if(!in_array($state,['done','failed','cancelled','interrupted'],true))return false;
-            if(self::meeting_needs_ack($task))return !empty($d['interruption_ack']['actor']);
-            return true;
-        }
-        if(!empty($d['uncertain'])||($d['parallel_status']??'')==='dispatching'||($state==='cancelled'&&!empty($d['tool_intent'])&&empty($d['tool_result'])))return false;
-        if(($d['type']??'')==='workflow')
-            return in_array($state,['done','failed'],true)&&($d['github_status']??'')==='completed'&&!empty($d['run_id']);
-        return in_array($state,['done','cancelled'],true);
+        $type=$d['type']??'';
+        if($type==='workflow'&&!empty($d['run_id']))return in_array($state,['done','failed'],true)&&($d['github_status']??'')==='completed';
+        if(!in_array($type,['chat','cloud','objective','objective_plan','meeting','benchmark','workflow'],true)||!in_array($state,['done','failed','cancelled','interrupted'],true))return false;
+        if($state==='done'&&(!empty($d['uncertain'])||($d['parallel_status']??'')==='dispatching'))return false;
+        if(self::task_needs_ack($task))return !empty($d['interruption_ack']['actor']);
+        return in_array($state,['done','failed','cancelled'],true);
     }
-    private static function meeting_needs_ack(array $task):bool {
-        $d=$task['data'];
-        return ($d['type']??'')==='meeting'&&in_array($task['state'],['failed','cancelled','interrupted'],true)&&
-            ($task['state']==='interrupted'||!empty($d['uncertain'])||!empty($d['intent'])||count(array_filter($d['parallel_batches']??[],fn($b)=>in_array($b['status']??'',['dispatching','uncertain'],true)))>0);
+    private static function task_needs_ack(array $task):bool {
+        $d=$task['data'];$type=$d['type']??'';
+        if(!in_array($type,['chat','cloud','objective','objective_plan','meeting','benchmark','workflow'],true)||!in_array($task['state'],['failed','cancelled','interrupted'],true))return false;
+        if($type==='workflow'&&!empty($d['run_id']))return false;
+        return $task['state']==='interrupted'||!empty($d['uncertain'])||($d['parallel_status']??'')==='dispatching'||
+            (!empty($d['tool_intent'])&&empty($d['tool_result']))||($type==='workflow'&&empty($d['run_id']))||
+            ($type==='meeting'&&(!empty($d['intent'])||count(array_filter($d['parallel_batches']??[],fn($b)=>in_array($b['status']??'',['dispatching','uncertain'],true)))>0));
     }
     private static function task_summary(array $task):array {
         $d=$task['data'];$archived=self::task_archived($task);
         return ['id'=>$task['id'],'title'=>$task['title'],'state'=>$task['state'],'type'=>$d['type']??'',
             'parent'=>$task['parent'],'updated'=>$task['updated'],'archived'=>$archived,'can_archive'=>self::task_archivable($task),
-            'can_close'=>self::meeting_needs_ack($task)&&!$archived&&empty($d['interruption_ack']),
+            'can_close'=>self::task_needs_ack($task)&&!$archived&&empty($d['interruption_ack']),
             'revision'=>(int)($d['task_archive']['revision']??0),
             'digest'=>hash('sha256',wp_json_encode([$task['id'],$task['parent'],$task['state'],$task['title'],$d]))];
     }
@@ -383,14 +409,14 @@ final class PLA_Workspace {
     static function meeting_close($r) {
         $id=(int)$r['id'];$x=$r->get_json_params()??[];$project=$x['project']??null;
         $reason=is_string($x['reason']??null)?PLA_Core::text($x['reason'],400):'';$digest=$x['digest']??null;
-        if(!is_int($project)||$project<=0||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))return PLA_Core::err('Cần phạm vi, lý do và xác nhận.',422);
+        if(!is_int($project)||$project<0||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))return PLA_Core::err('Cần phạm vi, lý do và xác nhận.',422);
         return self::locked('task:'.$id,fn()=>self::transaction(function()use($id,$project,$reason,$digest){
             $n=PLA_Core::get_for_update($id);
-            if(!$n||!self::task_in_scope($n,$project)||($n['data']['type']??'')!=='meeting')return PLA_Core::err('Không tìm thấy cuộc họp.',404);
+            if(!$n||!self::task_in_scope($n,$project))return PLA_Core::err('Không tìm thấy tác vụ.',404);
             $summary=self::task_summary($n);
-            if(!$summary['can_close']||!hash_equals($summary['digest'],$digest))return PLA_Core::err('Cuộc họp chưa kết thúc hoặc đã được xác nhận.',409);
+            if(!$summary['can_close']||!hash_equals($summary['digest'],$digest))return PLA_Core::err('Tác vụ chưa kết thúc hoặc đã được xác nhận.',409);
             $d=$n['data'];$d['interruption_ack']=['reason'=>$reason,'actor'=>get_current_user_id(),'at'=>gmdate('c'),'effect'=>'no_replay_or_cost_confirmation'];
-            if(!PLA_Core::update($id,$d,$n['state'])||!self::audit('meeting.interruption_ack',$id,['reason'=>$reason]))return self::write_error();
+            if(!PLA_Core::update($id,$d,$n['state'])||!self::audit(($d['type']??'')==='meeting'?'meeting.interruption_ack':'task.interruption_ack',$id,['reason'=>$reason]))return self::write_error();
             return self::task_summary(PLA_Core::get($id));
         }));
     }
@@ -492,6 +518,19 @@ final class PLA_Workspace {
             return self::history_summary(PLA_Core::get($id));
         }));
         return $node['kind']==='performance_plan'?self::locked('model-trial:'.$project,$change):$change();
+    }
+
+    // Runtime observations are append-only evidence, not user-editable work items.
+    // Archiving a retired route never removes samples from the guardrail window.
+    static function observation_history($r) {
+        global $wpdb;$project=(int)$r->get_param('project');$policy=(int)$r->get_param('policy');
+        $node=PLA_Core::get($policy);
+        if(!$node||$node['kind']!=='model_route'||$node['parent']!==$project||!PLA_Advanced::project($project))return PLA_Core::err('Không tìm thấy chính sách trong dự án.',404);
+        $before=max(0,(int)$r->get_param('before'));$table=PLA_Core::table();
+        $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND kind='model_observation' AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 51",$policy,$before,$before),ARRAY_A);
+        if(!is_array($rows))return self::write_error();
+        $items=array_map(function($raw){$n=PLA_Core::row($raw);$d=$n['data'];return ['id'=>$n['id'],'state'=>$n['state'],'outcome'=>$d['outcome']??null,'started_at'=>$d['started_at']??null,'finished_at'=>$d['finished_at']??null,'tokens'=>$d['tokens']??null,'ms'=>$d['ms']??null,'task'=>$d['task']??null];},array_slice($rows,0,50));
+        return ['items'=>$items,'next'=>count($rows)>50?end($items)['id']:null,'mode'=>'protected_evidence'];
     }
 
     private const SYSTEM_HISTORY=['proposal','release_candidate','rd_draft'];

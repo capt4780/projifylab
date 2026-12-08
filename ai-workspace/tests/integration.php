@@ -77,6 +77,14 @@ verify(request('POST','/setup',['name'=>'Need approval'])->get_status() === 400,
 $draft = ['name'=>'Draft ' . $unique, 'step'=>2, 'assumptions'=>'Unverified'];
 ok(request('POST','/setup-draft',$draft));
 verify(ok(request('GET','/setup-draft'))['draft'] === $draft, 'PLA-002 persisted setup draft');
+$draft_saved=array_replace($draft,['ai_allowed'=>true]);
+ok(request('POST','/setup-draft',$draft_saved));
+ok(request('DELETE','/setup-draft'));
+$discarded=ok(request('GET','/setup-draft-history'))['items'][0];
+verify($discarded['state']==='archived'&&PLA_Core::get($discarded['id'])['data']===$draft_saved&&ok(request('GET','/setup-draft'))['draft']===null,'PLA-001 discarded draft retains content without activation');
+$restored_draft=ok(request('POST','/setup-draft-history',['id'=>$discarded['id'],'digest'=>$discarded['digest'],'confirm'=>true]));
+verify($restored_draft['id']!==$discarded['id']&&$restored_draft['draft']['ai_allowed']===false&&PLA_Core::get($discarded['id'])['state']==='archived','PLA-001 draft restore creates a new draft and resets AI consent');
+verify(request('POST','/setup-draft-history',['id'=>$discarded['id'],'digest'=>$discarded['digest'],'confirm'=>true])->get_status()===409,'PLA-001 draft restore cannot overwrite active draft');
 $setup = fn($name, $consent) => ok(request('POST','/setup', [
     'name'=>$name . ' ' . $unique, 'approved'=>true, 'ai_allowed'=>$consent,
     'roles'=>[['role'=>'Developer','group'=>'DEV'],['role'=>'Verifier','group'=>'QA']],
@@ -85,6 +93,8 @@ $setup = fn($name, $consent) => ok(request('POST','/setup', [
 $first = $setup('Tenant Alpha', true);
 $second = $setup('Tenant Beta', false);
 verify(ok(request('GET','/setup-draft'))['draft'] === null, 'PLA-002 activation clears consumed draft');
+$consumed=ok(request('GET','/setup-draft-history'))['items'][0];
+verify($consumed['state']==='consumed'&&request('POST','/setup-draft-history',['id'=>$consumed['id'],'digest'=>$consumed['digest'],'confirm'=>true])->get_status()===409,'PLA-001 consumed draft cannot reinitialize enterprise');
 $project = $first['projects'][0];
 $foreign_project = $second['projects'][0];
 $enterprise = $first['enterprise'];
@@ -2510,6 +2520,8 @@ try {
     [$guard_trial3,$guard_policy3]=$new_trial();$guard_mode='valid';
     // A persisted intent without result blocks candidate immediately, then automatically suspends.
     $obs=PLA_Core::create('model_observation',$guard_policy3['id'],'Lost intent fixture',['task'=>$guard_valid['id'],'project'=>$op_project,'enterprise'=>$enterprise,'requested_model'=>'google/gemini-2.5-flash','started_at'=>time(),'outcome'=>'pending'],'running');
+    $obs_list=ok(request('GET','/model-observation-history',[],['project'=>$op_project,'policy'=>$guard_policy3['id']]));
+    verify($obs_list['mode']==='protected_evidence'&&in_array($obs,array_column($obs_list['items'],'id'),true)&&request('GET','/model-observation-history',[],['project'=>$foreign_project,'policy'=>$guard_policy3['id']])->get_status()===404,'PLA-001 observations are protected, scoped evidence under model route');
     verify(PLA_Model_Trials::route($chain,[])===null&&PLA_Core::get($guard_policy3['id'])['state']==='active','Guardrail blocks concurrent candidate while intent is unconfirmed');
     $obs_data=PLA_Core::get($obs)['data'];$obs_data['started_at']=time()-180;PLA_Core::update($obs,$obs_data,'running');
     update_option('pla_guard_cursor',0,false);$before_guard_calls=count($guard_calls);PLA_Model_Guard::tick();
@@ -3136,6 +3148,16 @@ try {
     foreach([$tl_pending,$tl_uncertain] as $rejected){
         verify(!$tl_live[$rejected]['can_archive']&&request('POST','/task-lifecycle/'.$rejected,['project'=>$tl_page_project,'archived'=>true,'digest'=>$tl_live[$rejected]['digest'],'reason'=>'No','confirm'=>true])->get_status()===409,'PLA-001 unresolved work cannot be archived');
     }
+    $tl_args=['project'=>$tl_page_project,'reason'=>'Owner acknowledges unresolved external result','confirm'=>true,'digest'=>$tl_live[$tl_uncertain]['digest']];
+    $tl_ack=ok(request('POST','/task-lifecycle/'.$tl_uncertain.'/close',$tl_args));
+    $tl_arch=ok(request('POST','/task-lifecycle/'.$tl_uncertain,array_replace($tl_args,['archived'=>true,'digest'=>$tl_ack['digest']])));
+    ok(request('POST','/task-lifecycle/'.$tl_uncertain,array_replace($tl_args,['archived'=>false,'digest'=>$tl_arch['digest']])));
+    verify(PLA_Core::get($tl_uncertain)['state']==='cancelled'&&PLA_Core::get($tl_uncertain)['data']['uncertain']===true,'PLA-001 non-meeting unresolved task archive and restore retains uncertainty');
+    $tl_failed=PLA_Core::create('task',$tl_page_conv,'Failed chat fixture',['type'=>'chat'],'failed');
+    $tl_data=array_column(ok(request('GET','/task-lifecycle',[],['project'=>$tl_page_project]))['items'],null,'id');
+    $tl_failed_archive=ok(request('POST','/task-lifecycle/'.$tl_failed,array_replace($tl_args,['archived'=>true,'digest'=>$tl_data[$tl_failed]['digest']])));
+    verify(request('POST','/retry/'.$tl_failed,[])->get_status()===409,'PLA-001 archived failed task cannot retry');
+    ok(request('POST','/task-lifecycle/'.$tl_failed,array_replace($tl_args,['archived'=>false,'digest'=>$tl_failed_archive['digest']])));
     // A remote rerun of previously completed workflow reappears without a local dispatch.
     $tl_workflow=PLA_Core::create('task',0,'Completed workflow fixture',['type'=>'workflow','run_id'=>12345678,'run_attempt'=>1,'github_status'=>'completed','conclusion'=>'success'],'done');
     $tl_root=array_column(ok(request('GET','/task-lifecycle',[],['project'=>0]))['items'],null,'id');

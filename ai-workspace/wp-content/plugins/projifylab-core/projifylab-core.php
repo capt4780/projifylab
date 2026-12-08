@@ -209,7 +209,7 @@ final class PLA_Core {
                 $projects[] = $id;
             }
             $draft = self::rows('setup_draft', 0, 1)[0] ?? null;
-            if ($draft && !self::update($draft['id'], [], 'trash')) return PLA_Workspace::write_error();
+            if ($draft && $draft['state']==='active' && !self::update($draft['id'], $draft['data'], 'consumed')) return PLA_Workspace::write_error();
             if (!PLA_Workspace::audit('enterprise.activated', $enterprise, ['ai_allowed' => $data['ai_allowed']])) return PLA_Workspace::write_error();
             return ['enterprise' => $enterprise, 'projects' => $projects];
         }));

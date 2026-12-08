@@ -326,12 +326,12 @@ final class PLA_Objective_Tools {
         if(($input['confirm_read_only']??null)!==true)return PLA_Core::err('Cần xác nhận đối soát chỉ đọc.',422);
         $result=PLA_Workspace::locked('task:'.$id,fn()=>PLA_Workspace::transaction(function()use($id){
             $task=PLA_Core::get($id);
-            if(!$task||$task['kind']!=='task'||($task['data']['type']??'')!=='objective'||!in_array($task['state'],['interrupted','failed'],true)||
+            if(!$task||$task['kind']!=='task'||($task['data']['type']??'')!=='objective'||PLA_Workspace::task_archived($task)||!in_array($task['state'],['interrupted','failed'],true)||
                 !in_array($task['data']['stage']??'',['tool_execute','tool_reconcile','tool_office_create','tool_office_reconcile','tool_code_create','tool_code_reconcile'],true)||
                 (empty($task['data']['tool_intent']['drive_id'])&&empty($task['data']['tool_intent']['request_key']))||!empty($task['data']['tool_result']))
                 return PLA_Core::err('Không có file cần đối soát.',409);
             $valid=self::validate($task);if(is_wp_error($valid))return $valid;
-            $data=$task['data'];$data['stage']=in_array($data['tool_proposal']['name']??'',[self::CODE,self::EDIT],true)?'tool_code_reconcile':(($data['tool_proposal']['name']??'')===self::OFFICE?'tool_office_reconcile':'tool_reconcile');
+            $data=$task['data'];unset($data['interruption_ack']);$data['stage']=in_array($data['tool_proposal']['name']??'',[self::CODE,self::EDIT],true)?'tool_code_reconcile':(($data['tool_proposal']['name']??'')===self::OFFICE?'tool_office_reconcile':'tool_reconcile');
             if(!PLA_Core::update($id,$data,'queued')||!PLA_Workspace::audit('objective.tool_reconcile_queued',$id,['drive_id'=>$data['tool_intent']['drive_id']??null,'request_key'=>$data['tool_intent']['request_key']??null]))return PLA_Workspace::write_error();
             return PLA_Core::get($id);
         }));

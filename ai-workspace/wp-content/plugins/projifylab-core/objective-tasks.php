@@ -406,13 +406,13 @@ final class PLA_Objective_Tasks {
             if(is_wp_error($chain))return $chain;
             if(!PLA_Workspace::allows_ai($chain[2])||PLA_Advanced::cfg()['paused']||!PLA_Core::secret('openrouter_key'))return PLA_Core::err('Chưa cấp quyền hoặc chưa bật OpenRouter.',403);
             if(empty($data['critical'])||($data['gate']??'')!=='passed_objective_checks'||empty($data['attempts'])||
-               !in_array($task['state'],['needs_review','failed','interrupted'],true)||!empty($data['signoff_digest']))return PLA_Core::err('Tác vụ chưa sẵn sàng kiểm định AI.',409);
+               PLA_Workspace::task_archived($task)||!in_array($task['state'],['needs_review','failed','interrupted'],true)||!empty($data['signoff_digest']))return PLA_Core::err('Tác vụ chưa sẵn sàng kiểm định AI.',409);
             if($task['state']==='interrupted'&&($input['acknowledge_uncertain']??null)!==true)return PLA_Core::err('Cần đối soát nhà cung cấp và xác nhận chi phí khi thử lại.',409);
             if(!is_string($input['digest']??null)||!hash_equals(self::evidence_digest($id,$data),$input['digest']))return PLA_Core::err('Bằng chứng đã thay đổi.',409);
             if(($data['review_jobs']??0)>=3)return PLA_Core::err('Đã hết lượt kiểm định cho phiên bản bằng chứng.',409);
             $data['review_jobs']=($data['review_jobs']??0)+1;
             $data['review_digest']=$input['digest'];$data['stage']='objective_review';
-            $data['error']='';unset($data['not_before'],$data['model_override'],$data['fallback_used'],$data['backoffs'],$data['uncertain']);
+            $data['error']='';unset($data['not_before'],$data['model_override'],$data['fallback_used'],$data['backoffs'],$data['uncertain'],$data['interruption_ack']);
             if(!PLA_Core::update($id,$data,'queued')||!PLA_Workspace::audit('objective.review_queued',$id,['digest'=>$input['digest']]))return PLA_Workspace::write_error();
             return PLA_Core::get($id);
         }));
