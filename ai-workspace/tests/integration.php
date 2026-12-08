@@ -1100,7 +1100,9 @@ try {
     $before_diag=PLA_Core::get($agent['id']);
     $diag=ok(request('GET',$diag_route,[],$diag_scope));
     verify($diag['workflow']['sample_size']===1&&$diag['tools'][PLA_Objective_Tools::NAME]['counts']['proposed']===1&&
-        count($diag['knowledge']['groups'])===1&&$diag['knowledge']['excluded']['private']===1&&
+        count($diag['knowledge']['groups'])===1&&$diag['knowledge']['excluded']['private']>=1&&
+        array_diff([$diag_note,$diag_mem],array_column($diag['knowledge']['groups'][0]['records'],'id'))===[]&&
+        !in_array($diag_private,array_column($diag['knowledge']['groups'][0]['records'],'id'),true)&&
         !str_contains(wp_json_encode($diag),'PRIVATE_SENTINEL')&&!str_contains(wp_json_encode($diag),'Fixture tool draft')&&
         PLA_Core::get($agent['id'])===$before_diag,'PLA-011 read-only diagnostic excludes raw private knowledge and extracts scoped evidence');
     $diag_data['tool_approval']=['actor'=>$owner,'digest'=>PLA_Objective_Tools::digest($diag_task,$diag_data)];
