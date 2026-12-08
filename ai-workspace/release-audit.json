@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "a83daa170dbe6e52291e90257e2f364a7dd4ca90",
+  "reviewed_baseline": "d76e44b04a28349d32711f4b6f3ac45b00992753",
   "last_verified_ci": {
-    "run_id": 48004917531,
-    "commit": "a83daa170dbe6e52291e90257e2f364a7dd4ca90",
+    "run_id": 48006296279,
+    "commit": "d76e44b04a28349d32711f4b6f3ac45b00992753",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48004917531",
-    "note": "CI #121 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium and CI packaging (artifact 16142473369); synthetic role exercises and mocked providers only, no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48006296279",
+    "note": "CI #123 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium and CI packaging (artifact 16143627953); native PDF/image transcription and Drive search using mocked providers, no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -44,8 +44,8 @@
       "id": "PLA-002",
       "name": "Intelligent Setup",
       "status": "PARTIAL",
-      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99); tiếp nhận TXT/CSV/MD và OOXML DOCX/XLSX/PPTX có quyền; checksum nguồn, trích đoạn có giới hạn và phủ 10 nguồn trong ngữ cảnh JSON không cắt cấu trúc (CI #100); toàn bộ mã vai trò 6 mẫu ngành có bộ đề giả lập tương ứng, phủ 17 nhóm chức danh (CI #121)",
-      "remaining": "Thẩm định chuyên môn theo ngành thật, PDF/ảnh/OCR, định dạng Office cũ/nhiều bố cục, nguồn lớn và phân tích bằng OpenRouter thật",
+      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99); tiếp nhận TXT/CSV/MD và OOXML DOCX/XLSX/PPTX có quyền; checksum nguồn, trích đoạn có giới hạn và phủ 10 nguồn trong ngữ cảnh JSON không cắt cấu trúc (CI #100); toàn bộ mã vai trò 6 mẫu ngành có bộ đề giả lập tương ứng, phủ 17 nhóm chức danh (CI #121); ứng viên phiên âm PDF/PNG/JPG/WEBP ≤1 MB, đồng ý gửi tệp gốc riêng, model cụ thể được kiểm tra khả năng file/image, hạn mức, checksum và cờ AI chưa kiểm chứng; không lưu byte gốc trong nguồn (CI #123)",
+      "remaining": "Thẩm định chuyên môn theo ngành thật, độ chính xác phiên âm PDF/ảnh/OCR và nguồn OpenRouter thật, định dạng Office cũ/nhiều bố cục và nguồn lớn",
       "checkpoints": [
         {
           "name": "Question-based wizard and persisted draft",
@@ -73,8 +73,8 @@
       "id": "PLA-003",
       "name": "AI Workforce",
       "status": "PARTIAL",
-      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini (CI #81); ứng viên ghi chú kiến thức riêng theo R/dự án, pin phiên bản và đồng ý thực thi riêng (CI #82); ứng viên ma trận RACI-VS theo dự án, quan hệ quản lý/phối hợp, gợi ý quyền theo mã chức danh; quyền RACI-VS của Objective, hội thoại và cuộc họp, ghim ma trận/roster, lọc vai trò trên UI, chặn retry và loại phản hồi khi thu hồi quyền (CI #102–103); mở rộng 17 nhóm chức danh/34 bài cố định; gợi ý theo mã đầy đủ, không suy đoán tiền tố, đối soát đúng hồ sơ và bộ đề (CI #121)",
-      "remaining": "Quyền ở các luồng chuyên biệt còn lại, quan hệ thực thi nâng cao, retrieval tài liệu chuyên sâu Drive và benchmark chuyên ngành sâu/API thật",
+      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini (CI #81); ứng viên ghi chú kiến thức riêng theo R/dự án, pin phiên bản và đồng ý thực thi riêng (CI #82); ứng viên ma trận RACI-VS theo dự án, quan hệ quản lý/phối hợp, gợi ý quyền theo mã chức danh; quyền RACI-VS của Objective, hội thoại và cuộc họp, ghim ma trận/roster, lọc vai trò trên UI, chặn retry và loại phản hồi khi thu hồi quyền (CI #102–103); mở rộng 17 nhóm chức danh/34 bài cố định; gợi ý theo mã đầy đủ, không suy đoán tiền tố, đối soát đúng hồ sơ và bộ đề (CI #121); tìm sâu từ khóa trong 1–3 tài liệu Drive riêng đã ghim, xác nhận đọc, đối soát byte/văn bản và quyền, tối đa 3 đoạn/tệp có vị trí ký tự, không gọi AI/lưu văn bản hoặc tự chọn nguồn (CI #123)",
+      "remaining": "Quyền ở các luồng chuyên biệt còn lại, quan hệ thực thi nâng cao, retrieval tài liệu lớn/semantic, benchmark chuyên ngành sâu và API thật",
       "checkpoints": [
         {
           "name": "Immutable staff code and UUID",
