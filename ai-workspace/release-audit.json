@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "6e5356a59e47cda16a90af33da02d6f93d1f2053",
+  "reviewed_baseline": "9bdd3b851c5526b5430929f0eb686d843517a9e8",
   "last_verified_ci": {
-    "run_id": 48032015395,
-    "commit": "6e5356a59e47cda16a90af33da02d6f93d1f2053",
+    "run_id": 48036874261,
+    "commit": "9bdd3b851c5526b5430929f0eb686d843517a9e8",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48032015395",
-    "note": "CI #130 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium including project tool controls, recovery and packaging (artifact 16155391033). Scoped grants and revocation tested with mocked providers; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48036874261",
+    "note": "CI #132 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium including setup excerpt selection, recovery and packaging (artifact 16156073000). Ten curated industry templates and 21 synthetic role tracks, bounded local text/OOXML/ODF extraction; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -44,8 +44,8 @@
       "id": "PLA-002",
       "name": "Intelligent Setup",
       "status": "PARTIAL",
-      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99); tiếp nhận TXT/CSV/MD và OOXML DOCX/XLSX/PPTX có quyền; checksum nguồn, trích đoạn có giới hạn và phủ 10 nguồn trong ngữ cảnh JSON không cắt cấu trúc (CI #100); toàn bộ mã vai trò 6 mẫu ngành có bộ đề giả lập tương ứng, phủ 17 nhóm chức danh (CI #121); ứng viên phiên âm PDF/PNG/JPG/WEBP ≤1 MB, đồng ý gửi tệp gốc riêng, model cụ thể được kiểm tra khả năng file/image, hạn mức, checksum và cờ AI chưa kiểm chứng; không lưu byte gốc trong nguồn (CI #123)",
-      "remaining": "Thẩm định chuyên môn theo ngành thật, độ chính xác phiên âm PDF/ảnh/OCR và nguồn OpenRouter thật, định dạng Office cũ/nhiều bố cục và nguồn lớn",
+      "implemented": "Wizard, nháp, nguồn được phép, duyệt trước kích hoạt; thư viện 6 mẫu ngành có JD/SOP, dự án và đội ngũ tham chiếu đúng, giả định và provenance mẫu; chọn mẫu cục bộ không gọi AI, duyệt mới kích hoạt (CI #99); tiếp nhận TXT/CSV/MD và OOXML DOCX/XLSX/PPTX có quyền; checksum nguồn, trích đoạn có giới hạn và phủ 10 nguồn trong ngữ cảnh JSON không cắt cấu trúc (CI #100); toàn bộ mã vai trò 6 mẫu ngành có bộ đề giả lập tương ứng, phủ 17 nhóm chức danh (CI #121); ứng viên phiên âm PDF/PNG/JPG/WEBP ≤1 MB, đồng ý gửi tệp gốc riêng, model cụ thể được kiểm tra khả năng file/image, hạn mức, checksum và cờ AI chưa kiểm chứng; không lưu byte gốc trong nguồn (CI #123); thư viện v1.1 gồm 10 ngành, mở rộng sản xuất/logistics/lưu trú/dịch vụ chuyên nghiệp, 21 nhóm chức danh có 42 bài tập mô phỏng, kiểm tra JD/SOP/nhóm vai trò/đội dự án; hỗ trợ HTML/JSON/TSV, UTF-16 có BOM, ODT/ODS/ODP với chặn XXE/macro/mã hóa, đọc OOXML tối đa 128 KB văn bản trích (không mở rộng chat), chọn offset tối đa 15.000 ký tự/đoạn, provenance SHA và preview, UI responsive (CI #132)",
+      "remaining": "Nghiệm thu chuyên môn ngành trên dữ liệu thật, độ chính xác OCR/PDF/ảnh với OpenRouter thật; định dạng Office nhị phân cũ yêu cầu chuyển đổi, tài liệu vượt giới hạn hoặc bố cục phức tạp cần chia nhỏ. Mẫu ngành là giả định chỉnh sửa, không chứng nhận chuyên môn.",
       "checkpoints": [
         {
           "name": "Question-based wizard and persisted draft",
@@ -65,7 +65,7 @@
         },
         {
           "name": "Verified multi-industry role library and full source coverage",
-          "status": "OPEN"
+          "status": "IMPLEMENTED"
         }
       ]
     },
