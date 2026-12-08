@@ -1114,6 +1114,43 @@ try {
     verify(PLA_Workforce_Evidence::tool_record($diag_task,'needs_review',$diag_data,true)['status']==='invalid_evidence','PLA-011 invalid result digest not accepted');
     verify(request('GET',$diag_route,[],['enterprise'=>$enterprise,'project'=>$foreign_project])->get_status()===404,'PLA-011 refuses cross-project diagnostic');
     wp_set_current_user($other);verify(request('GET',$diag_route,[],$diag_scope)->get_status()===403,'PLA-011 diagnostic owner-only');wp_set_current_user($owner);
+    // Semantic comparison explicitly previews exact excerpts before any AI dispatch.
+    PLA_Core::message($diag_con,'user','New policy: use 15 days.');
+    $diag_msg=(int)PLA_Core::hist($diag_con,1)[0]['id'];
+    $compare_route='/evolution-compare/'.$agent['id'];
+    $compare_catalog=ok(request('GET',$compare_route,[],$diag_scope));
+    verify(!str_contains(wp_json_encode($compare_catalog),'PRIVATE_SENTINEL')&&in_array($diag_mem,array_column(array_column($compare_catalog['sources'],'source'),'id')),
+        'PLA-011 comparison catalog contains metadata not content and excludes private records');
+    $compare_sources=[['kind'=>'record','id'=>$diag_mem,'offset'=>0],['kind'=>'message','id'=>$diag_msg,'conversation'=>$diag_con,'offset'=>0]];
+    $compare_args=$diag_scope+['sources'=>$compare_sources,'action'=>'preview'];
+    $compare_preview=ok(request('POST',$compare_route,$compare_args));
+    verify($compare_preview['sources'][0]['content']==='Different approved text'&&$compare_preview['sources'][1]['content']==='New policy: use 15 days.',
+        'PLA-011 exact project and explicitly selected conversation preview');
+    verify(request('POST',$compare_route,array_replace($compare_args,['sources'=>[['kind'=>'record','id'=>$diag_private,'offset'=>0],$compare_sources[1]]]))->get_status()===404&&
+        request('POST',$compare_route,array_replace($compare_args,['sources'=>[$compare_sources[0],array_replace($compare_sources[1],['conversation'=>$foreign_conversation])]]))->get_status()===404&&
+        request('POST',$compare_route,array_replace($compare_args,['sources'=>[$compare_sources[0],$compare_sources[0]]]))->get_status()===422,'PLA-011 blocks private, foreign and duplicate sources');
+    $compare_config=get_option('pla_advanced');update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['critic'=>'test/reviewer','paused'=>false,'daily_calls'=>10000]),false);
+    $compare_calls=0;$compare_sent=[];$compare_mode='valid';$compare_original=PLA_Core::get($diag_mem)['data'];
+    $compare_mock=function($pre,$args,$url)use(&$compare_calls,&$compare_sent,&$compare_mode,$diag_mem,$compare_original){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $compare_calls++;$compare_sent=json_decode(json_decode($args['body'],true)['messages'][1]['content'],true);
+        if($compare_mode==='revoke')PLA_Core::update($diag_mem,array_replace($compare_original,['share_ai'=>false]));
+        $out=['status'=>'potential_conflict','summary'=>'Potential difference, needs owner review','quotes'=>[['source'=>1,'text'=>$compare_mode==='bad'?'fabricated':'Different approved text'],['source'=>2,'text'=>'use 15 days.']]];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'semantic-fixture','model'=>'test/reviewer','usage'=>['total_tokens'=>8],'choices'=>[['message'=>['content'=>wp_json_encode($out)]]]])];
+    };
+    add_filter('pre_http_request',$compare_mock,19,3);
+    $compare_run=array_replace($compare_args,['action'=>'compare','confirm_share'=>true,'digest'=>$compare_preview['digest']]);
+    verify(request('POST',$compare_route,array_replace($compare_run,['confirm_share'=>false]))->get_status()===403&&
+        request('POST',$compare_route,array_replace($compare_run,['digest'=>str_repeat('0',64)]))->get_status()===409&&$compare_calls===0,'PLA-011 explicit consent and pinned preview required before model call');
+    $compare_result=ok(request('POST',$compare_route,$compare_run));
+    verify($compare_result['result']['status']==='potential_conflict'&&$compare_result['result']['authority']==='advisory_only'&&
+        $compare_sent===[['source'=>1,'scope'=>'project','text'=>'Different approved text'],['source'=>2,'scope'=>'conversation','text'=>'New policy: use 15 days.']]&&
+        PLA_Core::get($diag_mem)['data']===$compare_original&&$compare_calls===1,'PLA-011 exact excerpts only, valid quotes and no record change');
+    $compare_mode='bad';verify(request('POST',$compare_route,$compare_run)->get_status()===502,'PLA-011 fabricated quote rejected');
+    $compare_mode='revoke';verify(request('POST',$compare_route,$compare_run)->get_status()===409&&$compare_calls===3,'PLA-011 revoked share during review discards output');
+    verify(request('POST',$compare_route,$compare_run)->get_status()===404&&$compare_calls===3,'PLA-011 revoked source blocks subsequent dispatch');
+    PLA_Core::update($diag_mem,$compare_original);remove_filter('pre_http_request',$compare_mock,19);update_option('pla_advanced',$compare_config,false);
+    wp_set_current_user($other);verify(request('GET',$compare_route,[],$diag_scope)->get_status()===403,'PLA-014 comparison owner only');wp_set_current_user($owner);
     PLA_Core::update($diag_project,PLA_Core::get($diag_project)['data'],'archived');
     $we_project=PLA_Core::create('project',$enterprise,'Evidence scope fixture');
     $we_con=PLA_Core::create('conversation',$we_project,'Evidence scope conversation');
@@ -3021,6 +3058,14 @@ try {
         mb_substr($kd_unicode,$kd_passages[0]['start'],$kd_passages[0]['end']-$kd_passages[0]['start'])===$kd_passages[0]['excerpt'],'PLA-003 bounded accent-insensitive passages with exact UTF-8 character offsets');
     $kd_nohit=ok(request('POST',$kd_search,array_replace($kd_search_body,['query'=>'absent phrase'])));
     verify($kd_nohit['results'][0]['passages']===[],'PLA-003 no match does not fabricate evidence');
+    $kd_compare_route='/evolution-compare/'.$kn_agent;
+    $kd_compare_sources=[['kind'=>'record','id'=>$kd_note['pin']['id'],'offset'=>0],['kind'=>'record','id'=>$kr1['pin']['id'],'offset'=>0]];
+    $kd_compare_args=$kn_scope+['action'=>'preview','sources'=>$kd_compare_sources];
+    $kd_compare_reads=$kd_reads;
+    verify(request('POST',$kd_compare_route,$kd_compare_args)->get_status()===403&&$kd_reads===$kd_compare_reads,'PLA-011 semantic preview requires separate Drive read consent');
+    $kd_compare=ok(request('POST',$kd_compare_route,$kd_compare_args+['confirm_read'=>true]));
+    verify($kd_compare['sources'][0]['content']===$kd_body&&$kd_compare['sources'][1]['content']==='Exact handbook'&&$kd_reads===$kd_compare_reads+1&&$kd_calls===0,
+        'PLA-011 Drive semantic preview validates pinned bytes without AI');
     $kd_original=$kd_body;$kd_body=str_repeat('Z',strlen($kd_body));
     verify(request('POST',$kd_search,$kd_search_body)->get_status()===409,'PLA-003 same-length Drive revision blocks search');
     $kd_body=$kd_original;

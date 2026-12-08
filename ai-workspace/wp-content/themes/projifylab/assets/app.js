@@ -792,10 +792,36 @@ async function openWorkforceEvolution(id){
             <small>Xác nhận đọc lại là checkpoint lịch sử, không xác minh lại tệp từ xa. Quyền bị chặn không đồng nghĩa cần mở quyền.</small></section>
             <section class="card"><h3>Kiến thức cần đối chiếu</h3><p>${esc(r.knowledge.scanned)} bản ghi được chia sẻ · ${esc(r.knowledge.groups.length)} nhóm cùng tiêu đề nhưng khác nội dung${r.knowledge.complete?'':' (giới hạn mẫu)'}.</p>
             ${r.knowledge.groups.map(g=>`<p>${g.records.map(n=>esc(n.scope+' / '+n.kind+' #'+n.id+' v'+n.version)+(n.locked?' (khóa)':'')).join(' ↔ ')}</p>`).join('')}
-            <small>Chỉ so sánh văn bản cùng tiêu đề ở các tầng khác nhau. Không kết luận mâu thuẫn ngữ nghĩa; bỏ qua tài liệu Drive, nội dung riêng tư, hết hạn và dữ liệu hội thoại.</small></section>
+            <small>Chỉ so sánh văn bản cùng tiêu đề ở các tầng khác nhau. Không kết luận mâu thuẫn ngữ nghĩa; bỏ qua tài liệu Drive, nội dung riêng tư, hết hạn và dữ liệu hội thoại.</small>
+            ${btn('So sánh hai nguồn bằng AI','evo-compare','search','outline',person.id)}</section>
             ${btn('Xem và đề xuất cải tiến hồ sơ','evo-open','spark','outline',person.id)}
         </div>`);
     }catch(e){if(modal===pending)show('Rà soát bằng chứng','<p class="error">'+esc(e.message)+'</p>');}
+}
+let evolutionCompare=null;
+async function openEvolutionCompare(id){
+    const agent=Number(id),scope={enterprise:eid,project:pid};
+    if(!scope.project||find('agent',agent)?.parent!==scope.enterprise){toast('Chọn nhân sự trong dự án.');return;}
+    show('So sánh kiến thức','<p>Đang tải danh mục nguồn…</p>');const pending=modal;
+    const r=await api('evolution-compare/'+agent+'?'+new URLSearchParams(scope));
+    if(modal!==pending||eid!==scope.enterprise||pid!==scope.project)return;
+    evolutionCompare={agent,scope,catalog:r.sources,preview:null};
+    const scopes={project:'Dự án',enterprise:'Doanh nghiệp',agent:'Nhân sự',conversation:'Hội thoại'};
+    const options=r.sources.map((n,i)=>`<option value="${i}">${esc(scopes[n.scope]||n.scope)} · ${esc(n.title)}${n.drive?' (Drive)':''}</option>`).join('');
+    show('So sánh kiến thức',`<form id="evo-compare-preview" class="stack">
+        <p>Chọn hai nguồn khác nhau. Danh mục chỉ gồm dữ liệu trong phạm vi hiện tại; tin nhắn chỉ gửi khi bạn xác nhận ở bước sau.</p>
+        ${r.partial?'<small>Danh mục bị giới hạn ở các bản ghi và hội thoại gần nhất.</small>':''}
+        ${[1,2].map(i=>`<label>Nguồn ${i}<select name="source_${i}" required><option value="">Chọn nguồn</option>${options}</select></label><label>Vị trí bắt đầu đoạn trích ${i} (ký tự)<input type="number" name="offset_${i}" value="0" min="0" max="1000000" required></label>`).join('')}
+        <label class="checkline"><input type="checkbox" name="confirm_read">Cho phép đọc đúng tài liệu Google Drive đã chọn (nếu có).</label>
+        <small>Tối đa ${r.excerpt_chars} ký tự mỗi nguồn, chưa gửi AI.</small>
+        <button type="submit" class="btn primary">Xem trước hai đoạn trích</button></form>`);
+}
+function evolutionComparePreview(v){
+    show('Xác nhận so sánh bằng AI',`<form id="evo-compare-run" class="stack">
+        ${v.preview.sources.map((n,i)=>`<section class="card"><strong>Nguồn ${i+1}: ${esc(n.title)}</strong><small>Ký tự ${n.start}–${n.end} / ${n.characters} · chỉ đoạn này được gửi</small><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.content)}</pre></section>`).join('')}
+        <label class="checkline"><input type="checkbox" name="confirm_share" required>Tôi đồng ý gửi chính xác hai đoạn trích trên đến OpenRouter (có thể phát sinh chi phí).</label>
+        <small>AI chỉ đưa nhận xét và trích dẫn; không thay đổi kiến thức, quyền hạn hoặc hồ sơ.</small>
+        <button type="submit" class="btn primary">Phân tích hai nguồn</button>${btn('Chọn lại nguồn','evo-compare','search','outline',v.agent)}</form>`);
 }
 async function scanEvolution(after=0,scope={enterprise:eid,project:pid}){
     if(!scope.enterprise){toast('Chọn doanh nghiệp trước.');return;}
@@ -1335,6 +1361,7 @@ case 'evo-monitor-dismiss':{
     const v=monitorView,s=v?.signals.find(x=>x.id===Number(id));if(!s||!confirm('Bỏ qua tín hiệu này cho đến khi điều kiện thay đổi?'))return true;
     await api('evolution-signals/'+s.id+'/dismiss','POST',{enterprise:v.scope.enterprise,project:s.project,digest:s.digest,confirm:true});await openEvolutionMonitor(0,v.scope);return true;
 }
+case 'evo-compare':await openEvolutionCompare(id);return true;
 case 'evo-workforce':await openWorkforceEvolution(id);return true;
 case 'evo-scan':await scanEvolution();return true;
 case 'evo-scan-next':if(evolutionScan)await scanEvolution(Number(id),{enterprise:evolutionScan.enterprise,project:evolutionScan.project});return true;
@@ -1820,6 +1847,22 @@ case 'evolution-signal-form':{
     if(!v||v.scope.enterprise!==eid||(v.scope.project&&v.scope.project!==pid))return true;
     await api('evolution-signals/'+v.id+'/propose','POST',{...v.scope,digest:v.digest,base_digest:v.base,field:d.field,evidence:d.evidence,share_evidence:!!d.share_evidence});
     await refresh();await openEvolution(v.target,v.scope);return true;
+}
+case 'evo-compare-preview':{
+    const v=evolutionCompare;if(!v||eid!==v.scope.enterprise||pid!==v.scope.project)throw Error('Phạm vi đã thay đổi.');
+    const sources=[1,2].map(i=>{const n=v.catalog[Number(d['source_'+i])];if(d['source_'+i]===''||!n)throw Error('Chọn đúng hai nguồn.');return {...n.source,offset:Number(d['offset_'+i])};});
+    const args={...v.scope,sources,confirm_read:!!d.confirm_read};const pending=modal;
+    const preview=await api('evolution-compare/'+v.agent,'POST',{...args,action:'preview'});
+    if(modal===pending&&eid===v.scope.enterprise&&pid===v.scope.project){evolutionCompare={...v,args,preview};evolutionComparePreview(evolutionCompare);}return true;
+}
+case 'evo-compare-run':{
+    const v=evolutionCompare;if(!v?.preview||eid!==v.scope.enterprise||pid!==v.scope.project)throw Error('Phạm vi đã thay đổi.');
+    const pending=modal;
+    const r=await api('evolution-compare/'+v.agent,'POST',{...v.args,action:'compare',digest:v.preview.digest,confirm_share:!!d.confirm_share});
+    if(modal===pending&&eid===v.scope.enterprise&&pid===v.scope.project){
+        const labels={potential_conflict:'Có khả năng mâu thuẫn',consistent:'Không thấy mâu thuẫn trong đoạn trích',unclear:'Chưa đủ dữ kiện'};
+        show('Kết quả đối chiếu',`<div class="stack"><section class="card"><h3>${esc(labels[r.result.status])}</h3><small>Model: ${esc(r.model)} · nhận xét AI trên hai đoạn trích, chưa được xác minh độc lập.</small><p>${esc(r.result.summary)}</p>${r.result.quotes.map(q=>`<p><strong>Nguồn ${q.source}</strong> · ${esc(v.preview.sources[q.source-1].title)}<br>${esc(q.text)}</p>`).join('')}</section><small>Không áp dụng bất kỳ thay đổi nào.</small>${btn('Chọn cặp nguồn khác','evo-compare','search','outline',v.agent)}${btn('Quay lại rà soát','evo-workforce','history','outline',v.agent)}</div>`);
+    }return true;
 }
 case 'evolution-form':{
     const scope={enterprise:Number(f.dataset.enterprise),project:Number(f.dataset.project)};
