@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "d76e44b04a28349d32711f4b6f3ac45b00992753",
+  "reviewed_baseline": "de032a62890c747f141a93ee6f94d9b3e9cdef2e",
   "last_verified_ci": {
-    "run_id": 48006296279,
-    "commit": "d76e44b04a28349d32711f4b6f3ac45b00992753",
+    "run_id": 48007742038,
+    "commit": "de032a62890c747f141a93ee6f94d9b3e9cdef2e",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48006296279",
-    "note": "CI #123 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium and CI packaging (artifact 16143627953); native PDF/image transcription and Drive search using mocked providers, no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48007742038",
+    "note": "CI #126 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium, recovery and packaging (artifact 16143429101); scoped workforce evolution advisory and tool checkpoint verification, no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -310,8 +310,8 @@
       "id": "PLA-011",
       "name": "Evolution",
       "status": "PARTIAL",
-      "implemented": "Cron E1/E2, consent-bound AI proposals từ tín hiệu, E3/E4/E5; System Health, Performance Optimization và guardrail feedback; đối soát tối đa 10 lượt bài thử chưa lưu trữ: đúng mã/phạm vi/snapshot, chấm lại giá trị và kiểm tra generation không trùng, phân biệt thiếu bằng chứng, lỗi bài thử, phản biện chưa xác nhận và đạt giả lập; chỉ đọc, không đổi quyền/model/điểm (CI #121)",
-      "remaining": "Bằng chứng chuyên môn/công cụ và mâu thuẫn toàn tầng, API thật",
+      "implemented": "Cron E1/E2, consent-bound AI proposals từ tín hiệu, E3/E4/E5; System Health, Performance Optimization và guardrail feedback; đối soát tối đa 10 lượt bài thử chưa lưu trữ: đúng mã/phạm vi/snapshot, chấm lại giá trị và kiểm tra generation không trùng, phân biệt thiếu bằng chứng, lỗi bài thử, phản biện chưa xác nhận và đạt giả lập; chỉ đọc, không đổi quyền/model/điểm (CI #121); báo cáo chỉ đọc theo nhân sự/dự án, đối chiếu lịch sử R duy nhất, quyền hiện tại, checkpoint tool approval/intent/readback, phát hiện tác vụ chưa xác nhận, nhóm kiến thức chia sẻ cùng tiêu đề khác nội dung ở tầng doanh nghiệp/dự án/nhân sự; không tự cấp quyền, không kết luận mâu thuẫn ngữ nghĩa (CI #126)",
+      "remaining": "Đối chiếu mâu thuẫn ngữ nghĩa và phạm vi hội thoại/Drive có consent, bằng chứng chuyên môn/công cụ rộng hơn, API thật",
       "checkpoints": [
         {
           "name": "Scheduled metadata discovery and deduplicated signals",
