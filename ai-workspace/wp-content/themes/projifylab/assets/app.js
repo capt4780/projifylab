@@ -484,9 +484,11 @@ async function openKnowledgeConflicts(){
     if(!project)return;
     const result=await api('knowledge-conflicts?'+new URLSearchParams({project}));
     if(pid!==project)return;
-    show('Rà soát mâu thuẫn',`<div class="stack"><small>So sánh tiêu đề trùng nhau nhưng nội dung khác nhau trong hồ sơ đang hoạt động. Đây là tín hiệu cần kiểm tra, không phải kết luận mâu thuẫn ngữ nghĩa. Không gửi AI hoặc tự sửa hồ sơ.</small>
+    show('Rà soát mâu thuẫn',`<div class="stack"><small>Rà soát hồ sơ đang hoạt động theo tiêu đề và các dòng khai báo cùng trường (Tên trường: Giá trị hoặc Tên trường = Giá trị). Giá trị khác nhau là tín hiệu cần kiểm tra bối cảnh, không phải kết luận mâu thuẫn ngữ nghĩa. Không gửi AI hoặc tự sửa hồ sơ.</small>
         <p>Đã rà soát ${result.scanned} bản ghi có nội dung. ${result.complete?'Trong giới hạn nguồn đã chọn.':'Có nguồn vượt giới hạn hoặc chưa đọc được.'}</p>
-        ${result.groups.map(g=>`<article class="card"><h3>${esc(g.title)}</h3>${g.records.map(r=>`<div class="card"><strong>${esc(r.kind)} #${r.id} · v${r.version}</strong><small>${esc(r.scope)}${r.locked?' · Đã khóa':''}</small><p>${esc(r.excerpt)}</p></div>`).join('')}</article>`).join('')||'<p>Không phát hiện tín hiệu trong phạm vi rà soát này.</p>'}</div>`);
+        ${result.groups.map(g=>`<article class="card"><h3>${esc(g.title)}</h3>${g.records.map(r=>`<div class="card"><strong>${esc(r.kind)} #${r.id} · v${r.version}</strong><small>${esc(r.scope)}${r.locked?' · Đã khóa':''}</small><p>${esc(r.excerpt)}</p></div>`).join('')}</article>`).join('')||'<p>Không phát hiện tín hiệu theo tiêu đề.</p>'}
+        <h3>Đối chiếu trường dữ liệu</h3>
+        ${(result.field_groups||[]).map(g=>`<article class="card"><h3>${esc(g.field)}</h3>${g.records.map(r=>`<div class="card"><strong>${esc(r.title)} · ${esc(r.kind)} #${r.id} · v${r.version}</strong><small>${esc(r.scope)} · Dòng ${r.line}${r.locked?' · Đã khóa':''}</small><p style="overflow-wrap:anywhere">${esc(r.excerpt)}</p></div>`).join('')}</article>`).join('')||'<p>Không phát hiện trường có giá trị khác nhau giữa các hồ sơ.</p>'}</div>`);
 }
 function brandImageControls(visible){
     const images=files().filter(file=>file.parent===pid&&file.state==='active'&&file.data.category==='brand');

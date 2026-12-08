@@ -44,7 +44,7 @@ final class PLA_Advanced {
         return $config;
     }
     static function project($id){$p=PLA_Core::get((int)$id);$e=$p?PLA_Core::get($p['parent']):null;return $p&&$p['kind']==='project'&&$p['state']==='active'&&$e&&$e['kind']==='enterprise'&&$e['parent']===0&&$e['state']==='active'?[$p,$e]:null;}
-    // Metadata-only review of like-titled records; differing text is a signal, not a semantic verdict.
+    // Local review of like-titled records and explicit field/value assertions; signals are advisory only.
     static function knowledge_conflicts($request) {
         $project = (int)$request->get_param('project');
         $chain = self::project($project);
@@ -53,6 +53,8 @@ final class PLA_Advanced {
         $scanned = 0;
         $complete = true;
         $groups = [];
+        $assertions = [];
+        $assertion_count = 0;
         $sources = [[$project,'project','decision'],[$project,'project','requirement'],[$project,'project','skill'],[$project,'project','memory'],[$e['id'],'enterprise','memory']];
         foreach ($sources as [$parent,$scope,$kind]) {
             $rows = PLA_Core::rows($kind,$parent,101);
@@ -69,9 +71,34 @@ final class PLA_Advanced {
                 if (!$key) continue;
                 $scanned++;
                 $digest = hash('sha256',trim(preg_replace('/\s+/u',' ',$content) ?? $content));
-                $groups[$key][] = ['id'=>$row['id'],'title'=>$row['title'],'scope'=>$scope,'kind'=>$kind,
+                $record = ['id'=>$row['id'],'title'=>$row['title'],'scope'=>$scope,'kind'=>$kind,
                     'version'=>(int)($data['version']??1),'locked'=>!empty($data['locked']),'sha256'=>$digest,
                     'excerpt'=>mb_substr($content,0,500)];
+                $groups[$key][] = $record;
+                // Only explicit, short field/value lines. Never infer a fact from free-form prose.
+                $lines = preg_split('/\R/u',$content);
+                if ($lines===false) { $complete=false; continue; }
+                if (count($lines)>250) $complete=false;
+                foreach (array_slice($lines,0,250) as $i=>$line) {
+                    if (!preg_match('/^\h*([\p{L}][\p{L}\p{N} _.-]{1,79})\h*[:=]\h*(\S.{0,299})$/uD',$line,$m)) continue;
+                    $field=mb_strtolower(trim(preg_replace('/\h+/u',' ',$m[1])),'UTF-8');
+                    $value=trim(preg_replace('/\h+/u',' ',$m[2]));
+                    if ($value==='') continue;
+                    // Keep case in values: e.g. product IDs are case-sensitive.
+                    $value_hash=hash('sha256',$value);
+                    $entry=$record;
+                    unset($entry['excerpt']);
+                    $entry['line']=$i+1;
+                    $entry['excerpt']=trim($line);
+                    $entry['value']=$value;
+                    $entry['value_sha256']=$value_hash;
+                    // Repeated identical assertions from one record do not inflate evidence.
+                    $assertion_key=$row['id'].':'.$value_hash;
+                    if (isset($assertions[$field][$assertion_key])) continue;
+                    if ($assertion_count>=5000) {$complete=false;break;}
+                    $assertions[$field][$assertion_key]=$entry;
+                    $assertion_count++;
+                }
             }
         }
         $result = [];
@@ -81,8 +108,32 @@ final class PLA_Advanced {
             if (count($result)>=30) break;
             $result[] = ['title'=>$records[0]['title'],'records'=>array_slice($records,0,10)];
         }
+        $field_groups=[];
+        foreach ($assertions as $field=>$entries) {
+            $entries=array_values($entries);
+            if (count(array_unique(array_column($entries,'id')))<2 ||
+                count(array_unique(array_column($entries,'value_sha256')))<2) continue;
+            // Pick the first differing pair from distinct sources so a capped result always shows its evidence.
+            $first=$entries[0]; $second=null; $different_source=null; $different_value=null;
+            foreach ($entries as $entry) {
+                if ($entry['id']!==$first['id']) {
+                    $different_source=$entry;
+                    if ($entry['value_sha256']!==$first['value_sha256']) {$second=$entry;break;}
+                } elseif ($entry['value_sha256']!==$first['value_sha256']) {
+                    $different_value=$entry;
+                }
+            }
+            if (!$second && $different_source && $different_value) {
+                $first=$different_value; $second=$different_source;
+            }
+            if (!$second) continue;
+            if (count($field_groups)>=30) {$complete=false;break;}
+            $rest=array_values(array_filter($entries,fn($entry)=>$entry!==$first&&$entry!==$second));
+            if (count($entries)>10) $complete=false;
+            $field_groups[]=['field'=>$field,'records'=>array_merge([$first,$second],array_slice($rest,0,8))];
+        }
         if (!self::project($project)) return PLA_Core::err('Dự án không khả dụng.',404);
-        return ['scanned'=>$scanned,'complete'=>$complete,'groups'=>$result];
+        return ['scanned'=>$scanned,'complete'=>$complete,'groups'=>$result,'field_groups'=>$field_groups,'authority'=>'advisory_only'];
     }
     static function records($r) {
         $input = $r->get_json_params();

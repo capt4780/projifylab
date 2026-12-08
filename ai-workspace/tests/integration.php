@@ -563,6 +563,25 @@ try {
     verify(!array_filter($resolved_signals['groups'],fn($g)=>strtolower($g['title'])===strtolower($conflict_title)), 'PLA-007 identical normalized content clears signal');
     PLA_Core::update($conflict_one,['content'=>'Keep original A','version'=>1],'archived');
     PLA_Core::update($conflict_two,['content'=>'Keep original A','version'=>3,'locked'=>true],'archived');
+    $field_name='Brand code '.$unique;
+    $field_one=PLA_Core::create('requirement',$project,'Locked policy A',['content'=>"Policy note\n".$field_name.': ABC','version'=>7,'locked'=>true]);
+    $field_two=PLA_Core::create('memory',$enterprise,'Company record B',['content'=>strtoupper($field_name).' = abc','version'=>2]);
+    PLA_Core::create('decision',$sibling,'Sibling data',['content'=>$field_name.': unrelated','version'=>1]);
+    PLA_Core::create('skill',$project,'Archived data',['content'=>$field_name.': obsolete','version'=>1],'archived');
+    $field_result=ok(request('GET','/knowledge-conflicts',[],['project'=>$project]));
+    $field_matches=array_values(array_filter($field_result['field_groups'],fn($g)=>$g['field']===strtolower($field_name)));
+    verify($field_result['authority']==='advisory_only' && count($field_matches)===1 &&
+        array_column($field_matches[0]['records'],'id')===[$field_one,$field_two] &&
+        $field_matches[0]['records'][0]['line']===2 && $field_matches[0]['records'][0]['locked'] &&
+        $field_matches[0]['records'][1]['scope']==='enterprise' &&
+        $field_matches[0]['records'][1]['excerpt']===strtoupper($field_name).' = abc',
+        'PLA-007 cross-title field conflicts retain case-sensitive exact evidence and scope');
+    PLA_Core::update($field_two,['content'=>$field_name.' = ABC','version'=>3]);
+    $field_clear=ok(request('GET','/knowledge-conflicts',[],['project'=>$project]));
+    verify(!array_filter($field_clear['field_groups'],fn($g)=>$g['field']===strtolower($field_name)),
+        'PLA-007 matching field values clear signal without mutation');
+    PLA_Core::update($field_one,['content'=>$field_name.': ABC','version'=>7,'locked'=>true],'archived');
+    PLA_Core::update($field_two,['content'=>$field_name.' = ABC','version'=>3],'archived');
     // Media manifests reference strictly scoped, verified brand metadata; never store media bytes.
     $manifest=['schema'=>1,'ratio'=>'16:9','clips'=>[['file'=>$brand_image,'sha256'=>$metadata['sha256'],'seconds'=>2,'caption'=>'Ảnh gốc','transition'=>'fade']]];
     $media_args=['project'=>$project,'title'=>'Media timeline','format'=>'media','content'=>wp_json_encode($manifest)];

@@ -353,8 +353,13 @@ async function checkLayout(page, label) {
         await brandCatalogDialog.getByRole('button',{name:'Tạo mục',exact:true}).waitFor();
         await checkLayout(page,'Brand catalog mobile');
         await page.keyboard.press('Escape');
+        await rest(page,'records','POST',{project:started.projects[0],kind:'decision',title:'UI brand decision',content:'Brand code: ALPHA',share_ai:false});
+        await rest(page,'records','POST',{enterprise:started.enterprise,kind:'memory',title:'UI brand memory',content:'Brand code = BETA',share_ai:false});
         await page.getByRole('button',{name:'Rà soát mâu thuẫn',exact:true}).click();
         await page.getByRole('dialog').getByText(/Đã rà soát/).waitFor();
+        await page.getByRole('dialog').getByRole('heading',{name:'Đối chiếu trường dữ liệu',exact:true}).waitFor();
+        await page.getByRole('dialog').getByText('Brand code: ALPHA',{exact:true}).waitFor();
+        await page.getByRole('dialog').getByText('Brand code = BETA',{exact:true}).waitFor();
         await checkLayout(page,'Knowledge conflicts mobile');
         await page.keyboard.press('Escape');
         const evoRow=page.locator('.advanced-record').filter({hasText:'UI evolution fixture'});
