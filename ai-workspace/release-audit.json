@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "2a3275b4d00524a1a6f41be3b135a994b428b849",
+  "reviewed_baseline": "30799d3b1f6f53ab152ec72459ae39e16d106023",
   "last_verified_ci": {
-    "run_id": 48049740990,
-    "commit": "2a3275b4d00524a1a6f41be3b135a994b428b849",
+    "run_id": 48057874840,
+    "commit": "30799d3b1f6f53ab152ec72459ae39e16d106023",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48049740990",
-    "note": "CI #134 passed for cross-title, case-sensitive explicit field conflict evidence. Not a production release."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48057874840",
+    "note": "CI #135 passed lint, WordPress/MariaDB REST, migration, responsive Chromium, independent recovery and packaging (artifact 16166198594). Historical brand version access verified; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -191,8 +191,8 @@
       "id": "PLA-007",
       "name": "Knowledge / Skills / Brand",
       "status": "PARTIAL",
-      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92); thư viện brand phiên bản tham chiếu ảnh gốc, đối soát Drive khi tạo/khôi phục; rà soát tiêu đề trùng và nội dung khác trong bản ghi active thuộc dự án/doanh nghiệp (CI #94); đối chiếu trường khai báo khác tiêu đề, dẫn chứng theo dòng, phiên bản, trạng thái khóa và phạm vi, không tự sửa hồ sơ hay đưa ra kết luận ngữ nghĩa (CI #134)",
-      "remaining": "Mâu thuẫn ngữ nghĩa đa nguồn, brand catalog đầy đủ định dạng và tích hợp tự động; giới hạn 100 mục/20 phiên bản, raster gốc ≤1 MB; runtime chỉ hỗ trợ tiêu chí JSON xác định; xem/tải ảnh theo phiên bản đã ghim có ứng viên kiểm thử mới, cần CI xác minh trước khi tính đạt",
+      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92); thư viện brand phiên bản tham chiếu ảnh gốc, đối soát Drive khi tạo/khôi phục; rà soát tiêu đề trùng và nội dung khác trong bản ghi active thuộc dự án/doanh nghiệp (CI #94); đối chiếu trường khai báo khác tiêu đề, dẫn chứng theo dòng, phiên bản, trạng thái khóa và phạm vi, không tự sửa hồ sơ hay đưa ra kết luận ngữ nghĩa (CI #134); đọc/tải ảnh theo từng phiên bản đã ghim, xác minh byte Drive/checksum/kích thước/MIME, lịch sử bất biến, chặn mục lưu trữ và truy cập chéo dự án; kiểm thử REST MariaDB và Chromium (CI #135)",
+      "remaining": "Mâu thuẫn ngữ nghĩa đa nguồn, brand catalog đầy đủ định dạng và tích hợp tự động; giới hạn 100 mục/20 phiên bản, raster gốc ≤1 MB; runtime chỉ hỗ trợ tiêu chí JSON xác định",
       "checkpoints": [
         {
           "name": "Versioned scoped knowledge/skills and sources",
