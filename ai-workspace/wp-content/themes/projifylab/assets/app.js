@@ -505,10 +505,27 @@ async function openKnowledgeConflicts(){
     const result=await api('knowledge-conflicts?'+new URLSearchParams({project}));
     if(pid!==project)return;
     show('Rà soát mâu thuẫn',`<div class="stack"><small>Rà soát hồ sơ đang hoạt động theo tiêu đề và các dòng khai báo cùng trường (Tên trường: Giá trị hoặc Tên trường = Giá trị). Giá trị khác nhau là tín hiệu cần kiểm tra bối cảnh, không phải kết luận mâu thuẫn ngữ nghĩa. Không gửi AI hoặc tự sửa hồ sơ.</small>
-        <p>Đã rà soát ${result.scanned} bản ghi có nội dung. ${result.complete?'Trong giới hạn nguồn đã chọn.':'Có nguồn vượt giới hạn hoặc chưa đọc được.'}</p>
+        ${btn('Đối chiếu ngữ nghĩa bằng AI','knowledge-compare','search','outline')}<p>Đã rà soát ${result.scanned} bản ghi có nội dung. ${result.complete?'Trong giới hạn nguồn đã chọn.':'Có nguồn vượt giới hạn hoặc chưa đọc được.'}</p>
         ${result.groups.map(g=>`<article class="card"><h3>${esc(g.title)}</h3>${g.records.map(r=>`<div class="card"><strong>${esc(r.kind)} #${r.id} · v${r.version}</strong><small>${esc(r.scope)}${r.locked?' · Đã khóa':''}</small><p>${esc(r.excerpt)}</p></div>`).join('')}</article>`).join('')||'<p>Không phát hiện tín hiệu theo tiêu đề.</p>'}
         <h3>Đối chiếu trường dữ liệu</h3>
         ${(result.field_groups||[]).map(g=>`<article class="card"><h3>${esc(g.field)}</h3>${g.records.map(r=>`<div class="card"><strong>${esc(r.title)} · ${esc(r.kind)} #${r.id} · v${r.version}</strong><small>${esc(r.scope)} · Dòng ${r.line}${r.locked?' · Đã khóa':''}</small><p style="overflow-wrap:anywhere">${esc(r.excerpt)}</p></div>`).join('')}</article>`).join('')||'<p>Không phát hiện trường có giá trị khác nhau giữa các hồ sơ.</p>'}</div>`);
+}
+let knowledgeCompare=null;
+function openKnowledgeCompare(){
+    if(!pid)return;
+    const sources=['decision','requirement','skill','memory','memory-enterprise'].flatMap(k=>localRecords(k))
+        .filter(n=>n.state==='active'&&n.data.share_ai&&n.data.content?.trim());
+    const options=sources.map(n=>`<option value="${n.id}">${esc(n.title)} · ${esc(recNames[n.kind])} · ${n.parent===eid?'Doanh nghiệp':'Dự án'} · v${n.data.version}</option>`).join('');
+    knowledgeCompare={project:pid,enterprise:eid};
+    show('Đối chiếu ngữ nghĩa',`<form id="knowledge-compare-preview" class="stack"><small>Chọn hai hồ sơ đã cho phép chia sẻ AI. Xem trước tối đa 2.400 ký tự từ mỗi nguồn, không tự sửa dữ liệu.</small>
+        ${[1,2].map(i=>`<label class="field">Nguồn ${i}<select name="source_${i}" required><option value="">Chọn hồ sơ</option>${options}</select></label><label class="field">Vị trí bắt đầu (ký tự)<input name="offset_${i}" type="number" min="0" step="1" value="0" required></label>`).join('')}
+        <button type="submit" class="btn primary">Xem trước đoạn trích</button></form>`);
+}
+function knowledgeComparePreview(v){
+    show('Xác nhận nguồn đối chiếu',`<form id="knowledge-compare-run" class="stack">
+        ${v.preview.sources.map((n,i)=>`<article class="card"><h3>Nguồn ${i+1} · ${esc(n.title)}</h3><small>${esc(n.scope)} · v${n.version} · từ ký tự ${n.offset+1} / ${n.characters}${n.locked?' · Đã khóa':''}</small><pre class="artifact-pre">${esc(n.content)}</pre></article>`).join('')}
+        <label class="checkline"><input type="checkbox" name="confirm_share" required> Đồng ý gửi đúng hai đoạn trích trên tới OpenRouter.</label>
+        <button type="submit" class="btn primary">Phân tích mâu thuẫn tiềm năng</button>${btn('Chọn lại nguồn','knowledge-compare','search','outline')}</form>`);
 }
 function brandImageControls(visible){
     const images=files().filter(file=>file.parent===pid&&file.state==='active'&&file.data.category==='brand');
@@ -1441,6 +1458,7 @@ case 'task-lifecycle-open':{const [scope,state,before]=String(id).split(':');awa
 case 'task-lifecycle-detail':{const scope=pid,t=await api('task/'+Number(id));if(pid!==scope)return true;db.task=db.task.filter(x=>x.id!==t.id);db.task.unshift(t);taskDetail(t.id);return true;}
 case 'resource-open':{const [kind,state,before]=String(id).split(':');await openResourceLifecycle(kind,state,Number(before||0));return true;}
 case 'knowledge-conflicts':await openKnowledgeConflicts();return true;
+case 'knowledge-compare':openKnowledgeCompare();return true;
 case 'skill-runtime':case 'skill-runtime-configure':skillRuntime(Number(id),a==='skill-runtime-configure');return true;
 case 'memory-search':{
     if(!cid||!pid)return true;
@@ -1873,6 +1891,24 @@ case 'evolution-signal-form':{
     if(!v||v.scope.enterprise!==eid||(v.scope.project&&v.scope.project!==pid))return true;
     await api('evolution-signals/'+v.id+'/propose','POST',{...v.scope,digest:v.digest,base_digest:v.base,field:d.field,evidence:d.evidence,share_evidence:!!d.share_evidence});
     await refresh();await openEvolution(v.target,v.scope);return true;
+}
+case 'knowledge-compare-preview':{
+    const v=knowledgeCompare;if(!v||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    const sources=[1,2].map(i=>({id:Number(d['source_'+i]),offset:Number(d['offset_'+i])}));
+    const args={project:v.project,sources};const pending=modal;
+    const preview=await api('knowledge-compare','POST',{...args,action:'preview'});
+    if(modal===pending&&pid===v.project&&eid===v.enterprise){knowledgeCompare={...v,args,preview};knowledgeComparePreview(knowledgeCompare);}return true;
+}
+case 'knowledge-compare-run':{
+    const v=knowledgeCompare;if(!v?.preview||v.project!==pid||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
+    const pending=modal;
+    const r=await api('knowledge-compare','POST',{...v.args,action:'compare',digest:v.preview.digest,confirm_share:!!d.confirm_share});
+    if(modal===pending&&pid===v.project&&eid===v.enterprise){
+        const labels={potential_conflict:'Có khả năng mâu thuẫn',consistent:'Không thấy mâu thuẫn trong đoạn trích',unclear:'Chưa đủ dữ kiện'};
+        show('Kết quả đối chiếu',`<div class="stack"><h3>${esc(labels[r.result.status])}</h3><small>Model: ${esc(r.model)} · chỉ là nhận xét AI trên đoạn trích.</small><p>${esc(r.result.summary)}</p>
+        ${r.result.quotes.map(q=>`<article class="card"><strong>Nguồn ${q.source} · ${esc(v.preview.sources[q.source-1].title)} · v${v.preview.sources[q.source-1].version}</strong><p>${esc(q.text)}</p></article>`).join('')}
+        <small>Không có thay đổi nào được áp dụng.</small>${btn('Chọn cặp nguồn khác','knowledge-compare','search','outline')}${btn('Quay lại rà soát','knowledge-conflicts','history','outline')}</div>`);
+    }return true;
 }
 case 'evo-compare-preview':{
     const v=evolutionCompare;if(!v||eid!==v.scope.enterprise||pid!==v.scope.project)throw Error('Phạm vi đã thay đổi.');

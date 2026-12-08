@@ -1209,7 +1209,29 @@ try {
     $compare_mode='bad';verify(request('POST',$compare_route,$compare_run)->get_status()===502,'PLA-011 fabricated quote rejected');
     $compare_mode='revoke';verify(request('POST',$compare_route,$compare_run)->get_status()===409&&$compare_calls===3,'PLA-011 revoked share during review discards output');
     verify(request('POST',$compare_route,$compare_run)->get_status()===404&&$compare_calls===3,'PLA-011 revoked source blocks subsequent dispatch');
-    PLA_Core::update($diag_mem,$compare_original);remove_filter('pre_http_request',$compare_mock,19);update_option('pla_advanced',$compare_config,false);
+    PLA_Core::update($diag_mem,$compare_original);
+    // PLA-007: direct project knowledge review, independent of AI employee assignment.
+    $knowledge_second=PLA_Core::create('memory',$enterprise,'Company review fixture',['content'=>'New policy: use 15 days.','version'=>3,'share_ai'=>true]);
+    $knowledge_args=['project'=>$diag_project,'action'=>'preview','sources'=>[['id'=>$diag_mem,'offset'=>0],['id'=>$knowledge_second,'offset'=>0]]];
+    $knowledge_preview=ok(request('POST','/knowledge-compare',$knowledge_args));
+    verify($knowledge_preview['sources'][0]['content']==='Different approved text'&&$knowledge_preview['sources'][1]['scope']==='enterprise'&&$knowledge_preview['sources'][1]['version']===3&&$compare_calls===3,'PLA-007 preview pins project and enterprise excerpts without model dispatch');
+    $knowledge_run=array_replace($knowledge_args,['action'=>'compare','confirm_share'=>true,'digest'=>$knowledge_preview['digest']]);
+    verify(request('POST','/knowledge-compare',array_replace($knowledge_run,['confirm_share'=>false]))->get_status()===403&&
+        request('POST','/knowledge-compare',array_replace($knowledge_run,['digest'=>str_repeat('0',64)]))->get_status()===409&&
+        request('POST','/knowledge-compare',array_replace($knowledge_args,['sources'=>[['id'=>$diag_private,'offset'=>0],$knowledge_args['sources'][1]]]))->get_status()===404&&
+        request('POST','/knowledge-compare',array_replace($knowledge_args,['project'=>$sibling]))->get_status()===404&&
+        request('POST','/knowledge-compare',array_replace($knowledge_args,['sources'=>[$knowledge_args['sources'][0],$knowledge_args['sources'][0]]]))->get_status()===422&&
+        $compare_calls===3,'PLA-007 direct review refuses unapproved, stale, duplicate and cross-project sources');
+    $compare_mode='valid';$knowledge_result=ok(request('POST','/knowledge-compare',$knowledge_run));
+    verify($knowledge_result['result']['status']==='potential_conflict'&&$knowledge_result['result']['authority']==='advisory_only'&&$compare_calls===4&&
+        $compare_sent===[['source'=>1,'scope'=>'project','text'=>'Different approved text'],['source'=>2,'scope'=>'enterprise','text'=>'New policy: use 15 days.']]&&
+        PLA_Core::get($diag_mem)['data']===$compare_original,'PLA-007 direct semantic review sends only pinned excerpts; no mutation');
+    $compare_mode='bad';verify(request('POST','/knowledge-compare',$knowledge_run)->get_status()===502,'PLA-007 direct review rejects fabricated quotes');
+    $compare_mode='revoke';verify(request('POST','/knowledge-compare',$knowledge_run)->get_status()===409&&$compare_calls===6,'PLA-007 direct review discards result when source permission revoked during model call');
+    PLA_Core::update($diag_mem,$compare_original);
+    wp_set_current_user($other);verify(request('POST','/knowledge-compare',$knowledge_args)->get_status()===403,'PLA-014 direct knowledge comparison owner only');wp_set_current_user($owner);
+    PLA_Core::update($knowledge_second,PLA_Core::get($knowledge_second)['data'],'archived');
+    remove_filter('pre_http_request',$compare_mock,19);update_option('pla_advanced',$compare_config,false);
     wp_set_current_user($other);verify(request('GET',$compare_route,[],$diag_scope)->get_status()===403,'PLA-014 comparison owner only');wp_set_current_user($owner);
     PLA_Core::update($diag_project,PLA_Core::get($diag_project)['data'],'archived');
     $we_project=PLA_Core::create('project',$enterprise,'Evidence scope fixture');
