@@ -53,19 +53,21 @@ final class PLA_Self_Development {
         return self::verify_run($run,$artifacts['artifacts'],$run_id,$sha,time(),$branch);
     }
     static function endpoint($request) {
-        if($request->get_method()==='GET')return array_map([self::class,'describe'],PLA_Core::rows('release_candidate',0,30));
+        if($request->get_method()==='GET')return array_map([self::class,'describe'],PLA_Workspace::visible_history('release_candidate',0,30));
         $x=$request->get_json_params()??[];
         $sha=$x['sha']??null;$run=$x['run_id']??null;$proposal=(int)($x['proposal']??0);
         if(!is_string($sha)||!is_int($run)||($x['confirm']??null)!==true)return PLA_Core::err('Cần xác nhận kiểm tra ứng viên cập nhật.',422);
         if($proposal){
             $p=PLA_Core::get($proposal);
-            if(!$p||$p['kind']!=='proposal'||$p['parent']!==0||$p['state']!=='approved')
+            if(!$p||$p['kind']!=='proposal'||$p['parent']!==0||$p['state']!=='approved'||PLA_Workspace::history_archived($p))
                 return PLA_Core::err('Đề xuất hệ thống chưa được phê duyệt.',409);
         }
         $rd=(int)($x['rd_draft']??0);$branch=self::BRANCH;
-        if($rd){$draft=PLA_Core::get($rd);if(!$draft||$draft['kind']!=='rd_draft'||$draft['parent']!==0||$draft['state']!=='published'||($draft['data']['commit']??'')!==$sha)return PLA_Core::err('Nhánh R&D chưa được xác nhận đúng commit.',409);$branch=$draft['data']['branch'];}
+        if($rd){$draft=PLA_Core::get($rd);if(!$draft||$draft['kind']!=='rd_draft'||$draft['parent']!==0||$draft['state']!=='published'||PLA_Workspace::history_archived($draft)||($draft['data']['commit']??'')!==$sha)return PLA_Core::err('Nhánh R&D chưa được xác nhận đúng commit.',409);$branch=$draft['data']['branch'];}
         $evidence=self::evidence($run,$sha,$branch);if(is_wp_error($evidence))return $evidence;
         return PLA_Workspace::locked('release-candidates',fn()=>PLA_Workspace::transaction(function()use($evidence,$proposal,$rd){
+            if($proposal){$p=PLA_Core::get($proposal);if(!$p||$p['kind']!=='proposal'||$p['parent']!==0||$p['state']!=='approved'||PLA_Workspace::history_archived($p))return PLA_Core::err('Đề xuất không còn khả dụng.',409);}
+            if($rd){$draft=PLA_Core::get($rd);if(!$draft||$draft['kind']!=='rd_draft'||$draft['parent']!==0||$draft['state']!=='published'||PLA_Workspace::history_archived($draft)||($draft['data']['commit']??'')!==$evidence['sha'])return PLA_Core::err('Bản R&D không còn khả dụng.',409);}
             $data=$evidence+['proposal'=>$proposal,'rd_draft'=>$rd,'production'=>'blocked','live_acceptance'=>'not_verified'];
             foreach(PLA_Core::rows('release_candidate',0,100) as $old)
                 if($old['state']==='pending'&&self::hash($old['data'])===self::hash($data))return self::describe($old);

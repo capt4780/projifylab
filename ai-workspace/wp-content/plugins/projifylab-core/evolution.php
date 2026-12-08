@@ -112,7 +112,7 @@ final class PLA_Evolution {
         $node=self::target($id,$enterprise,$project);if(is_wp_error($node))return $node;
         $snapshot=self::snapshot($node);$base=self::hash($snapshot);
         if($request->get_method()==='GET'){
-            $rows=PLA_Core::rows('evolution',$id,30);
+            $rows=PLA_Workspace::visible_history('evolution',$id,30);
             return ['target'=>$id,'snapshot'=>$snapshot,'base_digest'=>$base,'proposals'=>array_map([self::class,'describe'],$rows)];
         }
         if(!is_string($input['base_digest']??null)||!hash_equals($base,$input['base_digest']))return PLA_Core::err('Đối tượng đã thay đổi. Tải lại trước khi đề xuất.',409);
@@ -165,7 +165,7 @@ final class PLA_Evolution {
         $id=(int)$request['id'];$x=$request->get_json_params()??[];
         if(($x['share_evidence']??null)!==true||!is_string($x['digest']??null))return PLA_Core::err('Cần xác nhận chia sẻ đề xuất và bằng chứng.',403);
         $p=PLA_Core::get($id);
-        if(!$p||$p['kind']!=='evolution'||$p['state']!=='pending')return PLA_Core::err('Đề xuất không còn chờ duyệt.',409);
+        if(!$p||$p['kind']!=='evolution'||$p['state']!=='pending'||PLA_Workspace::history_archived($p))return PLA_Core::err('Đề xuất không còn chờ duyệt.',409);
         $d=$p['data'];$enterprise=(int)($x['enterprise']??0);$project=(int)($x['project']??0);
         $target=self::target($p['parent'],$enterprise,$project);if(is_wp_error($target))return $target;
         if($d['enterprise']!==$enterprise||$d['project']!==$project)return PLA_Core::err('Sai phạm vi đề xuất.',404);
@@ -237,7 +237,7 @@ final class PLA_Evolution {
         if(is_wp_error($node))return $node;
         $result=PLA_Workspace::locked(self::lock($node),fn()=>PLA_Workspace::transaction(function()use($id,$input,$action,$reason,$enterprise,$project,$node){
             $p=PLA_Core::get_for_update($id);
-            if(!$p||$p['kind']!=='evolution'||$p['parent']!==$node['id'])return PLA_Core::err('Đề xuất không còn hợp lệ.',404);
+            if(!$p||$p['kind']!=='evolution'||$p['parent']!==$node['id']||PLA_Workspace::history_archived($p))return PLA_Core::err('Đề xuất không còn hợp lệ.',404);
             $d=$p['data'];
             if($d['enterprise']!==$enterprise||$d['project']!==$project)return PLA_Core::err('Sai phạm vi đề xuất.',404);
             if(!is_string($input['digest']??null)||!hash_equals(self::hash($d),$input['digest']))return PLA_Core::err('Phiên bản đề xuất đã thay đổi.',409);

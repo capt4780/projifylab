@@ -91,7 +91,7 @@ final class PLA_Core {
         global $wpdb;
         $result = array_fill_keys(['enterprise','project','conversation','agent','task','file','decision','requirement','skill','proposal','memory','automation','artifact'], []);
         $result['enterprise'] = self::rows('enterprise', 0, 100);
-        $result['proposal'] = self::rows('proposal', 0, 30);
+        $result['proposal'] = PLA_Workspace::visible_history('proposal', 0, 30);
         $result['task'] = self::rows('task', 0, 20);
         $enterprise = self::get((int)$r->get_param('enterprise'));
         if (!$enterprise || $enterprise['kind'] !== 'enterprise' || $enterprise['state'] !== 'active' || $enterprise['parent'] !== 0) {

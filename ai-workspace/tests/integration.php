@@ -805,6 +805,12 @@ try {
     $archive_next=ok(request('GET','/memory-archive/'.$archive_conv,[],['before'=>$archive_page['next_before']]));
     verify(count($archive_next['segments'])===5&&$archive_next['next_before']===null&&
         !array_intersect(array_column($archive_page['segments'],'id'),array_column($archive_next['segments'],'id')),'PLA-006 cursor pagination does not duplicate or omit older segments');
+    $special_lookup=function($kind,$parent,$id,$scope=[],$state='active'){
+        return current(array_filter(ok(request('GET','/special-history',[],array_replace(['kind'=>$kind,'parent'=>$parent,'state'=>$state],$scope)))['items'],fn($row)=>$row['id']===$id));
+    };
+    $special_change=function($id,$digest,$state,$scope=[]){
+        return request('POST','/special-history/'.$id,array_replace(['digest'=>$digest,'state'=>$state,'reason'=>'Fixture history','confirm'=>true],$scope));
+    };
     // Developer Studio: isolated source bundle, durable verified revision, ZIP contents.
     $source_files=[['path'=>'index.html','content'=>'<h1>Fixture</h1>'],['path'=>'assets/style.css','content'=>'body{color:#123}']];
     foreach(['../x.php','/absolute','a/../x','CON.txt','a\\b','.hidden'] as $bad)
@@ -842,9 +848,25 @@ try {
     $code_life=$lifecycle_lookup('code_bundle',$bundle['id']);
     $code_path='/resource-lifecycle/'.$bundle['id'];
     $code_archive=array_replace($arch_args,['digest'=>$code_life['digest']]);
-    $pending_revision=PLA_Core::create('code_revision',$bundle['id'],'Pending fixture',[],'pending');
+    $revision_intent=['base'=>3,'title'=>'Source pending fixture','request_key'=>wp_generate_uuid4(),'sha256'=>hash('sha256',PLA_Developer_Studio::payload(PLA_Developer_Studio::normalize($source_files))),'restored_from'=>0,'github_origin'=>null];
+    $pending_revision=PLA_Core::create('code_revision',$bundle['id'],'Pending fixture',['intent'=>$revision_intent],'pending',$revision_intent['request_key']);
     verify(request('POST',$code_path,$code_archive)->get_status()===409,'PLA-001 source archive blocked while a revision is unconfirmed');
-    PLA_Core::update($pending_revision,[],'active');
+    $rev_lookup=function($bundle_id,$rev_id)use($project){return current(array_filter(ok(request('GET','/code-bundles/'.$bundle_id.'/revisions',[],['project'=>$project]))['items'],fn($r)=>$r['id']===$rev_id));};
+    $rev_args=['project'=>$project,'action'=>'abandon','digest'=>$rev_lookup($bundle['id'],$pending_revision)['digest'],'reason'=>'Owner closes unsent intent','confirm'=>true];
+    $revision_uploads=$upload_attempts;
+    verify(request('POST','/code-revisions/'.$pending_revision.'/resolve',array_replace($rev_args,['project'=>$foreign_project]))->get_status()===404,'PLA-001 pending revision scope');
+    $closed_revision=ok(request('POST','/code-revisions/'.$pending_revision.'/resolve',$rev_args));
+    verify($closed_revision['state']==='abandoned'&&$closed_revision['intent']===$revision_intent&&$closed_revision['resolution']['remote_status']==='not_dispatched'&&$upload_attempts===$revision_uploads,'PLA-001 closes unsent code revision without upload or deletion');
+    verify(request('POST',$bundle_path,['project'=>$project,'title'=>$revision_intent['title'],'base_version'=>3,'files'=>$source_files,'request_key'=>$revision_intent['request_key']])->get_status()===409,'PLA-001 abandoned source request cannot replay');
+    // Separate pending fixture points to an already uploaded exact payload.
+    $reconcile_bundle=PLA_Core::create('code_bundle',$project,'Reconcile fixture',['version'=>0,'versions'=>[]]);
+    $reconcile_intent=array_replace($revision_intent,['base'=>0,'request_key'=>wp_generate_uuid4()]);
+    $reconcile_rev=PLA_Core::create('code_revision',$reconcile_bundle,'Pending read fixture',['intent'=>$reconcile_intent,'drive_id'=>$v3['data']['versions'][2]['drive_id']],'pending',$reconcile_intent['request_key']);
+    $reconcile_args=array_replace($rev_args,['digest'=>$rev_lookup($reconcile_bundle,$reconcile_rev)['digest']]);
+    verify(request('POST','/code-revisions/'.$reconcile_rev.'/resolve',$reconcile_args)->get_status()===409,'PLA-001 exact remote bytes cannot be discarded');
+    $reconciled=ok(request('POST','/code-revisions/'.$reconcile_rev.'/resolve',array_replace($reconcile_args,['action'=>'reconcile'])));
+    verify($reconciled['state']==='active'&&PLA_Core::get($reconcile_bundle)['data']['version']===1&&$upload_attempts===$revision_uploads,'PLA-001 read-only source reconciliation preserves exact checksum and avoids new upload');
+    $wpdb->delete(PLA_Core::table(),['id'=>$reconcile_rev]);$wpdb->delete(PLA_Core::table(),['id'=>$reconcile_bundle]);
     $pending_candidate=PLA_Core::create('source_candidate',$project,'Pending fixture',['bundle'=>$bundle['id']],'awaiting_approval');
     verify(request('POST',$code_path,$code_archive)->get_status()===409,'PLA-001 source archive blocked while a candidate is awaiting approval');
     $wpdb->delete(PLA_Core::table(),['id'=>$pending_candidate]);
@@ -1577,6 +1599,14 @@ try {
     verify(request('POST',$denied_path,array_replace($proposal_input,['base_digest'=>$denied_snapshot['base_digest'],'mode'=>'ai','share_evidence'=>true]))->get_status()===403&&$evo_ai_calls===1,'PLA-014 private record never reaches AI evolution provider');
     remove_filter('pre_http_request',$evo_ai_mock,11);
     $rejected=ok(request('POST','/evolution-review/'.$ai_proposal['id'],array_replace($approve,['action'=>'reject','digest'=>$ai_proposal['digest']])));
+    $evo_history=$special_lookup('evolution',$evo_id,$ai_proposal['id'],$scope);
+    $evo_before=PLA_Core::get($ai_proposal['id']);
+    verify($special_change($ai_proposal['id'],$evo_history['digest'],'archived',['enterprise'=>$foreign,'project'=>$foreign_project])->get_status()===404,'PLA-001 evolution history scoped');
+    $ev_archive=ok($special_change($ai_proposal['id'],$evo_history['digest'],'archived',$scope));
+    $ev_record=PLA_Core::get($ai_proposal['id']);$ev_data=$ev_record['data'];unset($ev_data['history_archive']);
+    verify($ev_record['updated']===$evo_before['updated']&&$ev_data===$evo_before['data']&&$ev_record['state']==='rejected'&&!in_array($ai_proposal['id'],array_column(ok(request('GET',$evo_path,[],$scope))['proposals'],'id'),true),'PLA-001 archived evolution retains evidence and terminal state');
+    verify($special_change($ai_proposal['id'],$evo_history['digest'],'active',$scope)->get_status()===409,'PLA-001 stale lifecycle digest rejected');
+    ok($special_change($ai_proposal['id'],$ev_archive['digest'],'active',$scope));
     verify($rejected['state']==='rejected'&&PLA_Core::get($evo_id)['data']['content']==='Original SOP','PLA-011 rejected AI proposal leaves content unchanged');
     $scan_agent=PLA_Core::create('agent',$enterprise,'Missing skills fixture',PLA_Core::agent_profile(['role'=>'Audit'],'PLA-AUD99'));
     $scan_other=PLA_Core::create('agent',$foreign,'Foreign scan sentinel',PLA_Core::agent_profile(['role'=>'Audit'],'PLA-AUD99'));
@@ -1632,6 +1662,12 @@ try {
     $signed_release=ok(request('POST','/release-candidates/'.$rc['id'].'/review',$approval));
     verify($signed_release['state']==='staging_approved'&&$signed_release['data']['approval']['scope']==='staging_review_only','PLA-012 owner approves exact candidate for staging review only');
     verify(!array_filter($gh_calls,fn($call)=>$call[0]!=='GET'&&!str_contains($call[1],'/access_tokens')),'PLA-012 candidate never writes to GitHub source or dispatches deployment');
+    $release_history=$special_lookup('release_candidate',0,$rc['id']);
+    $release_calls=count($gh_calls);
+    $arch_release=ok($special_change($rc['id'],$release_history['digest'],'archived'));
+    verify(!in_array($rc['id'],array_column(ok(request('GET','/release-candidates')),'id'),true)&&PLA_Core::get($rc['id'])['state']==='staging_approved','PLA-001 archived release keeps approval but hides from active list');
+    ok($special_change($rc['id'],$arch_release['digest'],'active'));
+    verify(count($gh_calls)===$release_calls,'PLA-001 release archive and restore does not contact GitHub');
     remove_filter('pre_http_request',$gh_fixture,11);
     // Shared requirements must not silently disappear through the bounded context window.
     $coverage_project=PLA_Core::create('project',$enterprise,'Locked coverage audit');
@@ -1732,6 +1768,16 @@ try {
     verify(PLA_Core::get($mon_id)['state']==='resolved'&&PLA_Core::get($mon_id)['data']['level']==='E2','PLA-011 verified metadata condition resolved without modifying content');
     $protected=ok(request('GET','/evolution-monitor'))['policy'];
     verify($protected['E4']==='owner_content_approval'&&$protected['E5']==='protected_system_blocked','PLA-011 owner and system authority remain protected');
+    $mon_history=$special_lookup('evolution_signal',$mon_agent,$mon_id,$mon_scope);
+    $mon_archive=ok($special_change($mon_id,$mon_history['digest'],'archived',$mon_scope));
+    $mon_saved=PLA_Core::get($mon_id);
+    PLA_Evolution_Monitor::observe($mon_agent);
+    verify(PLA_Core::get($mon_id)===$mon_saved,'PLA-001 unchanged archived signal retains original evidence');
+    PLA_Core::update($mon_agent,array_replace($mon_data,['skills'=>['QA'],'duties'=>['Review'],'sop'=>'']));
+    PLA_Evolution_Monitor::observe($mon_agent);
+    $next_signal=PLA_Core::rows('evolution_signal',$mon_agent)[0];
+    verify($next_signal['id']!==$mon_id&&$next_signal['state']==='open'&&PLA_Core::get($mon_id)===$mon_saved,'PLA-001 changed condition creates a new signal without overwriting archived evidence');
+    ok($special_change($mon_id,$mon_archive['digest'],'active',$mon_scope));
     ok(request('POST','/evolution-monitor',['enabled'=>false,'confirm'=>true]));
     update_option(PLA_Evolution_Monitor::OPTION,$mon_prior,false);
     // E1 -> explicit AI recommendation -> E4 approval -> E2 re-observation; never infer real skills.
@@ -1771,6 +1817,13 @@ try {
     $failure_path='/evolution-signals/'.$failure_sig['id'].'/propose';
     $signal_mode='timeout';$signal_before=$signal_calls;
     verify(request('POST',$failure_path,$failure_req)->get_status()>=400&&request('POST',$failure_path,$failure_req)->get_status()===409&&$signal_calls===$signal_before+1&&PLA_Core::get($failure_agent)['data']['sop']==='','PLA-011 uncertain signal dispatch is retained and never replayed');
+    $intent=PLA_Core::rows('evolution_intent',$failure_sig['id'])[0];
+    $intent_history=$special_lookup('evolution_intent',$failure_sig['id'],$intent['id'],$sig_scope);
+    verify($special_change($intent['id'],$intent_history['digest'],'archived',$sig_scope)->get_status()===409,'PLA-001 uncertain intent requires acknowledgment');
+    $closed_intent=ok($special_change($intent['id'],$intent_history['digest'],'close',$sig_scope));
+    $archived_intent=ok($special_change($intent['id'],$closed_intent['digest'],'archived',$sig_scope));
+    ok($special_change($intent['id'],$archived_intent['digest'],'active',$sig_scope));
+    verify(PLA_Core::get($intent['id'])['state']==='interrupted'&&request('POST',$failure_path,$failure_req)->get_status()===409&&$signal_calls===$signal_before+1,'PLA-001 restoring uncertain intent never replays paid request');
     remove_filter('pre_http_request',$signal_mock,11);
     // E3 advisory review binds to an exact proposal; cannot grant E4 authority.
     $advice_target=ok(request('POST','/records',['project'=>$project,'kind'=>'skill','title'=>'Advice fixture','content'=>'Original procedure','share_ai'=>true]));
@@ -1860,6 +1913,12 @@ try {
     add_filter('pre_http_request',$rd_reconcile_fixture,12,3);
     verify(ok(request('POST','/rd-drafts/'.$rd_job['id'].'/reconcile'))['state']==='published'&&count($rd_writes)===3,
         'PLA-012 interrupted branch write reconciles by exact ref read without replay');
+    $rd_history=$special_lookup('rd_draft',0,$rd_job['id']);
+    $rd_archive=ok($special_change($rd_job['id'],$rd_history['digest'],'archived'));
+    verify(request('POST','/rd-drafts',$rd_input)->get_status()===409,'PLA-001 archived R&D request cannot replay');
+    ok($special_change($rd_job['id'],$rd_archive['digest'],'active'));
+    PLA_RD_Drafts::step($rd_job['id']);
+    verify(count($rd_writes)===3&&$rd_calls===1,'PLA-001 restored R&D does not replay AI or GitHub writes');
     remove_filter('pre_http_request',$rd_reconcile_fixture,12);
     remove_filter('pre_http_request',$rd_fixture,11);
     // Exact commit import uses repository-restricted reads, validates every blob, never writes GitHub.

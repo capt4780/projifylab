@@ -57,7 +57,7 @@ final class PLA_RD_Drafts {
         return ['id'=>$record['id'],'state'=>$record['state'],'data'=>$d];
     }
     static function endpoint($r) {
-        if($r->get_method()==='GET')return array_map([self::class,'describe'],PLA_Core::rows('rd_draft',0,30));
+        if($r->get_method()==='GET')return array_map([self::class,'describe'],PLA_Workspace::visible_history('rd_draft',0,30));
         $x=$r->get_json_params()??[];$brief=PLA_Core::text($x['brief']??'',1500);$key=$x['request_key']??'';
         if(!$brief||!is_string($key)||!wp_is_uuid($key,4)||($x['confirm']??null)!==true)
             return PLA_Core::err('Cần brief kỹ thuật và xác nhận gọi AI, tạo nhánh thử nghiệm công khai.',422);
@@ -69,6 +69,7 @@ final class PLA_RD_Drafts {
             if($wpdb->last_error)return PLA_Workspace::write_error();
             if($old){
                 if($old['kind']!=='rd_draft'||$old['data']['brief']!==$brief)return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.',409);
+                if(PLA_Workspace::history_archived($old))return PLA_Core::err('Yêu cầu R&D đã lưu trữ, không chạy lại.',409);
                 return self::describe($old);
             }
             $active=$wpdb->get_var("SELECT id FROM $table WHERE kind='rd_draft' AND state IN ('queued','running') LIMIT 1");

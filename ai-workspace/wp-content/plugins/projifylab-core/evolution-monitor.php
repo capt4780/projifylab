@@ -52,6 +52,14 @@ final class PLA_Evolution_Monitor {
             // Hash only metadata conditions + scoped target. A changed title or model usage
             // does not reopen a dismissed signal; a changed condition does.
             $digest=PLA_Evolution::hash([$id,$scope,$flags]);
+            // Archived observations stay immutable. A changed condition gets a new
+            // canonical signal; the old ID and its linked intents remain available.
+            if($old&&PLA_Workspace::history_archived($old)){
+                if(($old['data']['digest']??null)===$digest)return true;
+                if($wpdb->update($table,['request_key'=>null],['id'=>$old['id']])!==1)return PLA_Workspace::write_error();
+                if(!PLA_Workspace::audit('evolution.signal_superseded',$old['id'],['target'=>$id]))return PLA_Workspace::write_error();
+                $old=null;
+            }
             if(!$flags){
                 if(!$old||$old['state']==='resolved')return true;
                 $d=$old['data'];$d['flags']=[];$d['digest']=$digest;$d['level']='E2';$d['resolved_at']=gmdate('c');
@@ -113,7 +121,7 @@ final class PLA_Evolution_Monitor {
     // A signal grants no authority. Match exact scope, flags, selected field and observation.
     static function link_valid(array $link,array $node,int $enterprise,int $project):bool {
         $sig=PLA_Core::get((int)($link['signal']??0));$scope=self::scope($node);
-        if(!$sig||$sig['kind']!=='evolution_signal'||$sig['state']!=='open'||$sig['parent']!==$node['id']||
+        if(!$sig||$sig['kind']!=='evolution_signal'||$sig['state']!=='open'||PLA_Workspace::history_archived($sig)||$sig['parent']!==$node['id']||
             !$scope||$scope!==['enterprise'=>$enterprise,'project'=>$project]||
             !empty($node['data']['locked'])||($sig['data']['digest']??'')!==($link['digest']??null))return false;
         $flags=PLA_Evolution::flags($node);
@@ -133,6 +141,7 @@ final class PLA_Evolution_Monitor {
             'flags'=>array_values(array_filter($sig['data']['flags']??[],fn($f)=>$f['field']===$x['field']))];
         return PLA_Workspace::locked('evolution-signal-proposal:'.$id,function()use($id,$x,$node,$enterprise,$project,$link,$evidence){
             global $wpdb;$table=PLA_Core::table();
+            $current=PLA_Core::get($id);if(!$current||PLA_Workspace::history_archived($current))return PLA_Core::err('Tín hiệu đã lưu trữ.',409);
             $h=PLA_Evolution::hash([$link,$x['base_digest']]);$key=substr($h,0,8).'-'.substr($h,8,4).'-4'.substr($h,13,3).'-a'.substr($h,17,3).'-'.substr($h,20,12);$owner_digest=PLA_Evolution::hash($evidence);
             $existing=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$id,$key),ARRAY_A));
             if($wpdb->last_error)return PLA_Workspace::write_error();
@@ -140,7 +149,7 @@ final class PLA_Evolution_Monitor {
                 if($existing['kind']!=='evolution_intent'||($existing['data']['owner_digest']??null)!==$owner_digest||($existing['data']['link']??null)!==$link||($existing['data']['base_digest']??null)!==$x['base_digest'])
                     return PLA_Core::err('Tín hiệu/trường này đã có yêu cầu khác cho cùng phiên bản.',409);
                 $proposal=PLA_Core::get((int)($existing['data']['proposal']??0));
-                if($existing['state']==='complete'&&$proposal&&$proposal['kind']==='evolution'&&$proposal['parent']===$node['id']&&($proposal['data']['signal_link']??null)===$link)
+                if(!PLA_Workspace::history_archived($existing)&&$existing['state']==='complete'&&$proposal&&!PLA_Workspace::history_archived($proposal)&&$proposal['kind']==='evolution'&&$proposal['parent']===$node['id']&&($proposal['data']['signal_link']??null)===$link)
                     return PLA_Evolution::describe($proposal);
                 return PLA_Core::err('Yêu cầu AI đã được gửi hoặc gián đoạn; không tự gửi lại. Có thể lập đề xuất thủ công.',409);
             }

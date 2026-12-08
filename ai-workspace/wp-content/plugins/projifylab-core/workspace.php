@@ -20,6 +20,8 @@ final class PLA_Workspace {
         PLA_Core::route('/task-lifecycle/(?P<id>\d+)/close', 'POST', [self::class, 'meeting_close']);
         PLA_Core::route('/role-benchmark-history', 'GET', [self::class, 'benchmark_history']);
         PLA_Core::route('/role-benchmark-history/(?P<id>\d+)', 'POST', [self::class, 'benchmark_transition']);
+        PLA_Core::route('/special-history', 'GET', [self::class, 'special_history']);
+        PLA_Core::route('/special-history/(?P<id>\d+)', 'POST', [self::class, 'special_transition']);
         PLA_Core::route('/resource-lifecycle', 'GET', [self::class, 'resource_list']);
         PLA_Core::route('/resource-lifecycle/(?P<id>\d+)', 'POST', [self::class, 'resource_transition']);
         PLA_Core::route('/resource-lifecycle/(?P<id>\d+)/close', 'POST', [self::class, 'history_close']);
@@ -400,6 +402,12 @@ final class PLA_Workspace {
     }
     static function history_archivable(array $n):bool {
         return match($n['kind']){
+            'evolution'=>in_array($n['state'],['applied','rejected','rolled_back'],true),
+            'evolution_signal'=>in_array($n['state'],['dismissed','resolved'],true),
+            'evolution_intent'=>$n['state']==='complete'||($n['state']==='interrupted'&&!empty($n['data']['interruption_ack']['actor'])),
+            'proposal'=>in_array($n['state'],['approved','rejected'],true),
+            'release_candidate'=>in_array($n['state'],['staging_approved','rejected'],true),
+            'rd_draft'=>in_array($n['state'],['published','failed','cancelled'],true)||($n['state']==='interrupted'&&($n['data']['stage']??'')!=='ref'&&!empty($n['data']['interruption_ack']['actor'])),
             'github_snapshot'=>$n['state']==='active',
             'github_build'=>$n['state']==='active'&&($n['data']['status']??null)==='completed',
             'source_candidate'=>in_array($n['state'],['published','rejected','failed'],true),
@@ -414,6 +422,14 @@ final class PLA_Workspace {
     // A crashed synchronous worker cannot be replayed. The same project lock
     // excludes a still-running request; the delay protects uncertain checkpoints.
     private static function history_closable(array $n):bool {
+        if(self::history_archived($n))return false;
+        if(in_array($n['kind'],['evolution_intent','rd_draft'],true)){
+            if($n['kind']==='rd_draft'&&$n['state']==='queued')return true;
+            if($n['kind']==='rd_draft'&&($n['data']['stage']??'')==='ref')return false;
+            if($n['state']==='interrupted')return empty($n['data']['interruption_ack']);
+            $time=strtotime($n['updated'].' UTC');
+            return $n['state']==='running'&&$time!==false&&$time<=time()-($n['kind']==='rd_draft'?600:120);
+        }
         if(!in_array($n['kind'],['performance_plan','customer_simulation','role_benchmark'],true)||self::history_archived($n))return false;
         if($n['kind']==='customer_simulation'&&$n['state']==='awaiting_advocate')return true;
         if($n['state']==='interrupted')return empty($n['data']['interruption_ack']);
@@ -476,6 +492,70 @@ final class PLA_Workspace {
             return self::history_summary(PLA_Core::get($id));
         }));
         return $node['kind']==='performance_plan'?self::locked('model-trial:'.$project,$change):$change();
+    }
+
+    private const SYSTEM_HISTORY=['proposal','release_candidate','rd_draft'];
+    private const EVOLUTION_HISTORY=['evolution','evolution_signal','evolution_intent'];
+
+    // Scope by exact parent and active ancestry. Never expose global records via a project route.
+    private static function special_scope(string $kind,int $parent,int $enterprise,int $project) {
+        if(in_array($kind,self::SYSTEM_HISTORY,true))return !$parent&&!$enterprise&&!$project?true:PLA_Core::err('Sai phạm vi hệ thống.',404);
+        if(!in_array($kind,self::EVOLUTION_HISTORY,true))return PLA_Core::err('Loại lịch sử không hợp lệ.',422);
+        if($kind==='evolution_intent'){
+            $signal=PLA_Core::get($parent);
+            if(!$signal||$signal['kind']!=='evolution_signal')return PLA_Core::err('Không tìm thấy tín hiệu.',404);
+            $parent=$signal['parent'];
+        }
+        return PLA_Evolution::target($parent,$enterprise,$project);
+    }
+    static function special_history($r) {
+        $kind=(string)$r->get_param('kind');$parent=(int)$r->get_param('parent');
+        $scope=self::special_scope($kind,$parent,(int)$r->get_param('enterprise'),(int)$r->get_param('project'));
+        if(is_wp_error($scope))return $scope;
+        $state=$r->get_param('state')?:'active';
+        if(!in_array($state,['active','archived'],true))return PLA_Core::err('Trạng thái không hợp lệ.',422);
+        return self::history_list($parent,$kind,$state,max(0,(int)$r->get_param('before')));
+    }
+    static function special_transition($r) {
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];
+        $enterprise=(int)($x['enterprise']??0);$project=(int)($x['project']??0);
+        $state=$x['state']??null;$digest=$x['digest']??null;
+        $reason=is_string($x['reason']??null)?PLA_Core::text($x['reason'],400):'';
+        if(!in_array($state,['active','archived','close'],true)||!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))return PLA_Core::err('Cần trạng thái, lý do, đối soát và xác nhận.',422);
+        $n=PLA_Core::get($id);
+        if(!$n)return PLA_Core::err('Không tìm thấy lịch sử.',404);
+        $kind=$n['kind'];$parent=$n['parent'];
+        $scope=self::special_scope($kind,$parent,$enterprise,$project);if(is_wp_error($scope))return $scope;
+        $lock=match($kind){
+            'proposal'=>'proposal:'.$id,'release_candidate'=>'release:'.$id,'rd_draft'=>'rd:'.$id,
+            'evolution'=>'evolution-advice:'.$id,'evolution_signal'=>'evolution-signal-proposal:'.$id,'evolution_intent'=>'evolution-signal-proposal:'.$parent
+        };
+        $change=fn()=>self::transaction(function()use($id,$kind,$parent,$enterprise,$project,$state,$digest,$reason){
+            global $wpdb;
+            $scope=self::special_scope($kind,$parent,$enterprise,$project);if(is_wp_error($scope))return $scope;
+            $n=PLA_Core::get_for_update($id);
+            if(!$n||$n['kind']!==$kind||$n['parent']!==$parent)return PLA_Core::err('Phạm vi đã thay đổi.',404);
+            $summary=self::history_summary($n);$d=$n['data'];
+            if(!hash_equals($summary['digest'],$digest))return PLA_Core::err('Bằng chứng đã thay đổi.',409);
+            $record=['reason'=>$reason,'actor'=>get_current_user_id(),'at'=>gmdate('c')];
+            if($state==='close'){
+                if(!$summary['can_close'])return PLA_Core::err('Chưa thể đóng; cần đối soát hoặc đợi tác vụ kết thúc.',409);
+                $next='interrupted';
+                if($kind==='rd_draft'&&$n['state']==='queued')$next='cancelled';
+                elseif($n['state']==='running')$d['failure']='checkpoint_unconfirmed';
+                $d['interruption_ack']=$record+['effect'=>'no_replay_or_cost_confirmation'];
+                if(!PLA_Core::update($id,$d,$next)||!self::audit('special.closed',$id,$record+['kind'=>$kind]))return self::write_error();
+            }else{
+                if($summary['state']===$state||($state==='archived'&&!$summary['can_archive']))return PLA_Core::err('Chưa hoàn tất hoặc cần đối soát.',409);
+                $d['history_archive']=$record+['archived'=>$state==='archived','revision'=>$summary['lifecycle_revision']+1];
+                if($wpdb->update(PLA_Core::table(),['payload'=>wp_json_encode($d,JSON_UNESCAPED_UNICODE)],['id'=>$id])!==1||!self::audit('special.'.$state,$id,$record+['kind'=>$kind]))return self::write_error();
+            }
+            return self::history_summary(PLA_Core::get($id));
+        });
+        // Match existing writer order: signal/advice lock before target lock.
+        if(is_array($scope))return self::locked($lock,fn()=>self::locked(PLA_Evolution::lock($scope),$change));
+        // Candidate registration rechecks linked objects under this same outer lock.
+        return self::locked('release-candidates',fn()=>self::locked($lock,$change));
     }
 
     static function benchmark_history($r) {
