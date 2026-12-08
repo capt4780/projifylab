@@ -975,6 +975,13 @@ try {
     $auto_chat=['conversation'=>$archive_target,'text'=>'Archive fixture 65','request_key'=>wp_generate_uuid4(),'archive_reference'=>$auto_ref];
     verify(request('POST','/chat',array_replace($auto_chat,['archive_reference'=>['mode'=>'auto','confirm'=>false]]))->get_status()===422,
         'PLA-006 automatic archive context requires explicit consent');
+    // Older fixtures intentionally contain invalid Drive bytes and scope. Fail closed
+    // rather than silently sharing only the successful subset.
+    $corrupt_auto=ok(request('POST','/chat',array_replace($auto_chat,['request_key'=>wp_generate_uuid4()])))['task'];$before_calls=$calls;
+    for($step=0;$step<6&&PLA_Core::get($corrupt_auto)['state']==='queued';$step++) PLA_Core::run($corrupt_auto);
+    verify(PLA_Core::get($corrupt_auto)['state']==='failed'&&$calls===$before_calls&&
+        get_transient(PLA_Memory_Store::cache_key($corrupt_auto))===false,'PLA-006 corrupt or cross-scope archive blocks automatic retrieval');
+    foreach([$segment,$wrong_segment] as $bad_segment)PLA_Core::update($bad_segment,PLA_Core::get($bad_segment)['data'],'archived');
     $auto_task=ok(request('POST','/chat',$auto_chat))['task'];$before_calls=$calls;
     verify(request('POST','/chat',array_replace($auto_chat,['archive_reference'=>null]))->get_status()===409,'PLA-008 automatic archive consent is part of request identity');
     PLA_Core::run($auto_task);
@@ -996,6 +1003,7 @@ try {
     verify(PLA_Core::get($auto_revoked)['state']==='failed'&&$calls===$before_calls&&
         get_transient(PLA_Memory_Store::cache_key($auto_revoked))===false,'PLA-014 revoked automatic archive source blocks AI');
     PLA_Core::update($archive_conv,$source_meta,'active');
+    foreach([$segment,$wrong_segment] as $bad_segment)PLA_Core::update($bad_segment,PLA_Core::get($bad_segment)['data'],'active');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
     $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
     verify(count($archive_page['segments'])===20&&is_int($archive_page['next_before']),'PLA-006 archive index bounded to 20 segments');
