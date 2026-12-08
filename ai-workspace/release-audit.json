@@ -2,21 +2,21 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "d89378d1a11f26e9c48152b79902e8e033643325",
+  "reviewed_baseline": "f699c6ff5dc7d3329107938ff1c7ca1602211a48",
   "last_verified_ci": {
-    "run_id": 47959991320,
-    "commit": "d89378d1a11f26e9c48152b79902e8e033643325",
+    "run_id": 47967916823,
+    "commit": "f699c6ff5dc7d3329107938ff1c7ca1602211a48",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/47959991320",
-    "note": "CI #116 passed WordPress/MariaDB, upgrade, responsive Chromium, mocked providers, recovery and CI packaging (artifact 16123665520); no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/47967916823",
+    "note": "CI #119 passed PHP/JS/Python lint, WordPress/MariaDB REST, upgrade, responsive Chromium, mocked providers, recovery and CI packaging (artifact 16126546869); no live provider or production acceptance."
   },
   "requirements": [
     {
       "id": "PLA-001",
       "name": "Account / Enterprise / Project",
       "status": "PARTIAL",
-      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98); kho tác vụ cuối luồng có cờ hiển thị riêng, khôi phục không chạy lại, giữ tiền đề/bằng chứng/timestamp, phân trang, workflow chạy lại tự hiện (CI #105–106); lưu trữ/khôi phục gói mã nguồn, giữ lịch sử Drive và khóa cùng đường ghi; chặn phiên sửa, quyền AI và yêu cầu GitHub cũ theo vòng đời; chặn lưu trữ nếu có revision pending hoặc source candidate chưa kết thúc (CI #108); kho hiển thị snapshot/build/ứng viên GitHub giữ trạng thái, timestamp, provenance và liên kết; build lần chạy mới tự hiện; đóng ứng viên gián đoạn trước bước ref với lý do/digest, không gọi lại GitHub; ref chưa đối soát không cho đóng/lưu trữ (CI #110); lưu trữ/khôi phục model trial và route đã kết thúc; bảo toàn digest bằng chứng A/B, trạng thái chính sách, dấu thời gian; xác nhận gián đoạn giữ intent/chi phí chưa biết và không gọi lại AI; khóa quyết định cũ và chặn ẩn chính sách đang hoạt động (CI #112); lưu trữ/khôi phục kế hoạch tối ưu và mô phỏng khách hàng, khóa yêu cầu cũ; bảo toàn bằng chứng A/B cho trial đã tạo; đóng mô phỏng chưa phản biện hoặc checkpoint mất xác nhận sau 120 giây dưới cùng khóa thực thi, giữ intent và không gọi lại AI (CI #114); kho benchmark theo nhân sự/doanh nghiệp và đóng gián đoạn cuộc họp, giữ trạng thái, lượt AI, batch và bằng chứng; khôi phục không chạy lại (CI #116)",
-      "remaining": "Vòng đời lịch sử evolution, self-development và các loại bản ghi còn lại; đối soát ref/revision gián đoạn trước lưu trữ; nghiệm thu hosting thật",
+      "implemented": "Phạm vi, owner, khôi phục đối tượng cha và giữ bản ghi con; lưu trữ/khôi phục metadata file, artifact, brand có đối soát trạng thái và khóa phiên sửa cũ; lịch sử và khôi phục bản ghi thành phiên bản mới giữ trạng thái, không bật đồng ý AI hoặc runtime (CI #98); kho tác vụ cuối luồng có cờ hiển thị riêng, khôi phục không chạy lại, giữ tiền đề/bằng chứng/timestamp, phân trang, workflow chạy lại tự hiện (CI #105–106); lưu trữ/khôi phục gói mã nguồn, giữ lịch sử Drive và khóa cùng đường ghi; chặn phiên sửa, quyền AI và yêu cầu GitHub cũ theo vòng đời; chặn lưu trữ nếu có revision pending hoặc source candidate chưa kết thúc (CI #108); kho hiển thị snapshot/build/ứng viên GitHub giữ trạng thái, timestamp, provenance và liên kết; build lần chạy mới tự hiện; đóng ứng viên gián đoạn trước bước ref với lý do/digest, không gọi lại GitHub; ref chưa đối soát không cho đóng/lưu trữ (CI #110); lưu trữ/khôi phục model trial và route đã kết thúc; bảo toàn digest bằng chứng A/B, trạng thái chính sách, dấu thời gian; xác nhận gián đoạn giữ intent/chi phí chưa biết và không gọi lại AI; khóa quyết định cũ và chặn ẩn chính sách đang hoạt động (CI #112); lưu trữ/khôi phục kế hoạch tối ưu và mô phỏng khách hàng, khóa yêu cầu cũ; bảo toàn bằng chứng A/B cho trial đã tạo; đóng mô phỏng chưa phản biện hoặc checkpoint mất xác nhận sau 120 giây dưới cùng khóa thực thi, giữ intent và không gọi lại AI (CI #114); kho benchmark theo nhân sự/doanh nghiệp và đóng gián đoạn cuộc họp, giữ trạng thái, lượt AI, batch và bằng chứng; khôi phục không chạy lại (CI #116); lịch sử evolution/signal/intent, proposal/release/R&D; giữ bằng chứng và không gọi lại dịch vụ; đối soát ref đúng SHA hoặc giữ khóa nếu chưa xác nhận; đối soát code revision bằng Drive ID/checksum chỉ đọc, đóng intent chưa xác minh không xóa dữ liệu (CI #118); lưu trữ tác vụ gián đoạn với xác nhận và chặn phát lại khi ẩn; bản nháp khôi phục thành bản mới không cấp quyền AI; kho quan sát chỉ đọc và ma trận vòng đời tất cả loại dữ liệu gắn với đối tượng cha, giữ chuỗi bằng chứng phục hồi (CI #119, LIFECYCLE-MATRIX.md)",
+      "remaining": "Nghiệm thu hosting và nhà cung cấp thật; ref không khớp hoặc chưa xác nhận vẫn bị khóa theo thiết kế. Không phải nghiệm thu production.",
       "checkpoints": [
         {
           "name": "Owner/account boundary",
@@ -36,7 +36,7 @@
         },
         {
           "name": "Complete lifecycle across every object kind",
-          "status": "OPEN"
+          "status": "IMPLEMENTED"
         }
       ]
     },
