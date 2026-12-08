@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "de032a62890c747f141a93ee6f94d9b3e9cdef2e",
+  "reviewed_baseline": "acd50fd0ed47ea20edc0ddb0270c6baf11430ce3",
   "last_verified_ci": {
-    "run_id": 48007742038,
-    "commit": "de032a62890c747f141a93ee6f94d9b3e9cdef2e",
+    "run_id": 48022981784,
+    "commit": "acd50fd0ed47ea20edc0ddb0270c6baf11430ce3",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48007742038",
-    "note": "CI #126 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium, recovery and packaging (artifact 16143429101); scoped workforce evolution advisory and tool checkpoint verification, no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48022981784",
+    "note": "CI #128 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium, recovery and packaging (artifact 16150063383); consent-bound exact excerpts across knowledge layers and selected conversation/Drive sources with mocked providers. No live provider or production acceptance."
   },
   "requirements": [
     {
@@ -310,8 +310,8 @@
       "id": "PLA-011",
       "name": "Evolution",
       "status": "PARTIAL",
-      "implemented": "Cron E1/E2, consent-bound AI proposals từ tín hiệu, E3/E4/E5; System Health, Performance Optimization và guardrail feedback; đối soát tối đa 10 lượt bài thử chưa lưu trữ: đúng mã/phạm vi/snapshot, chấm lại giá trị và kiểm tra generation không trùng, phân biệt thiếu bằng chứng, lỗi bài thử, phản biện chưa xác nhận và đạt giả lập; chỉ đọc, không đổi quyền/model/điểm (CI #121); báo cáo chỉ đọc theo nhân sự/dự án, đối chiếu lịch sử R duy nhất, quyền hiện tại, checkpoint tool approval/intent/readback, phát hiện tác vụ chưa xác nhận, nhóm kiến thức chia sẻ cùng tiêu đề khác nội dung ở tầng doanh nghiệp/dự án/nhân sự; không tự cấp quyền, không kết luận mâu thuẫn ngữ nghĩa (CI #126)",
-      "remaining": "Đối chiếu mâu thuẫn ngữ nghĩa và phạm vi hội thoại/Drive có consent, bằng chứng chuyên môn/công cụ rộng hơn, API thật",
+      "implemented": "Cron E1/E2, consent-bound AI proposals từ tín hiệu, E3/E4/E5; System Health, Performance Optimization và guardrail feedback; đối soát tối đa 10 lượt bài thử chưa lưu trữ: đúng mã/phạm vi/snapshot, chấm lại giá trị và kiểm tra generation không trùng, phân biệt thiếu bằng chứng, lỗi bài thử, phản biện chưa xác nhận và đạt giả lập; chỉ đọc, không đổi quyền/model/điểm (CI #121); báo cáo chỉ đọc theo nhân sự/dự án, đối chiếu lịch sử R duy nhất, quyền hiện tại, checkpoint tool approval/intent/readback, phát hiện tác vụ chưa xác nhận, nhóm kiến thức chia sẻ cùng tiêu đề khác nội dung ở tầng doanh nghiệp/dự án/nhân sự; không tự cấp quyền, không kết luận mâu thuẫn ngữ nghĩa (CI #126); đối chiếu ngữ nghĩa theo yêu cầu chủ sở hữu giữa hai nguồn (doanh nghiệp, dự án, nhân sự, hội thoại, Drive đã ghim): xem trước 3.000 ký tự/nguồn, xác nhận gửi AI, kiểm tra digest và trích dẫn nguyên văn, loại bỏ kết quả khi quyền cục bộ đổi, chỉ nhận định E3 không tự sửa dữ liệu (CI #128)",
+      "remaining": "Nghiệm thu model/Drive thật, đánh giá chuyên môn/công cụ trong tình huống thực tế; không quét toàn kho tự động, không kết luận chất lượng nghề nghiệp từ bài thử mô phỏng",
       "checkpoints": [
         {
           "name": "Scheduled metadata discovery and deduplicated signals",
@@ -331,7 +331,7 @@
         },
         {
           "name": "Evidence-based expertise/tool gaps and conflicts across all layers",
-          "status": "OPEN"
+          "status": "IMPLEMENTED"
         }
       ]
     },
