@@ -39,6 +39,7 @@ final class PLA_Workforce_Evidence {
         foreach(array_slice($rows,0,self::LIMIT) as $row){
             $d=json_decode($row['payload']??'',true);
             $record=self::record((int)$row['id'],(int)$row['project'],$row['state'],is_array($d)?$d:[], $id,$enterprise);
+            $record['tool']=self::tool_record((int)$row['id'],$row['state'],is_array($d)?$d:[],$record['model']!==null);
             $counts[$record['outcome']]++;
             if($record['model']!==null)$models[$record['model']]=($models[$record['model']]??0)+1;
             $records[]=$record;
@@ -48,6 +49,38 @@ final class PLA_Workforce_Evidence {
         return ['agent'=>$id,'enterprise'=>$enterprise,'project'=>$project,'limit'=>self::LIMIT,
             'sample_size'=>count($records),'truncated'=>$truncated,'counts'=>$counts,'models'=>$model_rows,'records'=>$records,
             'basis'=>'observed_objective_workflow_only'];
+    }
+
+    // Historical checkpoint only: never re-execute a tool or claim current remote verification.
+    static function tool_record(int $id,string $state,array $d,bool $attributed):?array {
+        $p=$d['tool_proposal']??null;
+        if(!$attributed||!is_array($p)||!is_string($p['name']??null)||!isset(PLA_Objective_Tools::GRANTS[$p['name']]))return null;
+        $name=$p['name'];$r=['name'=>$name,'status'=>'invalid_evidence'];
+        $draft=$d['draft']??'';
+        if(!is_string($p['sha256']??null)||!hash_equals(hash('sha256',$draft),$p['sha256']))return $r;
+        $approval=$d['tool_approval']??null;$intent=$d['tool_intent']??null;$result=$d['tool_result']??null;
+        if($approval===null&&$intent===null&&$result===null){
+            $r['status']=($d['tool_rejected']??false)===true?'declined':($state==='needs_review'&&($d['stage']??null)==='tool_proposed'?'proposed':'not_approved');
+            return $r;
+        }
+        $digest=PLA_Objective_Tools::digest($id,$d);
+        if(!is_array($approval)||($approval['actor']??null)!==(int)get_option('pla_owner')||
+            !is_string($approval['digest']??null)||!hash_equals($digest,$approval['digest'])||!empty($d['tool_rejected']))return $r;
+        if($intent!==null&&(!is_array($intent)||($intent['digest']??null)!==$digest||
+            !is_string($intent[$name===PLA_Objective_Tools::NAME?'drive_id':'request_key']??null)||
+            $intent[$name===PLA_Objective_Tools::NAME?'drive_id':'request_key']===''))return $r;
+        if($result!==null){
+            if(!$intent||!is_array($result)||!is_string($result['verified_at']??null)||$result['verified_at']==='')return $r;
+            $office=$name===PLA_Objective_Tools::OFFICE;$drive=$name===PLA_Objective_Tools::NAME;
+            $key=$office?'file':($drive?'artifact':'bundle');$hash=$office?'content_sha256':'sha256';
+            $expected=$drive?$p['sha256']:($p['content_sha256']??null);
+            if(!is_int($result[$key]??null)||$result[$key]<=0||!is_string($expected)||!preg_match('/^[a-f0-9]{64}$/D',$expected)||
+                ($result[$hash]??null)!==$expected||($office?($result['kind']??null)!==($p['format']??null):(!is_int($result['version']??null)||$result['version']<1)))return $r;
+            $r['status']='recorded_readback';return $r;
+        }
+        $r['status']=($intent&&($state==='interrupted'||!empty($d['uncertain'])))?'unconfirmed':
+            ($state==='failed'?'failed_without_readback':(in_array($state,['queued','running','needs_review'],true)?'awaiting_readback':'not_completed'));
+        return $r;
     }
 
     static function record(int $id,int $project,string $state,array $d,int $agent,int $enterprise):array {

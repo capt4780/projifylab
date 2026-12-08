@@ -1086,6 +1086,33 @@ try {
     $wdata['gate']='failed_objective_checks';$wdata['evidence_digest']=PLA_Objective_Tasks::evidence_digest($auto_id,$wdata);
     verify(PLA_Workforce_Evidence::record($auto_id,$project,'needs_review',$wdata,$agent['id'],$enterprise)['outcome']==='checks_failed',
         'PLA-003 failed owner evidence distinguished without claiming professional failure');
+    // Evidence-driven evolution reports are bounded and do not mutate profiles.
+    $diag_project=PLA_Core::create('project',$enterprise,'Diagnostic fixture',['team'=>[$agent['id']]]);
+    $diag_con=PLA_Core::create('conversation',$diag_project,'Diagnostic conversation');
+    $diag_note=PLA_Core::create('agent_knowledge',$agent['id'],'Evidence policy',['project'=>$diag_project,'enterprise'=>$enterprise,'content'=>'PRIVATE_SENTINEL_A shared note','share_ai'=>true,'version'=>1]);
+    $diag_mem=PLA_Core::create('memory',$diag_project,'Evidence policy',['content'=>'Different approved text','share_ai'=>true,'version'=>2]);
+    $diag_private=PLA_Core::create('memory',$diag_project,'Evidence policy',['content'=>'PRIVATE_SENTINEL_B','share_ai'=>false,'version'=>1]);
+    $diag_data=['type'=>'objective','enterprise'=>$enterprise,'project'=>$diag_project,'raci'=>['R'=>[$agent['id']]],'auto_execute'=>true,
+        'draft'=>'Fixture tool draft','logs'=>[['step'=>'objective_draft','agent'=>$agent['id'],'model'=>'test/draft']],'attempts'=>[],'stage'=>'tool_proposed'];
+    $diag_data['tool_proposal']=PLA_Objective_Tools::proposal(['name'=>PLA_Objective_Tools::NAME,'title'=>'Example','format'=>'txt'],$diag_data['draft']);
+    $diag_task=PLA_Core::create('task',$diag_con,'Diagnostic tool',$diag_data,'needs_review');
+    $diag_route='/evolution-workforce/'.$agent['id'];$diag_scope=['enterprise'=>$enterprise,'project'=>$diag_project];
+    $before_diag=PLA_Core::get($agent['id']);
+    $diag=ok(request('GET',$diag_route,[],$diag_scope));
+    verify($diag['workflow']['sample_size']===1&&$diag['tools'][PLA_Objective_Tools::NAME]['counts']['proposed']===1&&
+        count($diag['knowledge']['groups'])===1&&$diag['knowledge']['excluded']['private']===1&&
+        !str_contains(wp_json_encode($diag),'PRIVATE_SENTINEL')&&!str_contains(wp_json_encode($diag),'Fixture tool draft')&&
+        PLA_Core::get($agent['id'])===$before_diag,'PLA-011 read-only diagnostic excludes raw private knowledge and extracts scoped evidence');
+    $diag_data['tool_approval']=['actor'=>$owner,'digest'=>PLA_Objective_Tools::digest($diag_task,$diag_data)];
+    $diag_data['tool_intent']=['drive_id'=>'test-fixture','digest'=>$diag_data['tool_approval']['digest']];
+    verify(PLA_Workforce_Evidence::tool_record($diag_task,'interrupted',$diag_data,true)['status']==='unconfirmed','PLA-011 uncertain write is not successful execution');
+    $diag_data['tool_result']=['artifact'=>1,'version'=>1,'sha256'=>$diag_data['tool_proposal']['sha256'],'verified_at'=>gmdate('c')];
+    verify(PLA_Workforce_Evidence::tool_record($diag_task,'needs_review',$diag_data,true)['status']==='recorded_readback','PLA-011 valid historical tool checkpoint');
+    $diag_data['tool_result']['sha256']=str_repeat('0',64);
+    verify(PLA_Workforce_Evidence::tool_record($diag_task,'needs_review',$diag_data,true)['status']==='invalid_evidence','PLA-011 invalid result digest not accepted');
+    verify(request('GET',$diag_route,[],['enterprise'=>$enterprise,'project'=>$foreign_project])->get_status()===404,'PLA-011 refuses cross-project diagnostic');
+    wp_set_current_user($other);verify(request('GET',$diag_route,[],$diag_scope)->get_status()===403,'PLA-011 diagnostic owner-only');wp_set_current_user($owner);
+    PLA_Core::update($diag_project,PLA_Core::get($diag_project)['data'],'archived');
     $we_project=PLA_Core::create('project',$enterprise,'Evidence scope fixture');
     $we_con=PLA_Core::create('conversation',$we_project,'Evidence scope conversation');
     $we_data=['type'=>'objective','enterprise'=>$enterprise,'project'=>$we_project,'raci'=>['R'=>[$agent['id']]],'auto_execute'=>false];

@@ -9,6 +9,7 @@ final class PLA_Evolution {
         'memory'=>['content'=>20000],
     ];
     static function register():void {
+        PLA_Core::route('/evolution-workforce/(?P<id>\\d+)','GET',[self::class,'workforce']);
         PLA_Core::route('/evolution-scan','GET',[self::class,'scan']);
         PLA_Core::route('/evolution-monitor','GET,POST',[PLA_Evolution_Monitor::class,'settings']);
         PLA_Core::route('/evolution-signals','GET',[PLA_Evolution_Monitor::class,'listing']);
@@ -18,6 +19,65 @@ final class PLA_Evolution {
         PLA_Core::route('/evolution-review/(?P<id>\d+)','POST',[self::class,'review']);
         PLA_Core::route('/evolution-advice/(?P<id>\d+)','POST',[self::class,'advice']);
     }
+    // Owner-only advisory diagnostics; no model calls, writes, or permission changes.
+    static function workforce($request) {
+        $agent=(int)$request['id'];$project=(int)$request->get_param('project');$enterprise=(int)$request->get_param('enterprise');
+        if(!PLA_Agent_Knowledge::scope($agent,$project,$enterprise))return PLA_Core::err('Nhân sự không thuộc đội dự án.',404);
+        $a=PLA_Core::get($agent);$p=PLA_Core::get($project);
+        $history=PLA_Workforce_Evidence::report($request);if(is_wp_error($history))return $history;
+        $runs=array_map([PLA_Workforce_Benchmark::class,'describe'],PLA_Workspace::visible_history('role_benchmark',$agent,10));
+        $roles=PLA_Workforce_Policy::roles($p,$agent);$tools=[];$issues=[];
+        foreach(PLA_Objective_Tools::GRANTS as $name=>$field)$tools[$name]=['granted'=>($a['data'][$field]??null)===true,'counts'=>[]];
+        foreach($history['records'] as $record){
+            $tool=$record['tool'];if(!$tool)continue;$name=$tool['name'];$status=$tool['status'];
+            $tools[$name]['counts'][$status]=($tools[$name]['counts'][$status]??0)+1;
+            if(in_array($status,['proposed','awaiting_readback'],true)&&(!$tools[$name]['granted']||!in_array('R',$roles,true)))
+                $issues[]=['task'=>$record['task'],'tool'=>$name,'code'=>'current_permission_block'];
+            if(in_array($status,['unconfirmed','failed_without_readback','invalid_evidence'],true))
+                $issues[]=['task'=>$record['task'],'tool'=>$name,'code'=>$status];
+        }
+        $knowledge=self::knowledge_evidence($agent,$project,$enterprise);
+        if(!PLA_Agent_Knowledge::scope($agent,$project,$enterprise))return PLA_Core::err('Phạm vi đã thay đổi.',409);
+        return ['agent'=>$agent,'project'=>$project,'enterprise'=>$enterprise,'roles'=>$roles,
+            'benchmark'=>PLA_Workforce_Benchmark::assessment($a,$runs),'workflow'=>['sample_size'=>$history['sample_size'],'truncated'=>$history['truncated'],'counts'=>$history['counts']],
+            'tools'=>$tools,'issues'=>$issues,'knowledge'=>$knowledge,'basis'=>'advisory_observed_and_synthetic_evidence'];
+    }
+    static function knowledge_evidence(int $agent,int $project,int $enterprise):array {
+        $sources=[[$project,'project','decision'],[$project,'project','requirement'],[$project,'project','skill'],[$project,'project','memory'],[$enterprise,'enterprise','memory'],[$agent,'agent','agent_knowledge']];
+        $groups=[];$scanned=0;$complete=true;$excluded=['private'=>0,'expired'=>0,'stale'=>0,'drive'=>0];
+        foreach($sources as [$parent,$scope,$kind]){
+            $rows=PLA_Core::rows($kind,$parent,101);if(count($rows)>100)$complete=false;
+            foreach(array_slice($rows,0,100) as $n){
+                if($n['state']!=='active'||($scope==='agent'&&!PLA_Agent_Knowledge::belongs($n,$agent,$project,$enterprise)))continue;
+                $d=$n['data'];
+                if(($d['share_ai']??null)!==true){$excluded['private']++;continue;}
+                if($scope==='agent'){
+                    $status=PLA_Agent_Knowledge::availability($n);
+                    if($status!=='available'){$excluded[$status]=($excluded[$status]??0)+1;continue;}
+                    if(isset($d['drive'])){$excluded['drive']++;continue;}
+                }
+                $content=$d['content']??null;
+                if(!is_string($content)||trim($content)==='')continue;
+                $key=mb_strtolower(trim(preg_replace('/\s+/u',' ',$n['title'])??''),'UTF-8');if($key==='')continue;
+                $scanned++;$groups[$key][]=['id'=>$n['id'],'scope'=>$scope,'kind'=>$kind,'version'=>(int)($d['version']??1),
+                    'locked'=>!empty($d['locked']),'sha256'=>hash('sha256',trim(preg_replace('/\s+/u',' ',$content)??$content))];
+            }
+        }
+        $out=[];
+        foreach($groups as $records){
+            if(count(array_unique(array_column($records,'scope')))<2||count(array_unique(array_column($records,'sha256')))<2)continue;
+            if(count($out)>=30){$complete=false;break;}
+            // Keep a cross-scope differing pair even if there are many duplicate records.
+            $pair=[];
+            foreach($records as $x){foreach($records as $y){if($x['scope']!==$y['scope']&&$x['sha256']!==$y['sha256']){$pair=[$x,$y];break 2;}}}
+            if(!$pair)continue;
+            $rest=array_values(array_filter($records,fn($n)=>!in_array($n['id'],array_column($pair,'id'),true)));
+            if(count($records)>10)$complete=false;
+            $out[]=['records'=>array_slice(array_merge($pair,$rest),0,10)];
+        }
+        return ['scanned'=>$scanned,'complete'=>$complete,'excluded'=>$excluded,'groups'=>$out,'basis'=>'same_title_different_text_not_semantic_conflict'];
+    }
+
     // Deterministic discovery only. Signals are not a factual diagnosis or proof of low expertise.
     static function scan($request) {
         global $wpdb;
