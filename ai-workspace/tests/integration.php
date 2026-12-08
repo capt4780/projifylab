@@ -546,7 +546,29 @@ try {
         request('POST','/brand-catalog',array_replace($catalog_args,['confirm'=>false]))->get_status()===422 &&
         ok(request('GET','/brand-catalog',[],['project'=>$sibling]))['items']===[],
         'PLA-007 brand catalog enforces scope and explicit confirmation');
+    $version_route='/brand-catalog/'.$catalog['id'].'/version/';
+    $first_brand=ok(request('GET',$version_route.'1',[],['project'=>$project]));
+    $second_brand=ok(request('GET',$version_route.'2',[],['project'=>$project]));
+    verify($first_brand['version']===1 && $first_brand['catalog']===$catalog['id'] &&
+        $first_brand['file']===$brand_image && base64_decode($first_brand['base64'],true)===$raster &&
+        $first_brand['sha256']===$metadata['sha256'] && $second_brand['restored_from']===1,
+        'PLA-007 catalog version read verifies immutable original and preserves provenance');
+    verify(request('GET',$version_route.'3',[],['project'=>$project])->get_status()===404 &&
+        request('GET',$version_route.'0',[],['project'=>$project])->get_status()===404 &&
+        request('GET',$version_route.'1',[],['project'=>$sibling])->get_status()===404 &&
+        request('GET',$version_route.'1',[],['project'=>$foreign_project])->get_status()===404,
+        'PLA-007 version reads reject nonexistent versions and cross-project access');
+    // Even a valid current source cannot substitute a different historical checksum.
+    $catalog_data=$restored_brand['data'];
+    $mismatching=$catalog_data;
+    $mismatching['versions'][0]['sha256']=str_repeat('0',64);
+    PLA_Core::update($catalog['id'],$mismatching);
+    verify(request('GET',$version_route.'1',[],['project'=>$project])->get_status()===409,
+        'PLA-007 current valid original cannot replace an immutable historical checksum');
+    PLA_Core::update($catalog['id'],$catalog_data);
     wp_set_current_user($other);
+    verify(request('GET',$version_route.'1',[],['project'=>$project])->get_status()===403,
+        'PLA-014 brand version read owner boundary');
     verify(request('GET','/brand-catalog',[],['project'=>$project])->get_status()===403, 'PLA-014 catalog owner boundary');
     wp_set_current_user($owner);
     $conflict_title='Review conflict '.$unique;
@@ -612,6 +634,8 @@ try {
     $drive_files['brand-image-fixture'] .= 'changed';
     verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
         'PLA-009 changed raster bytes rejected before SVG insertion');
+    verify(request('GET',$version_route.'1',[],['project'=>$project])->get_status()===502,
+        'PLA-007 catalog history refuses altered Drive bytes before download');
     verify(request('POST','/brand-catalog',array_replace($restore_args,['version'=>2]))->get_status()===502 &&
         ok(request('GET','/brand-catalog',[],['project'=>$project]))['items'][0]['data']['version']===2,
         'PLA-007 altered original cannot activate or replace a catalog version');
@@ -704,6 +728,8 @@ try {
     $archive_brand=ok(request('POST','/resource-lifecycle/'.$catalog['id'],array_replace($arch_args,['digest'=>$brand_asset_life['digest']])));
     verify(!array_filter(ok(request('GET','/brand-catalog',[],['project'=>$project]))['items'],fn($a)=>$a['id']===$catalog['id']),
         'PLA-001 archived brand item excluded from active catalog');
+    verify(request('GET',$version_route.'1',[],['project'=>$project])->get_status()===404,
+        'PLA-001 archived catalog version cannot be read');
     ok(request('POST','/resource-lifecycle/'.$catalog['id'],array_replace($restore_life,['digest'=>$archive_brand['digest']])));
     verify(PLA_Core::get($catalog['id'])['data']['versions']===$restored_brand['data']['versions'],
         'PLA-001 restored brand catalog preserves version history');
@@ -711,6 +737,8 @@ try {
     $archive_file=ok(request('POST','/resource-lifecycle/'.$brand_image,array_replace($arch_args,['digest'=>$brand_file_life['digest']])));
     verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===404,
         'PLA-001 archived image cannot be inserted');
+    verify(request('GET',$version_route.'1',[],['project'=>$project])->get_status()===404,
+        'PLA-001 archived original blocks historical brand download');
     ok(request('POST','/resource-lifecycle/'.$brand_image,array_replace($restore_life,['digest'=>$archive_file['digest']])));
     verify(request('GET','/brand-image/'.$brand_image,[],['project'=>$project])->get_status()===502,
         'PLA-001 restoring metadata does not certify altered Drive bytes');

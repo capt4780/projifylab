@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "9bdd3b851c5526b5430929f0eb686d843517a9e8",
+  "reviewed_baseline": "2a3275b4d00524a1a6f41be3b135a994b428b849",
   "last_verified_ci": {
-    "run_id": 48036874261,
-    "commit": "9bdd3b851c5526b5430929f0eb686d843517a9e8",
+    "run_id": 48049740990,
+    "commit": "2a3275b4d00524a1a6f41be3b135a994b428b849",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48036874261",
-    "note": "CI #132 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium including setup excerpt selection, recovery and packaging (artifact 16156073000). Ten curated industry templates and 21 synthetic role tracks, bounded local text/OOXML/ODF extraction; no live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48049740990",
+    "note": "CI #134 passed for cross-title, case-sensitive explicit field conflict evidence. Not a production release."
   },
   "requirements": [
     {
@@ -191,8 +191,8 @@
       "id": "PLA-007",
       "name": "Knowledge / Skills / Brand",
       "status": "PARTIAL",
-      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92); thư viện brand phiên bản tham chiếu ảnh gốc, đối soát Drive khi tạo/khôi phục; rà soát tiêu đề trùng và nội dung khác trong bản ghi active thuộc dự án/doanh nghiệp (CI #94)",
-      "remaining": "Mâu thuẫn ngữ nghĩa đa nguồn, brand catalog đầy đủ định dạng và tích hợp tự động; giới hạn 100 mục/20 phiên bản, raster gốc ≤1 MB; runtime chỉ hỗ trợ tiêu chí JSON xác định",
+      "implemented": "Version, requirement lock, kiểm soát đủ ngữ cảnh khóa, brand raster gốc; skill runtime tiêu chí JSON xác định, fixture dương/âm, pin phiên bản/hash trong Quality Gate, kiểm lại quyền/phiên bản ở các checkpoint (CI #92); thư viện brand phiên bản tham chiếu ảnh gốc, đối soát Drive khi tạo/khôi phục; rà soát tiêu đề trùng và nội dung khác trong bản ghi active thuộc dự án/doanh nghiệp (CI #94); đối chiếu trường khai báo khác tiêu đề, dẫn chứng theo dòng, phiên bản, trạng thái khóa và phạm vi, không tự sửa hồ sơ hay đưa ra kết luận ngữ nghĩa (CI #134)",
+      "remaining": "Mâu thuẫn ngữ nghĩa đa nguồn, brand catalog đầy đủ định dạng và tích hợp tự động; giới hạn 100 mục/20 phiên bản, raster gốc ≤1 MB; runtime chỉ hỗ trợ tiêu chí JSON xác định; xem/tải ảnh theo phiên bản đã ghim có ứng viên kiểm thử mới, cần CI xác minh trước khi tính đạt",
       "checkpoints": [
         {
           "name": "Versioned scoped knowledge/skills and sources",

@@ -476,8 +476,28 @@ async function openBrandCatalog(){
     show('Thư viện thương hiệu',`<div class="stack"><small>Phiên bản chỉ giữ tham chiếu và checksum. Không thay đổi hoặc xóa ảnh gốc trên Drive. Danh sách tải lên hiển thị các ảnh gần đây; mỗi mục tối đa 20 phiên bản.</small>
         <article class="card"><h3>Mục mới</h3>${form()}</article>
         ${result.items.map(item=>`<article class="card"><h3>${esc(item.title)} · v${item.data.version}</h3>
-        ${item.data.versions.slice().reverse().map(v=>`<div class="card"><strong>v${v.version} · ảnh #${v.file}</strong><small>${esc(v.reason)} · ${v.width} × ${v.height}</small><small style="overflow-wrap:anywhere">SHA-256: ${esc(v.sha256)}${v.restored_from?' · Khôi phục v'+v.restored_from:''}</small></div>`).join('')}
+        ${item.data.versions.slice().reverse().map(v=>`<div class="card"><strong>v${v.version} · ảnh #${v.file}</strong><small>${esc(v.reason)} · ${v.width} × ${v.height}</small><small style="overflow-wrap:anywhere">SHA-256: ${esc(v.sha256)}${v.restored_from?' · Khôi phục v'+v.restored_from:''}</small>${btn('Xem ảnh phiên bản','brand-version-read','image','outline',item.id+':'+v.version)}</div>`).join('')}
         ${form(item)}</article>`).join('')}</div>`);
+}
+async function openBrandVersion(id,version){
+    const project=pid, opened=modal;
+    if(!project||!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(version)||version<1)return;
+    const image=await api('brand-catalog/'+id+'/version/'+version+'?'+new URLSearchParams({project}));
+    if(pid!==project||modal!==opened)return;
+    const ext=({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'})[image.mime];
+    if(!ext||image.catalog!==id||image.version!==version||typeof image.base64!=='string'||image.base64.length>1400000||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(image.base64)||!/^([a-f0-9]{64})$/.test(image.sha256))throw Error('Dữ liệu ảnh phiên bản không hợp lệ.');
+    const uri='data:'+image.mime+';base64,'+image.base64;
+    show('Ảnh thương hiệu · v'+version,`<div class="stack">
+        <p><strong>${esc(image.catalog_title)}</strong> · Ảnh #${image.file}</p>
+        <small>Đã đối chiếu byte Drive với SHA-256 của phiên bản. Chỉ đọc, không thay đổi ảnh gốc.</small>
+        <img src="${attr(uri)}" alt="${attr(image.catalog_title)}" style="display:block;max-width:100%;max-height:360px;width:auto;height:auto;object-fit:contain">
+        ${detail('Kích thước',image.width+' × '+image.height)}
+        <small style="overflow-wrap:anywhere">SHA-256: ${esc(image.sha256)}</small>
+        <p>${esc(image.reason||'')}</p>
+        <a class="btn outline" href="${attr(uri)}" download="brand-${id}-v${version}.${ext}">Tải ảnh gốc</a>
+        ${btn('Về thư viện thương hiệu','brand-catalog','history','outline')}
+    </div>`);
 }
 async function openKnowledgeConflicts(){
     const project=pid;
@@ -1416,6 +1436,7 @@ case 'setup-catalog-back':setupCatalogSelection=null;setupRender();return true;
 case 'record-history':await openRecordHistory(Number(id));return true;
 case 'record-history-next':{const [record,before]=String(id).split(':').map(Number);await openRecordHistory(record,before);return true;}
 case 'brand-catalog':await openBrandCatalog();return true;
+case 'brand-version-read':{const [catalog,version]=String(id).split(':').map(Number);await openBrandVersion(catalog,version);return true;}
 case 'task-lifecycle-open':{const [scope,state,before]=String(id).split(':');await openTaskLifecycle(scope,state,Number(before||0));return true;}
 case 'task-lifecycle-detail':{const scope=pid,t=await api('task/'+Number(id));if(pid!==scope)return true;db.task=db.task.filter(x=>x.id!==t.id);db.task.unshift(t);taskDetail(t.id);return true;}
 case 'resource-open':{const [kind,state,before]=String(id).split(':');await openResourceLifecycle(kind,state,Number(before||0));return true;}

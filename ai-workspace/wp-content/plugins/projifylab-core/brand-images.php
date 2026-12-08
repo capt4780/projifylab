@@ -8,6 +8,7 @@ final class PLA_Brand_Images {
     static function register(): void {
         PLA_Core::route('/brand-image/(?P<id>\d+)', 'GET', [self::class, 'read']);
         PLA_Core::route('/brand-catalog', 'GET,POST', [self::class, 'catalog']);
+        PLA_Core::route('/brand-catalog/(?P<id>\\d+)/version/(?P<version>\\d+)', 'GET', [self::class, 'read_version']);
     }
 
     static function inspect(string $bytes, string $mime) {
@@ -53,6 +54,39 @@ final class PLA_Brand_Images {
             'base64'=>base64_encode($bytes), 'sha256'=>$metadata['sha256'],
         ];
     }
+    // A version is usable only when the catalog and the original file are still active
+    // in this project and the exact pinned metadata matches the verified Drive bytes.
+    static function read_version($request) {
+        $project = (int)$request->get_param('project');
+        $id = (int)$request['id'];
+        $version = (int)$request['version'];
+        $item = PLA_Core::get($id);
+        if (!PLA_Advanced::project($project) || !$item || $item['kind'] !== 'brand_asset' ||
+            $item['parent'] !== $project || $item['state'] !== 'active') {
+            return PLA_Core::err('Không tìm thấy mục thương hiệu trong dự án này.', 404);
+        }
+        $pin = $item['data']['versions'][$version-1] ?? null;
+        if ($version < 1 || !is_array($pin) || ($pin['version'] ?? null) !== $version ||
+            empty($pin['file']) || !is_string($pin['sha256'] ?? null)) {
+            return PLA_Core::err('Không tìm thấy phiên bản thương hiệu.', 404);
+        }
+        $image = self::verified($project, (int)$pin['file']);
+        if (is_wp_error($image)) return $image;
+        if (!hash_equals($pin['sha256'], $image['sha256']) ||
+            ($pin['mime'] ?? null) !== $image['mime'] ||
+            ($pin['width'] ?? null) !== $image['width'] || ($pin['height'] ?? null) !== $image['height']) {
+            return PLA_Core::err('Ảnh gốc không còn khớp phiên bản đã ghim.', 409);
+        }
+        $current = PLA_Core::get($id);
+        if (!PLA_Advanced::project($project) || !$current || $current['kind'] !== 'brand_asset' ||
+            $current['parent'] !== $project || $current['state'] !== 'active' ||
+            $current['data'] !== $item['data']) {
+            return PLA_Core::err('Mục thương hiệu đã thay đổi trong khi xác minh.', 409);
+        }
+        return $image + ['catalog'=>$id,'catalog_title'=>$item['title'],'version'=>$version,'file'=>(int)$pin['file'],
+            'reason'=>$pin['reason'] ?? '', 'restored_from'=>$pin['restored_from'] ?? null];
+    }
+
     // A catalog version is an immutable pointer to a verified original, not a copy of its bytes.
     static function catalog($request) {
         $project = (int)$request->get_param('project');

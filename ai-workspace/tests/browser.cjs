@@ -353,6 +353,30 @@ async function checkLayout(page, label) {
         await brandCatalogDialog.getByRole('button',{name:'Tạo mục',exact:true}).waitFor();
         await checkLayout(page,'Brand catalog mobile');
         await page.keyboard.press('Escape');
+        // UI fixture only; the corresponding exact-byte REST route is exercised with MariaDB in integration.php.
+        const versionFixtureId=419991, originalFixtureId=419992;
+        const originalBytes='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9B0AsAAAAASUVORK5CYII=';
+        const originalHash=require('node:crypto').createHash('sha256').update(Buffer.from(originalBytes,'base64')).digest('hex');
+        const pin={version:1,file:originalFixtureId,width:1,height:1,mime:'image/png',sha256:originalHash,reason:'Original fixture'};
+        const catalogRoute=url=>url.pathname.endsWith('/pla/v1/brand-catalog');
+        const versionRoute=url=>url.pathname.endsWith('/pla/v1/brand-catalog/'+versionFixtureId+'/version/1');
+        await page.route(catalogRoute, route=>route.fulfill({json:{items:[{id:versionFixtureId,title:'Catalog fixture',data:{version:1,versions:[pin]}}],complete:true}}));
+        await page.route(versionRoute, route=>{
+            assert.equal(new URL(route.request().url()).searchParams.get('project'),String(started.projects[0]));
+            return route.fulfill({json:{...pin,catalog:versionFixtureId,catalog_title:'Catalog fixture',base64:originalBytes}});
+        });
+        await page.getByRole('button',{name:'Thư viện thương hiệu',exact:true}).click();
+        await page.getByRole('dialog').getByRole('button',{name:'Xem ảnh phiên bản',exact:true}).click();
+        const versionDialog=page.getByRole('dialog',{name:'Ảnh thương hiệu · v1'});
+        await versionDialog.getByRole('img',{name:'Catalog fixture'}).waitFor();
+        assert.equal(await versionDialog.getByRole('img').getAttribute('src'),'data:image/png;base64,'+originalBytes);
+        assert.equal(await versionDialog.getByRole('link',{name:'Tải ảnh gốc'}).getAttribute('download'),'brand-'+versionFixtureId+'-v1.png');
+        await checkLayout(page,'Historical brand version mobile');
+        await versionDialog.getByRole('button',{name:'Về thư viện thương hiệu'}).click();
+        await page.getByRole('dialog',{name:'Thư viện thương hiệu'}).waitFor();
+        await page.keyboard.press('Escape');
+        await page.unroute(catalogRoute);
+        await page.unroute(versionRoute);
         await rest(page,'records','POST',{project:started.projects[0],kind:'decision',title:'UI brand decision',content:'Brand code: ALPHA',share_ai:false});
         await rest(page,'records','POST',{enterprise:started.enterprise,kind:'memory',title:'UI brand memory',content:'Brand code = BETA',share_ai:false});
         await page.getByRole('button',{name:'Rà soát mâu thuẫn',exact:true}).click();
