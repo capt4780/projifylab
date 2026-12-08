@@ -970,6 +970,32 @@ try {
     verify(PLA_Core::get($revoked_cross)['state']==='failed'&&$calls===$before_calls&&get_transient(PLA_Memory_Store::cache_key($revoked_cross))===false,
         'PLA-014 source archive revocation invalidates cached cross-conversation context before AI call');
     PLA_Core::update($archive_conv,$source_meta,'active');
+    // Automatic project retrieval is opt-in, bounded and never falls back to unrelated messages.
+    $auto_ref=['mode'=>'auto','confirm'=>true];
+    $auto_chat=['conversation'=>$archive_target,'text'=>'Archive fixture 65','request_key'=>wp_generate_uuid4(),'archive_reference'=>$auto_ref];
+    verify(request('POST','/chat',array_replace($auto_chat,['archive_reference'=>['mode'=>'auto','confirm'=>false]]))->get_status()===422,
+        'PLA-006 automatic archive context requires explicit consent');
+    $auto_task=ok(request('POST','/chat',$auto_chat))['task'];$before_calls=$calls;
+    verify(request('POST','/chat',array_replace($auto_chat,['archive_reference'=>null]))->get_status()===409,'PLA-008 automatic archive consent is part of request identity');
+    PLA_Core::run($auto_task);
+    $auto_data=PLA_Core::get($auto_task)['data']['archive_context'];
+    verify($calls===$before_calls&&$auto_data['scanned']===1&&$auto_data['pending']===true,'PLA-006 auto retrieval reads one archive per checkpoint');
+    for($step=0;$step<5&&PLA_Core::get($auto_task)['state']==='queued';$step++) PLA_Core::run($auto_task);
+    $auto_result=PLA_Core::get($auto_task);$auto_history=$completion['context']['archive_history']??[];
+    verify($calls===$before_calls+1&&$auto_result['data']['archive_context']['scanned']<=4&&count($auto_history)<=6&&
+        in_array('archive:'.$tail_segment.':message:'.$tail[25]['id'],array_column($auto_history,'ref'),true)&&
+        get_transient(PLA_Memory_Store::cache_key($auto_task))===false,'PLA-006 automatic selection ranks exact source and clears cached excerpts');
+    $no_match=ok(request('POST','/chat',array_replace($auto_chat,['text'=>'zzzxxyyword','request_key'=>wp_generate_uuid4()])))['task'];
+    $before_calls=$calls;
+    for($step=0;$step<6&&PLA_Core::get($no_match)['state']==='queued';$step++) PLA_Core::run($no_match);
+    verify($calls===$before_calls+1&&($completion['context']['archive_history']??null)===[]&&
+        PLA_Core::get($no_match)['data']['archive_context']['count']===0,'PLA-006 automatic history never includes unrelated recency fallback');
+    $auto_revoked=ok(request('POST','/chat',array_replace($auto_chat,['request_key'=>wp_generate_uuid4()])))['task'];
+    PLA_Core::run($auto_revoked);$before_calls=$calls;
+    PLA_Core::update($archive_conv,$source_meta,'archived');PLA_Core::run($auto_revoked);
+    verify(PLA_Core::get($auto_revoked)['state']==='failed'&&$calls===$before_calls&&
+        get_transient(PLA_Memory_Store::cache_key($auto_revoked))===false,'PLA-014 revoked automatic archive source blocks AI');
+    PLA_Core::update($archive_conv,$source_meta,'active');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
     $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
     verify(count($archive_page['segments'])===20&&is_int($archive_page['next_before']),'PLA-006 archive index bounded to 20 segments');

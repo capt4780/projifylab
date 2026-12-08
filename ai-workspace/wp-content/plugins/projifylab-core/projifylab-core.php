@@ -352,7 +352,9 @@ final class PLA_Core {
                 $cached=PLA_Memory_Store::cached_context($id,$chain[0]['id'],$data['archive_reference']);
                 if(is_wp_error($cached))return PLA_Advanced::fail($id,$data,'Lịch sử Drive đã chọn không còn hợp lệ; không gửi yêu cầu AI.');
                 if($cached===null){
-                    $prepared=PLA_Memory_Store::prepare_context($id,$chain[0]['id'],$data['archive_reference'],$data['prompt']??'');
+                    $prepared=($data['archive_reference']['mode']??'')==='auto'
+                        ?PLA_Memory_Store::prepare_auto($id,$chain[0]['id'],$data['archive_reference'],$data['prompt']??'',isset($data['archive_context']))
+                        :PLA_Memory_Store::prepare_context($id,$chain[0]['id'],$data['archive_reference'],$data['prompt']??'');
                     if(is_wp_error($prepared))return PLA_Advanced::fail($id,$data,'Không xác minh được lịch sử Drive đã chọn. Kiểm tra Drive và thử lại; không gửi yêu cầu AI.');
                     $data['archive_context']=$prepared;
                     PLA_Workspace::checkpoint($id,$data,'queued');
