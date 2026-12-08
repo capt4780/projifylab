@@ -4,7 +4,7 @@ if (!defined('ABSPATH')) exit;
 final class PLA_Memory_Store {
     private const BATCH = 40;
     private const RETAIN_LOCAL = 100;
-    private const AUTO_SEGMENTS = 4;
+    private const AUTO_SCHEMA = 2;
 
     static function register(): void {
         PLA_Core::route('/memory-segments/(?P<id>\d+)', 'GET,POST', [self::class, 'endpoint']);
@@ -234,6 +234,10 @@ final class PLA_Memory_Store {
         $cache=get_transient(self::cache_key($task));
         if(!is_array($cache)||($cache['fingerprint']??'')!==self::context_fingerprint($ref,$conversation))return null;
         if(($ref['mode']??'')==='auto'){
+            if(($cache['schema']??null)!==self::AUTO_SCHEMA)return PLA_Core::err('Phiên tìm lịch sử cũ đã hết hiệu lực.',409);
+            $inventory=self::auto_inventory($chain[1]['id'],(int)$cache['upper']);
+            if(is_wp_error($inventory))return $inventory;
+            if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
             foreach($cache['sources']??[] as $source){
                 $valid=self::reference($conversation,$source);
                 if(is_wp_error($valid))return $valid;
@@ -266,47 +270,61 @@ final class PLA_Memory_Store {
             'original_chars'=>$length,'truncated'=>$length>2000];
     }
 
-    // One verified remote segment per worker turn; pin a bounded candidate set
-    // before reading content. The transient is the only store of excerpts.
-    static function prepare_auto(int $task,int $conversation,array $ref,string $query,bool $started) {
+    // Scope an anchored scan at the initial highest segment ID. New uploads
+    // do not extend an in-flight scan; changes in eligible source count fail
+    // closed. Only the six winning excerpts and their exact pins are retained.
+    private static function auto_inventory(int $project,?int $upper=null) {
         global $wpdb;
+        $table=PLA_Core::table();
+        $filter=$upper===null?'':$wpdb->prepare(' AND s.id<=%d',$upper);
+        $row=$wpdb->get_row($wpdb->prepare(
+            "SELECT COUNT(*) AS total,COALESCE(MAX(s.id),0) AS upper FROM $table s INNER JOIN $table c ON c.id=s.parent
+             WHERE c.kind='conversation' AND c.state='active' AND c.parent=%d
+             AND s.kind='memory_segment' AND s.state='active'".$filter,$project),ARRAY_A);
+        if($wpdb->last_error||!is_array($row))return PLA_Core::err('Không đọc được phạm vi kho lịch sử.',503);
+        return ['total'=>(int)$row['total'],'upper'=>(int)$row['upper']];
+    }
+    private static function auto_page(int $project,int $upper,?int $before) {
+        global $wpdb;
+        $table=PLA_Core::table();
+        $filter=$before===null?'':$wpdb->prepare(' AND s.id<%d',$before);
+        $rows=$wpdb->get_results($wpdb->prepare(
+            "SELECT s.id,s.parent FROM $table s INNER JOIN $table c ON c.id=s.parent
+             WHERE c.kind='conversation' AND c.state='active' AND c.parent=%d
+             AND s.kind='memory_segment' AND s.state='active' AND s.id<=%d".$filter." ORDER BY s.id DESC LIMIT 2",$project,$upper),ARRAY_A);
+        if($wpdb->last_error||!is_array($rows))return PLA_Core::err('Không đọc được trang lịch sử.',503);
+        return $rows;
+    }
+    static function prepare_auto(int $task,int $conversation,array $ref,string $query,bool $started) {
         $chain=PLA_Core::chain($conversation);
         if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền chia sẻ lịch sử không còn hiệu lực.',403);
-        $fingerprint=self::context_fingerprint($ref,$conversation);
+        $project=$chain[1]['id'];$fingerprint=self::context_fingerprint($ref,$conversation);
         $cache=get_transient(self::cache_key($task));
         if($started){
-            if(!is_array($cache)||($cache['fingerprint']??'')!==$fingerprint||empty($cache['pending']))
+            if(!is_array($cache)||($cache['schema']??null)!==self::AUTO_SCHEMA||($cache['fingerprint']??'')!==$fingerprint||empty($cache['pending']))
                 return PLA_Core::err('Checkpoint lịch sử tự động hết hạn hoặc cấu hình đã đổi.',409);
         }else{
-            $table=PLA_Core::table();
-            $rows=$wpdb->get_results($wpdb->prepare(
-                "SELECT s.id,s.parent FROM $table s INNER JOIN $table c ON c.id=s.parent
-                WHERE c.kind='conversation' AND c.state='active' AND c.parent=%d
-                AND s.kind='memory_segment' AND s.state='active' ORDER BY s.id DESC LIMIT %d",
-                $chain[1]['id'],self::AUTO_SEGMENTS+1),ARRAY_A);
-            if($wpdb->last_error||!is_array($rows))return PLA_Core::err('Không đọc được chỉ mục lịch sử.',503);
-            $sources=[];
-            foreach(array_slice($rows,0,self::AUTO_SEGMENTS) as $row){
-                $source=(int)$row['parent'];
-                $segment=self::scoped_segment($source,(int)$row['id']);
-                if(is_wp_error($segment))return $segment;
-                $pin=self::reference($conversation,['segment'=>$segment['id'],'source'=>$source,
-                    'sha256'=>$segment['data']['sha256'],'confirm'=>true]);
-                if(is_wp_error($pin))return $pin;
-                $sources[]=$pin;
-            }
-            $cache=['fingerprint'=>$fingerprint,'sources'=>$sources,'scanned'=>0,'pending'=>true,
-                'ranked'=>[],'partial'=>count($rows)>self::AUTO_SEGMENTS];
+            $inventory=self::auto_inventory($project);
+            if(is_wp_error($inventory))return $inventory;
+            $cache=['schema'=>self::AUTO_SCHEMA,'fingerprint'=>$fingerprint,'sources'=>[],'scanned'=>0,
+                'pending'=>true,'ranked'=>[],'upper'=>$inventory['upper'],'total'=>$inventory['total'],'before'=>null];
         }
         foreach($cache['sources'] as $pin){
             $valid=self::reference($conversation,$pin);
             if(is_wp_error($valid))return $valid;
         }
-        $pin=$cache['sources'][$cache['scanned']]??null;
-        if($pin){
-            $source=$pin['source']??$conversation;
-            $segment=self::scoped_segment($source,$pin['segment']);
+        $inventory=self::auto_inventory($project,$cache['upper']);
+        if(is_wp_error($inventory))return $inventory;
+        if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
+        $page=self::auto_page($project,$cache['upper'],$cache['before']);
+        if(is_wp_error($page))return $page;
+        if($page){
+            $row=$page[0];$source=(int)$row['parent'];
+            $segment=self::scoped_segment($source,(int)$row['id']);
             if(is_wp_error($segment))return $segment;
+            $pin=self::reference($conversation,['segment'=>$segment['id'],'source'=>$source,
+                'sha256'=>$segment['data']['sha256'],'confirm'=>true]);
+            if(is_wp_error($pin))return $pin;
             $archive=self::verified_archive($source,$segment);
             if(is_wp_error($archive))return $archive;
             $query=trim(mb_substr($query,0,1500,'UTF-8'));
@@ -314,34 +332,49 @@ final class PLA_Memory_Store {
             foreach($archive['messages'] as $message){
                 if(!in_array($message['role'],['user','assistant'],true))continue;
                 $excerpt=self::excerpt($message['content'],$query,$terms);
-                // No recency fallback: only exact phrase or at least two distinct
-                // keyword hits (one for a single-keyword query).
                 if(trim($excerpt['content'])===''||$excerpt['score']<min(2,max(1,count($terms))))continue;
                 $cache['ranked'][]=['ref'=>'archive:'.$segment['id'].':message:'.$message['id'],
                     'role'=>$message['role'],'source_conversation'=>$source,'created'=>$message['created'],
-                    'id'=>(int)$message['id']]+$excerpt;
+                    'id'=>(int)$message['id'],'pin'=>$pin]+$excerpt;
             }
+            // Prefer higher relevance and then newer message. Deduplicate an
+            // overlapping segment by conversation/message ID before limiting.
             usort($cache['ranked'],fn($a,$b)=>($b['score']<=>$a['score'])?:($b['id']<=>$a['id']));
-            $cache['ranked']=array_slice($cache['ranked'],0,6);
-            $cache['scanned']++;
+            $seen=[];$ranked=[];
+            foreach($cache['ranked'] as $record){
+                $key=$record['source_conversation'].':'.$record['id'];
+                if(isset($seen[$key]))continue;
+                $seen[$key]=true;$ranked[]=$record;
+                if(count($ranked)===6)break;
+            }
+            $cache['ranked']=$ranked;$cache['scanned']++;$cache['before']=$segment['id'];
+            $cache['sources']=array_values(array_column(array_column($ranked,'pin'),null,'segment'));
+            // Check the just-read source even if no excerpt was retained.
+            $valid=self::reference($conversation,$pin);
+            if(is_wp_error($valid))return $valid;
         }
         foreach($cache['sources'] as $pin){
             $valid=self::reference($conversation,$pin);
             if(is_wp_error($valid))return $valid;
         }
         $chain=PLA_Core::chain($conversation);
-        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||$fingerprint!==self::context_fingerprint($ref,$conversation))
+        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||$chain[1]['id']!==$project||$fingerprint!==self::context_fingerprint($ref,$conversation))
             return PLA_Core::err('Phạm vi hoặc cấu hình đã đổi khi đọc lịch sử.',409);
-        $cache['pending']=$cache['scanned']<count($cache['sources']);
+        $inventory=self::auto_inventory($project,$cache['upper']);
+        if(is_wp_error($inventory))return $inventory;
+        if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
+        $cache['pending']=count($page)>1;
         if(!$cache['pending']){
+            if($cache['scanned']!==$cache['total'])return PLA_Core::err('Không xác nhận được độ phủ kho lịch sử.',409);
             $records=$cache['ranked'];
             usort($records,fn($a,$b)=>$a['id']<=>$b['id']);
-            foreach($records as &$record)unset($record['score'],$record['id']);unset($record);
+            foreach($records as &$record)unset($record['score'],$record['id'],$record['pin']);unset($record);
             $cache['records']=$records;unset($cache['ranked']);
         }
         if(!set_transient(self::cache_key($task),$cache,900))return PLA_Core::err('Không lưu được cache lịch sử tự động.',503);
-        return ['selection'=>'auto_recent_project_segments','pending'=>$cache['pending'],'scanned'=>$cache['scanned'],
-            'partial'=>$cache['partial'],'count'=>count($cache['records']??[]),'refs'=>array_column($cache['records']??[],'ref')];
+        return ['selection'=>'auto_project_archive_scan','pending'=>$cache['pending'],'scanned'=>$cache['scanned'],
+            'total'=>$cache['total'],'upper'=>$cache['upper'],'partial'=>$cache['pending'],'count'=>count($cache['records']??[]),
+            'refs'=>array_column($cache['records']??[],'ref')];
     }
 
     static function prepare_context(int $task,int $conversation,array $ref,string $query) {

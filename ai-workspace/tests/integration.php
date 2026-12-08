@@ -982,19 +982,37 @@ try {
     verify(PLA_Core::get($corrupt_auto)['state']==='failed'&&$calls===$before_calls&&
         get_transient(PLA_Memory_Store::cache_key($corrupt_auto))===false,'PLA-006 corrupt or cross-scope archive blocks automatic retrieval');
     foreach([$segment,$wrong_segment] as $bad_segment)PLA_Core::update($bad_segment,PLA_Core::get($bad_segment)['data'],'archived');
+    // More than four newer segments: the best exact match lives in the old archive.
+    $scan_segments=[];$scan_previous=0;
+    $append_scan_segment=function($number)use(&$drive_files,&$scan_previous,&$scan_segments,$archive_target,$project,$enterprise){
+        PLA_Core::message($archive_target,'user','Unrelated scan sample '.$number,'test/archive');
+        $latest_rows=PLA_Core::hist($archive_target,1);$message=end($latest_rows);
+        $last=(int)$message['id'];$file='whole-scan-fixture-'.$number;
+        $bytes=wp_json_encode(['format'=>'projifylab.conversation.v1','conversation'=>$archive_target,
+            'project'=>$project,'enterprise'=>$enterprise,'previous'=>$scan_previous,'last'=>$last,'messages'=>[$message]],
+            JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+        $drive_files[$file]=$bytes;
+        $scan_segments[]=PLA_Core::create('memory_segment',$archive_target,'Whole scan fixture '.$number,
+            ['previous'=>$scan_previous,'last'=>$last,'drive_id'=>$file,'sha256'=>hash('sha256',$bytes),'verified_at'=>gmdate('c')],'active');
+        $scan_previous=$last;
+    };
+    for($i=0;$i<5;$i++)$append_scan_segment($i);
+    $auto_chat['text']='Archive fixture 15';
     $auto_task=ok(request('POST','/chat',$auto_chat))['task'];$before_calls=$calls;
     verify(request('POST','/chat',array_replace($auto_chat,['archive_reference'=>null]))->get_status()===409,'PLA-008 automatic archive consent is part of request identity');
     PLA_Core::run($auto_task);
     $auto_data=PLA_Core::get($auto_task)['data']['archive_context'];
     verify($calls===$before_calls&&$auto_data['scanned']===1&&$auto_data['pending']===true,'PLA-006 auto retrieval reads one archive per checkpoint');
-    for($step=0;$step<5&&PLA_Core::get($auto_task)['state']==='queued';$step++) PLA_Core::run($auto_task);
+    verify($auto_data['total']===7&&$auto_data['partial']===true,'PLA-006 full scan reports anchored project coverage');
+    $append_scan_segment(5); // New upload must not extend the in-flight scan.
+    for($step=0;$step<12&&PLA_Core::get($auto_task)['state']==='queued';$step++) PLA_Core::run($auto_task);
     $auto_result=PLA_Core::get($auto_task);$auto_history=$completion['context']['archive_history']??[];
-    verify($calls===$before_calls+1&&$auto_result['data']['archive_context']['scanned']<=4&&count($auto_history)<=6&&
-        in_array('archive:'.$tail_segment.':message:'.$tail[25]['id'],array_column($auto_history,'ref'),true)&&
-        get_transient(PLA_Memory_Store::cache_key($auto_task))===false,'PLA-006 automatic selection ranks exact source and clears cached excerpts');
+    verify($calls===$before_calls+1&&$auto_result['data']['archive_context']['scanned']===7&&$auto_result['data']['archive_context']['partial']===false&&count($auto_history)<=6&&
+        in_array('archive:'.$archive_segment.':message:'.$older[15]['id'],array_column($auto_history,'ref'),true)&&
+        get_transient(PLA_Memory_Store::cache_key($auto_task))===false,'PLA-006 whole scan reaches older exact source beyond four segments and excludes new uploads');
     $no_match=ok(request('POST','/chat',array_replace($auto_chat,['text'=>'zzzxxyyword','request_key'=>wp_generate_uuid4()])))['task'];
     $before_calls=$calls;
-    for($step=0;$step<6&&PLA_Core::get($no_match)['state']==='queued';$step++) PLA_Core::run($no_match);
+    for($step=0;$step<12&&PLA_Core::get($no_match)['state']==='queued';$step++) PLA_Core::run($no_match);
     verify($calls===$before_calls+1&&($completion['context']['archive_history']??null)===[]&&
         PLA_Core::get($no_match)['data']['archive_context']['count']===0,'PLA-006 automatic history never includes unrelated recency fallback');
     $auto_revoked=ok(request('POST','/chat',array_replace($auto_chat,['request_key'=>wp_generate_uuid4()])))['task'];
@@ -1003,6 +1021,7 @@ try {
     verify(PLA_Core::get($auto_revoked)['state']==='failed'&&$calls===$before_calls&&
         get_transient(PLA_Memory_Store::cache_key($auto_revoked))===false,'PLA-014 revoked automatic archive source blocks AI');
     PLA_Core::update($archive_conv,$source_meta,'active');
+    foreach($scan_segments as $scan_segment)PLA_Core::update($scan_segment,PLA_Core::get($scan_segment)['data'],'archived');
     foreach([$segment,$wrong_segment] as $bad_segment)PLA_Core::update($bad_segment,PLA_Core::get($bad_segment)['data'],'active');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
     $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
