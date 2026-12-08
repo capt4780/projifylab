@@ -3234,6 +3234,63 @@ try {
     verify(request('POST','/meetings',array_replace($wc_meeting,['speakers'=>[$kn_agent,$kn_other],'moderator'=>$wp_new]))->get_status()===403,'PLA-003 meeting rejects unauthorized speaker or moderator');
     $wc_mt=ok(request('POST','/meetings',$wc_meeting))['task'];$wc_update($wc_denied);PLA_Core::run($wc_mt);
     verify(PLA_Core::get($wc_mt)['state']==='failed'&&count($wc_calls)===3,'PLA-003 meeting policy revocation blocks provider dispatch');
+    // Tool permissions are the intersection of staff and project grants with exact policy revisions.
+    $pt_project=PLA_Core::create('project',$kn_ent,'Tool policy project',['team'=>[$kn_agent,$kn_other]]);
+    $pt_con=PLA_Core::create('conversation',$pt_project,'Tool policy conversation',[]);
+    $pt_path='/workforce-policy/'.$pt_project;$pt_scope=['enterprise'=>$kn_ent];
+    $pt_rows=[['id'=>$kn_agent,'roles'=>['R'],'manager'=>0,'collaborators'=>[],'tools'=>[]],
+        ['id'=>$kn_other,'roles'=>['A','V'],'manager'=>0,'collaborators'=>[],'tools'=>[]]];
+    $pt_update=function($rows,$enabled=true)use($pt_path,$pt_scope){
+        $snap=ok(request('GET',$pt_path,[],$pt_scope));
+        return ok(request('POST',$pt_path,$pt_scope+['digest'=>$snap['digest'],'enabled'=>$enabled,'confirm'=>true,'members'=>$rows]));
+    };
+    $pt_global='/agent/'.$kn_agent.'/tool-permission';$pt_before=PLA_Core::get($kn_agent)['data'];
+    ok(request('POST',$pt_global,['tool'=>PLA_Objective_Tools::NAME,'enabled'=>true]));
+    ok(request('POST',$pt_global,['tool'=>PLA_Objective_Tools::OFFICE,'enabled'=>false]));
+    $pt_update($pt_rows);
+    $pt_body=['conversation'=>$pt_con,'title'=>'Scoped tool','raci'=>['R'=>[$kn_agent],'A'=>[$kn_other]],'criteria'=>[['field'=>'output','op'=>'exists']],
+        'auto_execute'=>true,'share_execution'=>true,'instructions'=>'Create scoped artifact','allow_drive_tool'=>true];
+    verify(request('POST','/task-plan',$pt_body)->get_status()===403&&
+        PLA_Objective_Tools::allowed($kn_agent,PLA_Objective_Tools::NAME,$kn_project)&&!PLA_Objective_Tools::allowed($kn_agent,PLA_Objective_Tools::NAME,$foreign_project),
+        'PLA-003 global grant cannot bypass project tool restriction or foreign project');
+    $pt_invalid=$pt_rows;$pt_invalid[1]['tools']=[PLA_Objective_Tools::NAME];
+    $pt_snap=ok(request('GET',$pt_path,[],$pt_scope));
+    verify(request('POST',$pt_path,$pt_scope+['digest'=>$pt_snap['digest'],'enabled'=>true,'confirm'=>true,'members'=>$pt_invalid])->get_status()===422,
+        'PLA-003 non-R cannot be granted project tool by organization relationship');
+    $pt_rows[0]['tools']=[PLA_Objective_Tools::NAME,PLA_Objective_Tools::OFFICE];
+    $pt_live=$pt_update($pt_rows);
+    $pt_member=array_column($pt_live['roster'],null,'id')[$kn_agent];
+    verify($pt_member['effective_tools']===[PLA_Objective_Tools::NAME]&&
+        request('POST','/task-plan',array_replace($pt_body,['allow_drive_tool'=>false,'allow_office_tool'=>true]))->get_status()===403,
+        'PLA-003 project grant cannot expand missing profile permission');
+    $pt_queued=$kn_queue($pt_body);
+    $pt_plan=ok(request('POST','/objective-plan',['conversation'=>$pt_con,'goal'=>'Pinned project plan','share_planning'=>true,'share_policy'=>true]));
+    $pt_calls=0;$pt_mutate=false;
+    $pt_mock=function($pre,$args,$url)use(&$pt_calls,&$pt_mutate,$pt_update,$pt_rows){
+        if($url!=='https://openrouter.ai/api/v1/chat/completions')return $pre;
+        $pt_calls++;if($pt_mutate)$pt_update($pt_rows);
+        $out=['draft'=>'Scoped fixture artifact','tool'=>['name'=>PLA_Objective_Tools::NAME,'title'=>'Scoped fixture','format'=>'txt']];
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['id'=>'project-tool-fixture','model'=>'openai/gpt-4.1-mini','usage'=>['total_tokens'=>5],'choices'=>[['message'=>['content'=>wp_json_encode($out)]]]])];
+    };
+    add_filter('pre_http_request',$pt_mock,19,3);
+    $pt_update($pt_rows); // even retaining the same roles, the revision is no longer approved
+    PLA_Core::run($pt_queued);PLA_Core::run($pt_plan['id']);
+    verify(PLA_Core::get($pt_queued)['state']==='failed'&&PLA_Core::get($pt_plan['id'])['state']==='failed'&&$pt_calls===0,
+        'PLA-003 exact policy revision invalidates queued objectives and plans before provider dispatch');
+    $pt_inflight=$kn_queue($pt_body);$pt_mutate=true;PLA_Core::run($pt_inflight);$pt_mutate=false;
+    verify(PLA_Core::get($pt_inflight)['state']==='failed'&&empty(PLA_Core::get($pt_inflight)['data']['draft'])&&$pt_calls===1,
+        'PLA-003 revision changed during AI call discards tool proposal');
+    $pt_fresh=$kn_queue($pt_body);PLA_Core::run($pt_fresh);$pt_proposal=PLA_Core::get($pt_fresh);
+    verify($pt_proposal['state']==='needs_review'&&$pt_proposal['data']['stage']==='tool_proposed'&&$pt_calls===2,'PLA-003 dual grant can propose a tool but cannot write without owner approval');
+    $pt_decision=['digest'=>$pt_proposal['data']['tool_digest'],'decision'=>'approve','confirm_write'=>true];
+    $pt_revoked=$pt_rows;$pt_revoked[0]['tools']=[];$pt_update($pt_revoked);
+    verify(request('POST','/task-plan/'.$pt_fresh.'/tool-decision',$pt_decision)->get_status()===409,'PLA-003 project tool revocation blocks recorded proposal');
+    $pt_update($pt_rows);verify(request('POST','/task-plan/'.$pt_fresh.'/tool-decision',$pt_decision)->get_status()===409,
+        'PLA-003 restoring a tool grant does not revive old proposal');
+    $pt_toggle=$kn_queue($pt_body);$pt_update($pt_rows,false);$pt_update($pt_rows,true);PLA_Core::run($pt_toggle);
+    verify(PLA_Core::get($pt_toggle)['state']==='failed'&&$pt_calls===2,'PLA-003 enable-disable-enable cannot revive stale execution');
+    remove_filter('pre_http_request',$pt_mock,19);PLA_Core::update($kn_agent,$pt_before);
+    PLA_Core::update($pt_project,PLA_Core::get($pt_project)['data'],'archived');
     // Search older consented metadata before applying the shortlist; long records retain exact excerpts.
     $ks_ent=PLA_Core::create('enterprise',0,'Keyword coverage fixture',['ai_allowed'=>true]);
     $ks_project=PLA_Core::create('project',$ks_ent,'Keyword project');

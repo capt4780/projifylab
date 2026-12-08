@@ -303,6 +303,9 @@ async function checkLayout(page, label) {
         await policyDialog.locator('[data-policy-member]').first().locator('summary').click();
         await checkLayout(page,'Workforce permission editor mobile');
         await policyDialog.getByRole('button',{name:'Dùng gợi ý chức danh'}).first().click();
+        const policyMember=policyDialog.locator('[data-policy-member]').first();
+        const policyMemberId=Number(await policyMember.getAttribute('data-policy-member'));
+        await policyMember.locator('input[name="project_tool"][value="drive.create_text_artifact"]').check();
         await policyDialog.locator('[name="confirm"]').check();
         await policyDialog.getByRole('button',{name:'Lưu ma trận'}).click();
         await policyDialog.locator('#workforce-policy-form').waitFor();
@@ -311,6 +314,7 @@ async function checkLayout(page, label) {
         await policyDialog.locator('.detailrow').filter({hasText:'Phiên bản'}).getByText('1',{exact:true}).waitFor();
         const policy=await rest(page,'workforce-policy/'+started.projects[0]+'?enterprise='+started.enterprise);
         assert.equal(policy.revision,1);assert.equal(policy.enabled,false);
+        assert.deepEqual(policy.roster.find(m=>m.id===policyMemberId).configured_tools,['drive.create_text_artifact']);
         await page.keyboard.press('Escape');
         console.log('PASS PLA-UI workforce matrix editing and versioning');
         // Manual knowledge evolution with the real REST API, exact approval and rollback.

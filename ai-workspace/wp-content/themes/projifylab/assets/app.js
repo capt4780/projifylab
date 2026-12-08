@@ -323,7 +323,7 @@ async function objectiveForm(knowledge=null){
         <label class="checkline"><input type="checkbox" name="share_code" ${knowledge?'disabled':''}> Đồng ý gửi toàn bộ nội dung phiên bản mã đã chọn (tối đa 16 KB) tới OpenRouter. Không chứa khóa API/mật khẩu; chỉ sửa nội dung tệp hiện có, không chọn công cụ tạo mới khác.</label>
         <label class="checkline"><input type="checkbox" name="allow_code_tool" ${knowledge?'disabled':''}> Cho phép R đề xuất gói mã Developer Studio (không chạy mã, không push GitHub; cần duyệt riêng).</label>
         <label class="checkline"><input type="checkbox" name="allow_office_tool" ${knowledge?'disabled':''}> Cho phép R đề xuất tạo Google Docs/Sheets/Slides (cần quyền Workspace của nhân sự và duyệt thao tác riêng).</label>
-        <label class="checkline"><input type="checkbox" name="allow_drive_tool" ${knowledge?'disabled':''}> Cho phép R đề xuất tạo file Drive (R phải được cấp quyền tại hồ sơ Công cụ). Mỗi thao tác ghi cần duyệt riêng.</label>
+        <label class="checkline"><input type="checkbox" name="allow_drive_tool" ${knowledge?'disabled':''}> Cho phép R đề xuất tạo file Drive (R phải được cấp quyền tại hồ sơ Công cụ và ma trận dự án nếu bật). Mỗi thao tác ghi cần duyệt riêng.</label>
         <label class="checkline"><input type="checkbox" name="receive_artifacts" ${knowledge?'disabled':''}> Cho phép nhận file văn bản Drive đã duyệt từ tiền đề trực tiếp và gửi tới OpenRouter (tối đa 2 file, 16 KB/file).</label>
         <label class="checkline"><input type="checkbox" name="share_execution"> Tôi đồng ý gửi tiêu đề, chỉ dẫn, chức danh R, tiêu chí và tiêu đề tiền đề đến OpenRouter; phát sinh chi phí AI. Không gửi bằng chứng tiền đề, không ghi lên dịch vụ ngoài. Luôn cần nghiệm thu.</label>
         <label class="field">Kỹ năng kiểm định đã thử nghiệm<select name="skill_ref"><option value="">Nhập tiêu chí riêng</option>${localRecords('skill').filter(s=>s.state==='active'&&s.data.runtime).map(s=>`<option value="${s.id}:${s.data.version}:${attr(s.data.runtime.sha256)}">${esc(s.title)} · v${s.data.version}${s.data.share_ai?'':' · chỉ kiểm định cục bộ'}</option>`).join('')}</select></label>
@@ -1095,16 +1095,19 @@ async function openWorkforcePolicy(id){
     if(modal!==pending||eid!==enterprise)return;
     workforcePolicyView=v;
     const names={R:'R – Thực hiện',A:'A – Chịu trách nhiệm',C:'C – Tham vấn',I:'I – Nhận thông tin',V:'V – Kiểm định',S:'S – Ký duyệt'};
+    const toolNames={'drive.create_text_artifact':'Tạo tệp Drive','workspace.create_native':'Tạo Docs/Sheets/Slides','developer.create_code_bundle':'Tạo gói mã','developer.revise_code_bundle':'Sửa gói mã đã ghim'};
     const options=(m,selected)=>v.roster.filter(a=>a.id!==m.id).map(a=>`<option value="${a.id}" ${selected.includes(a.id)?'selected':''}>${esc(a.code+' · '+a.title)}</option>`).join('');
     show('Ma trận quyền · '+(find('project',project)?.title||project),`<form id="workforce-policy-form" class="stack">
-       <p class="muted">Phân vai RACI-VS trên Objective, kế hoạch, hội thoại và cuộc họp AI. Không thay đổi quyền công cụ hoặc quyền duyệt của chủ sở hữu. Quan hệ quản lý và phối hợp chỉ là thông tin cơ cấu, không kế thừa quyền.</p>
+       <p class="muted">Phân vai RACI-VS trên Objective, kế hoạch, hội thoại và cuộc họp AI. Giới hạn công cụ riêng cho từng dự án: chỉ R có quyền tại hồ sơ Công cụ và tại ma trận dự án mới được sử dụng. Quan hệ quản lý và phối hợp không kế thừa quyền; chủ sở hữu vẫn duyệt từng thao tác.</p>
        ${detail('Phiên bản',v.revision)}${detail('Nhân sự',v.roster.length)}
        <label class="checkline"><input type="checkbox" name="enabled" ${v.enabled?'checked':''}> Áp dụng ma trận bắt buộc (nhân sự mới chưa cấu hình sẽ không có quyền RACI).</label>
-       <p class="muted">Bỏ áp dụng sẽ trở về phân vai theo đội dự án. Các gợi ý dựa trên nhóm mã chức danh, không phải đánh giá năng lực; cần chủ sở hữu kiểm tra trước khi lưu.</p>
+       <p class="muted">Bỏ áp dụng sẽ trở về phân vai theo đội dự án và quyền công cụ cấp hồ sơ. Ma trận bật nhưng chưa chọn công cụ sẽ chặn thao tác công cụ; thay đổi phiên bản làm mất hiệu lực tác vụ cũ. Các gợi ý dựa trên nhóm mã chức danh, không phải đánh giá năng lực; cần chủ sở hữu kiểm tra trước khi lưu.</p>
        ${v.roster.length>v.limit?'<p class="error">Đội dự án vượt giới hạn cấu hình 100 nhân sự.</p>':v.roster.map(m=>`<details class="card" data-policy-member="${m.id}"><summary>${esc(m.code+' · '+m.title)} · ${esc(m.department||'Chưa có phòng ban')}</summary>
        <div class="stack"><p class="muted">Quyền hiệu lực hiện tại: ${esc(m.roles.join(', ')||'Không có')}</p>
        ${Object.entries(names).map(([r,label])=>`<label class="checkline"><input type="checkbox" name="role" value="${r}" ${(m.configured_roles||m.suggested_roles).includes(r)?'checked':''}> ${esc(label)}</label>`).join('')}
        ${btn('Dùng gợi ý chức danh','workforce-policy-suggest','spark','outline',m.id)}
+       <h4>Công cụ được phép trong dự án</h4><small>Hiệu lực: ${esc((m.effective_tools||[]).map(t=>toolNames[t]||t).join(', ')||'Không có')}</small>
+       ${Object.entries(toolNames).map(([t,label])=>`<label class="checkline"><input type="checkbox" name="project_tool" value="${attr(t)}" ${(m.configured_tools||[]).includes(t)?'checked':''}> ${esc(label)} · ${(m.global_tools||[]).includes(t)?'hồ sơ đã cấp':'hồ sơ chưa cấp'}</label>`).join('')}
        <label class="field">Báo cáo trực tiếp<select name="manager"><option value="0">Không có</option>${options(m,[m.manager])}</select></label>
        <label class="field">Phối hợp trực tiếp (tối đa 20)<select name="collaborators" multiple>${options(m,m.collaborators)}</select></label>
        </div></details>`).join('')}
@@ -1654,7 +1657,7 @@ case 'skill-runtime-run':{
 case 'workforce-policy-form':{
     const v=workforcePolicyView;if(!v||v.enterprise!==eid)throw Error('Phạm vi đã đổi.');
     const members=Array.from(f.querySelectorAll('[data-policy-member]'),el=>({id:Number(el.dataset.policyMember),
-        roles:Array.from(el.querySelectorAll('input[name="role"]:checked'),x=>x.value),manager:Number(el.querySelector('select[name="manager"]').value),
+        roles:Array.from(el.querySelectorAll('input[name="role"]:checked'),x=>x.value),tools:Array.from(el.querySelectorAll('input[name="project_tool"]:checked'),x=>x.value),manager:Number(el.querySelector('select[name="manager"]').value),
         collaborators:Array.from(el.querySelector('select[name="collaborators"]').selectedOptions,x=>Number(x.value))}));
     await api('workforce-policy/'+v.project,'POST',{enterprise:v.enterprise,digest:v.digest,enabled:!!d.enabled,members,confirm:!!d.confirm});
     await refresh();await openWorkforcePolicy(v.project);return true;

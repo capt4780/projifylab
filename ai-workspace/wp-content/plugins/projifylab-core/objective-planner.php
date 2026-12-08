@@ -23,6 +23,7 @@ final class PLA_Objective_Planner {
         $result=PLA_Workspace::transaction(function()use($chain,$goal,$smart,$share_policy){
             $id=PLA_Core::create('task',$chain[0]['id'],mb_substr($goal,0,180),[
                 'type'=>'objective_plan','project'=>$chain[1]['id'],'enterprise'=>$chain[2]['id'],
+                'workforce_digest'=>PLA_Workforce_Policy::task_digest($chain[1],$chain[2]),
                 'goal'=>$goal,'stage'=>'objective_planning','planning_consent'=>true,'share_policy'=>$share_policy,'smart_assignment'=>$smart,
             ],'queued');
             if(!$id||!PLA_Workspace::audit('objective.plan_queued',$id))return PLA_Workspace::write_error();
@@ -72,12 +73,13 @@ final class PLA_Objective_Planner {
 
     static function digest($id,array $data): string {
         $bound=['id'=>$id,'project'=>$data['project'],'goal'=>$data['goal'],'steps'=>$data['steps']??[]];
+        if(!empty($data['workforce_digest']))$bound['workforce_digest']=$data['workforce_digest'];
         if(!empty($data['smart_assignment']))$bound['assignment']=$data['assignment']??null;
         return hash('sha256',wp_json_encode($bound));
     }
     static function run(int $id,array $task,array $data): void {
         $chain=PLA_Core::chain($task['parent']);
-        if(!$chain||empty($data['planning_consent'])||!PLA_Workspace::allows_ai($chain[2])){
+        if(!$chain||empty($data['planning_consent'])||!PLA_Workspace::allows_ai($chain[2])||!PLA_Workforce_Policy::task_current($chain,$data)){
             PLA_Advanced::fail($id,$data,'Phạm vi hoặc quyền AI đã thay đổi.');return;
         }
         $roster=array_slice(PLA_Advanced::roster($chain[1],$chain[2]),0,100);
@@ -96,7 +98,7 @@ final class PLA_Objective_Planner {
         PLA_Advanced::log($data,$answer,'objective_planning',0);
         if(($routing['reason']??'')==='owner_approved_paired_trial'&&$answer['model']!==$routing['model']){PLA_Model_Guard::finish($observation,'model_mismatch',$answer);PLA_Advanced::fail($id,$data,'Model thực tế khác chính sách A/B đã duyệt; cần đối soát.');return;}
         $fresh=PLA_Core::chain($task['parent']);
-        if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])){PLA_Model_Guard::finish($observation,'scope_changed',$answer);PLA_Advanced::fail($id,$data,'Quyền AI đã thay đổi.');return;}
+        if(!$fresh||!PLA_Workspace::allows_ai($fresh[2])||!PLA_Workforce_Policy::task_current($fresh,$data)){PLA_Model_Guard::finish($observation,'scope_changed',$answer);PLA_Advanced::fail($id,$data,'Quyền AI đã thay đổi.');return;}
         $decoded=json_decode($answer['content'],true);
         $exposed=array_column($roster,'id');
         $live=array_values(array_filter(PLA_Advanced::roster($fresh[1],$fresh[2]),fn($a)=>in_array($a['id'],$exposed,true)));
@@ -131,6 +133,7 @@ final class PLA_Objective_Planner {
             $chain=PLA_Core::chain($task['parent']);
             if(!$chain||!PLA_Workspace::allows_ai($chain[2])||!PLA_Core::secret('openrouter_key')||PLA_Advanced::cfg()['paused'])
                 return PLA_Core::err('Quyền AI hoặc phạm vi không còn hợp lệ.',403);
+            if(!PLA_Workforce_Policy::task_current($chain,$data))return PLA_Core::err('Phiên bản ma trận hoặc đội dự án đã đổi; lập kế hoạch mới.',409);
             $roster=PLA_Advanced::roster($chain[1],$chain[2]);
             $steps=self::validate($data['steps'],$roster);
             if(is_wp_error($steps))return $steps;
@@ -141,6 +144,7 @@ final class PLA_Objective_Planner {
             foreach($steps as $step){
                 $child=PLA_Core::create('task',$chain[0]['id'],$step['title'],[
                     'type'=>'objective','project'=>$chain[1]['id'],'enterprise'=>$chain[2]['id'],
+                    'workforce_digest'=>$data['workforce_digest']??null,
                     'depends_on'=>array_map(fn($dep)=>$ids[$dep],$step['depends_on']),
                     'raci'=>$step['raci'],'critical'=>$step['critical'],'checks'=>$step['criteria'],
                     'attempts'=>[],'require_signoff'=>true,'auto_execute'=>true,'receive_handoffs'=>($input['receive_handoffs']??null)===true,'receive_artifacts'=>($input['receive_artifacts']??null)===true,'instructions'=>$step['instructions'],

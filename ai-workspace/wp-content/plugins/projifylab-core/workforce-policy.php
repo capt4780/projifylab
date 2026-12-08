@@ -20,9 +20,10 @@ final class PLA_Workforce_Policy {
             if(!in_array($role,self::roles($p,$id),true))return false;
         return true;
     }
-    // Restricted tasks pin both the active roster and policy revision. Disabled policies retain legacy behavior.
+    // Once configured, pin the revision even when disabled, so enable/disable cannot revive stale work.
     static function task_digest(array $p,array $e):?string {
-        return empty(self::policy($p)['enabled'])?null:self::snapshot($p,PLA_Advanced::roster($p,$e));
+        $policy=self::policy($p);
+        return empty($policy['enabled'])&&empty($policy['version'])?null:self::snapshot($p,PLA_Advanced::roster($p,$e));
     }
     static function task_current(array $chain,array $d):bool {
         [$c,$p,$e]=$chain;
@@ -38,6 +39,14 @@ final class PLA_Workforce_Policy {
             }
         }
         return true;
+    }
+    // A project can narrow, never expand, a global staff tool grant.
+    static function tool_permitted(array $p,int $id,string $tool):bool {
+        if(!isset(PLA_Objective_Tools::GRANTS[$tool]))return false;
+        $policy=self::policy($p);
+        if(empty($policy['enabled']))return true;
+        $member=$policy['members'][$id]??[];
+        return in_array('R',$member['roles']??[],true)&&in_array($tool,$member['tools']??[],true);
     }
     static function candidates(array $p,array $ids,string $role):array {
         return array_values(array_filter($ids,fn($id)=>in_array($role,self::roles($p,$id),true)));
@@ -67,7 +76,9 @@ final class PLA_Workforce_Policy {
                 $m=$policy['members'][$a['id']]??[];
                 return ['id'=>$a['id'],'code'=>$a['data']['code']??'','title'=>$a['title'],'department'=>$a['data']['department']??'',
                     'roles'=>self::roles($p,$a['id']),'configured_roles'=>$m['roles']??null,'manager'=>$m['manager']??0,'collaborators'=>$m['collaborators']??[],
-                    'suggested_roles'=>self::suggestions($a)];
+                    'suggested_roles'=>self::suggestions($a),'configured_tools'=>$m['tools']??[],
+                    'global_tools'=>array_keys(array_filter(PLA_Objective_Tools::GRANTS,fn($field)=>($a['data'][$field]??null)===true)),
+                    'effective_tools'=>array_keys(array_filter(PLA_Objective_Tools::GRANTS,fn($field,$name)=>($a['data'][$field]??null)===true&&self::tool_permitted($p,$a['id'],$name),ARRAY_FILTER_USE_BOTH))];
             },$roster)];
     }
     static function normalize($rows,array $roster) {
@@ -76,15 +87,19 @@ final class PLA_Workforce_Policy {
             return PLA_Core::err('Cần cấu hình toàn bộ đội dự án (tối đa 100 nhân sự).',422);
         $members=[];
         foreach($rows as $row){
-            $id=$row['id']??null;$roles=$row['roles']??null;$manager=$row['manager']??null;$peers=$row['collaborators']??null;
+            $id=$row['id']??null;$roles=$row['roles']??null;$manager=$row['manager']??null;$peers=$row['collaborators']??null;$tools=$row['tools']??[];
             if(!is_int($id)||!in_array($id,$ids,true)||isset($members[$id])||!is_array($roles)||!array_is_list($roles)||count($roles)>6||
                 !is_int($manager)||$manager===$id||($manager!==0&&!in_array($manager,$ids,true))||!is_array($peers)||!array_is_list($peers)||count($peers)>20)
                 return PLA_Core::err('Nhân sự hoặc quan hệ không hợp lệ.',422);
             foreach($roles as $r)if(!is_string($r)||!in_array($r,self::ROLES,true))return PLA_Core::err('Vai trò không hợp lệ.',422);
             foreach($peers as $peer)if(!is_int($peer)||$peer===$id||!in_array($peer,$ids,true))return PLA_Core::err('Phối hợp phải cùng đội dự án.',422);
             if(count(array_unique($roles))!==count($roles)||count(array_unique($peers))!==count($peers))return PLA_Core::err('Vai trò hoặc cộng tác bị trùng.',422);
+            if(!is_array($tools)||!array_is_list($tools)||count($tools)>count(PLA_Objective_Tools::GRANTS)||($tools&&!in_array('R',$roles,true)))
+                return PLA_Core::err('Quyền công cụ chỉ được cấp cho R.',422);
+            foreach($tools as $tool)if(!is_string($tool)||!isset(PLA_Objective_Tools::GRANTS[$tool]))return PLA_Core::err('Công cụ không hợp lệ.',422);
+            if(count(array_unique($tools))!==count($tools))return PLA_Core::err('Công cụ trùng.',422);
             sort($peers,SORT_NUMERIC);
-            $members[$id]=['roles'=>array_values(array_intersect(self::ROLES,$roles)),'manager'=>$manager,'collaborators'=>$peers];
+            $members[$id]=['roles'=>array_values(array_intersect(self::ROLES,$roles)),'manager'=>$manager,'collaborators'=>$peers,'tools'=>array_values(array_intersect(array_keys(PLA_Objective_Tools::GRANTS),$tools))];
         }
         foreach($members as $id=>$m){
             $seen=[$id=>true];$parent=$m['manager'];

@@ -55,7 +55,7 @@ final class PLA_Objective_Tasks {
         $code_pin=null;
         if(!empty($data['code_target'])){
             $target=$data['code_target'];
-            if(!$auto||($data['share_code']??null)!==true||!is_array($target)||!is_int($target['bundle']??null)||!is_int($target['version']??null)||!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::EDIT))
+            if(!$auto||($data['share_code']??null)!==true||!is_array($target)||!is_int($target['bundle']??null)||!is_int($target['version']??null)||!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::EDIT,$project['id']))
                 return PLA_Core::err('Cần quyền sửa mã và đồng ý gửi đúng gói mã cho AI.',403);
             $code_pin=PLA_Objective_Tools::pin($project['id'],$target['bundle'],$target['version']);if(is_wp_error($code_pin))return $code_pin;
             if(($target['base_lifecycle']??0)!==($code_pin['lifecycle_revision']??0))return PLA_Core::err('Gói mã đã đổi vòng đời; chọn lại trước khi cấp quyền.',409);
@@ -63,10 +63,10 @@ final class PLA_Objective_Tasks {
         }
         $allow_office_tool=$auto&&($data['allow_office_tool']??null)===true;
         $allow_code_tool=$auto&&($data['allow_code_tool']??null)===true;
-        if($allow_code_tool&&!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::CODE))return PLA_Core::err('Nhân sự R chưa có quyền tạo gói mã.',403);
-        if($allow_office_tool&&!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::OFFICE))return PLA_Core::err('Nhân sự R chưa có quyền tạo tài liệu Google Workspace.',403);
+        if($allow_code_tool&&!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::CODE,$project['id']))return PLA_Core::err('Nhân sự R chưa có quyền tạo gói mã.',403);
+        if($allow_office_tool&&!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::OFFICE,$project['id']))return PLA_Core::err('Nhân sự R chưa có quyền tạo tài liệu Google Workspace.',403);
         $allow_drive_tool=$auto&&($data['allow_drive_tool']??null)===true;
-        if($allow_drive_tool&&!PLA_Objective_Tools::allowed($racivs['R'][0]))return PLA_Core::err('Nhân sự R chưa được cấp quyền công cụ tạo file Drive.',403);
+        if($allow_drive_tool&&!PLA_Objective_Tools::allowed($racivs['R'][0],PLA_Objective_Tools::NAME,$project['id']))return PLA_Core::err('Nhân sự R chưa được cấp quyền công cụ tạo file Drive.',403);
         $receive_artifacts=$auto&&($data['receive_artifacts']??null)===true;
         $receive_handoffs=$auto&&($data['receive_handoffs']??null)===true;
         $knowledge_refs=$data['knowledge_refs']??[];
@@ -80,6 +80,7 @@ final class PLA_Objective_Tasks {
         $result=PLA_Workspace::transaction(function () use ($conversation, $project, $enterprise, $title, $dependency_ids, $racivs, $criteria, $critical, $require_signoff, $auto, $instructions, $receive_handoffs, $receive_artifacts, $allow_drive_tool, $allow_office_tool, $allow_code_tool,$code_pin,$repair,$request_key,$knowledge_refs,$skill_ref) {
             $id = PLA_Core::create('task', $conversation['id'], $title, [
                 'type'=>'objective', 'project'=>$project['id'], 'enterprise'=>$enterprise['id'],
+                'workforce_digest'=>PLA_Workforce_Policy::task_digest($project,$enterprise),
                 'depends_on'=>$dependency_ids, 'raci'=>$racivs, 'critical'=>$critical,
                 'checks'=>$criteria, 'skill_ref'=>$skill_ref, 'attempts'=>[], 'require_signoff'=>$require_signoff,
                 'knowledge_refs'=>$knowledge_refs, 'auto_execute'=>$auto, 'receive_handoffs'=>$receive_handoffs, 'receive_artifacts'=>$receive_artifacts, 'allow_drive_tool'=>$allow_drive_tool, 'allow_office_tool'=>$allow_office_tool, 'allow_code_tool'=>$allow_code_tool,'code_pin'=>$code_pin,'share_code'=>(bool)$code_pin,'repair'=>$repair, 'instructions'=>$auto?$instructions:'', 'stage'=>$auto?'waiting_dependencies':'planned',
@@ -106,7 +107,7 @@ final class PLA_Objective_Tasks {
                 $task=PLA_Core::get($id);
                 if(!$task||$task['state']!=='waiting'||empty($task['data']['auto_execute']))return false;
                 $scope=PLA_Core::chain($task['parent']);
-                if($scope&&!PLA_Workforce_Policy::permits($scope[1],$task['data']['raci'])){
+                if($scope&&!PLA_Workforce_Policy::task_current($scope,$task['data'])){
                     $d=$task['data'];$d['error']='Ma trận quyền dự án đã thay đổi; cần phân công lại.';
                     if(!PLA_Core::update($id,$d,'failed')||!PLA_Workspace::audit('objective.permission_blocked',$id))return PLA_Workspace::write_error();
                     return false;
@@ -195,7 +196,7 @@ final class PLA_Objective_Tasks {
         if(!empty($data['allow_code_tool']))$tools[]=PLA_Objective_Tools::CODE;
         if(!empty($data['code_pin']))$tools[]=PLA_Objective_Tools::EDIT;
         $tool_mode=(bool)$tools;
-        foreach($tools as $tool)if(!PLA_Objective_Tools::allowed($agent['id'],$tool)){PLA_Advanced::fail($id,$data,'Quyền công cụ của R đã bị thu hồi.');return;}
+        foreach($tools as $tool)if(!PLA_Objective_Tools::allowed($agent['id'],$tool,$live_chain[1]['id'])){PLA_Advanced::fail($id,$data,'Quyền công cụ của R đã bị thu hồi.');return;}
         if($tool_mode)$payload['allowed_tools']=$tools;
         $routing=PLA_Advanced::route_model('draft',$data);
         $data['routing']=$routing;$data['attempted_model']=$routing['model'];
@@ -239,7 +240,7 @@ final class PLA_Objective_Tasks {
             $draft=$decoded['draft'];
             if($decoded['tool']!==null){
                 $proposal=PLA_Objective_Tools::proposal($decoded['tool'],$draft,$data['code_pin']??null,$data['code_manifest']??[]);
-                if(is_wp_error($proposal)||!in_array($proposal['name'],$tools,true)||!PLA_Objective_Tools::allowed($agent['id'],$proposal['name'])){PLA_Advanced::fail($id,$data,is_wp_error($proposal)?$proposal:'Quyền công cụ đã bị thu hồi.');return;}
+                if(is_wp_error($proposal)||!in_array($proposal['name'],$tools,true)||!PLA_Objective_Tools::allowed($agent['id'],$proposal['name'],$fresh[1]['id'])){PLA_Advanced::fail($id,$data,is_wp_error($proposal)?$proposal:'Quyền công cụ đã bị thu hồi.');return;}
                 $data['draft']=$draft;$data['tool_proposal']=$proposal;$data['tool_digest']=PLA_Objective_Tools::digest($id,$data);
                 $data['stage']='tool_proposed';$data['gate']='awaiting_tool_approval';$data['error']='';
                 PLA_Workspace::checkpoint($id,$data,'needs_review');return;
@@ -377,7 +378,7 @@ final class PLA_Objective_Tasks {
         foreach(['R','A','C','I','V','S'] as $role) {
             if(array_diff((array)($data['raci'][$role]??[]),$roster)) return PLA_Core::err('Nhân sự được phân công không còn trong đội dự án.',409);
         }
-        if(!PLA_Workforce_Policy::permits($chain[1],$data['raci']))return PLA_Core::err('Ma trận quyền dự án đã thay đổi.',409);
+        if(!PLA_Workforce_Policy::task_current($chain,$data)||!PLA_Workforce_Policy::permits($chain[1],$data['raci']))return PLA_Core::err('Ma trận quyền dự án đã thay đổi.',409);
         if(!empty($data['critical'])&&(count($data['raci']['V']??[])!==1||array_intersect($data['raci']['V'],$data['raci']['R']))) return PLA_Core::err('Cần kiểm định viên độc lập.',409);
         foreach($data['depends_on'] as $dependency){
             $parent=PLA_Core::get($dependency);
@@ -391,6 +392,7 @@ final class PLA_Objective_Tasks {
             'raci'=>$data['raci'],'depends_on'=>$data['depends_on'],'critical'=>$data['critical'],
             'attempt'=>end($data['attempts']),'attempt_count'=>count($data['attempts'])];
         if(!empty($data['skill_ref']))$payload['skill_ref']=$data['skill_ref'];
+        if(!empty($data['workforce_digest']))$payload['workforce_digest']=$data['workforce_digest'];
         return hash('sha256',wp_json_encode($payload));
     }
     static function signoff_digest(int $id,array $data): string {

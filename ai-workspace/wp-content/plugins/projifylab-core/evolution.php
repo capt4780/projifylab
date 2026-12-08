@@ -28,7 +28,7 @@ final class PLA_Evolution {
         $history=PLA_Workforce_Evidence::report($request);if(is_wp_error($history))return $history;
         $runs=array_map([PLA_Workforce_Benchmark::class,'describe'],PLA_Workspace::visible_history('role_benchmark',$agent,10));
         $roles=PLA_Workforce_Policy::roles($p,$agent);$tools=[];$issues=[];
-        foreach(PLA_Objective_Tools::GRANTS as $name=>$field)$tools[$name]=['granted'=>($a['data'][$field]??null)===true,'counts'=>[]];
+        foreach(PLA_Objective_Tools::GRANTS as $name=>$field)$tools[$name]=['granted'=>PLA_Objective_Tools::allowed($agent,$name,$project),'profile_granted'=>($a['data'][$field]??null)===true,'counts'=>[]];
         foreach($history['records'] as $record){
             $tool=$record['tool'];if(!$tool)continue;$name=$tool['name'];$status=$tool['status'];
             $tools[$name]['counts'][$status]=($tools[$name]['counts'][$status]??0)+1;

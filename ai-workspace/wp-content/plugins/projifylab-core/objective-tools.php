@@ -29,9 +29,12 @@ final class PLA_Objective_Tools {
             return PLA_Core::get($id);
         }));
     }
-    static function allowed(int $agent,string $tool=self::NAME): bool {
+    static function allowed(int $agent,string $tool=self::NAME,int $project=0): bool {
         $a=PLA_Core::get($agent);
-        return $a&&$a['kind']==='agent'&&$a['state']==='active'&&isset(self::GRANTS[$tool])&&($a['data'][self::GRANTS[$tool]]??null)===true;
+        if(!$a||$a['kind']!=='agent'||$a['state']!=='active'||!isset(self::GRANTS[$tool])||($a['data'][self::GRANTS[$tool]]??null)!==true)return false;
+        if(!$project)return true; // profile-only checks, never a project authorization
+        $scope=PLA_Workforce_Policy::scope($project,$a['parent']);
+        return !is_wp_error($scope)&&in_array($agent,array_column($scope[2],'id'),true)&&PLA_Workforce_Policy::tool_permitted($scope[0],$agent,$tool);
     }
     static function proposal($raw,string $draft,?array $pin=null,array $manifest=[]) {
         if(!is_array($raw)||!is_string($raw['name']??null)||!isset(self::GRANTS[$raw['name']])||!is_string($raw['format']??null)||
@@ -78,7 +81,7 @@ final class PLA_Objective_Tools {
     // Only the pinned base or the exact revision already committed by this intent may be current.
     static function pin_valid(array $data,bool $committed=false): bool {
         $p=$data['code_pin']??null;
-        if(!$p||empty($data['share_code'])||!self::allowed((int)($data['raci']['R'][0]??0),self::EDIT))return false;
+        if(!$p||empty($data['share_code'])||!self::allowed((int)($data['raci']['R'][0]??0),self::EDIT,(int)($data['project']??0)))return false;
         $n=PLA_Developer_Studio::target($p['bundle'],$data['project']);
         if(!$n||($n['data']['lifecycle_revision']??0)!==($p['lifecycle_revision']??0))return false;
         $v=$n['data']['versions'][$p['version']-1]??[];
@@ -98,7 +101,9 @@ final class PLA_Objective_Tools {
         return $loaded['files'];
     }
     static function digest(int $id,array $data): string {
-        return hash('sha256',wp_json_encode(['task'=>$id,'project'=>$data['project'],'agent'=>$data['raci']['R'][0],'proposal'=>$data['tool_proposal']]));
+        $bound=['task'=>$id,'project'=>$data['project'],'agent'=>$data['raci']['R'][0],'proposal'=>$data['tool_proposal']];
+        if(!empty($data['workforce_digest']))$bound['workforce_digest']=$data['workforce_digest'];
+        return hash('sha256',wp_json_encode($bound));
     }
     static function validate(array $task,bool $require_approval=true) {
         $data=$task['data'];$chain=PLA_Objective_Tasks::validate_execution($task);
@@ -106,7 +111,7 @@ final class PLA_Objective_Tools {
         if(is_wp_error($chain))return $chain;
         $name=$data['tool_proposal']['name']??'';
         $enabled=$name===self::NAME?!empty($data['allow_drive_tool']):($name===self::OFFICE?!empty($data['allow_office_tool']):($name===self::CODE?!empty($data['allow_code_tool']):($name===self::EDIT&&self::pin_valid($data,$require_approval))));
-        if(!$enabled||!self::allowed((int)($data['raci']['R'][0]??0),$name)||!PLA_Workspace::allows_ai($chain[2]))
+        if(!$enabled||!self::allowed((int)($data['raci']['R'][0]??0),$name,$chain[1]['id'])||!PLA_Workspace::allows_ai($chain[2]))
             return PLA_Core::err('Quyền công cụ, nhân sự hoặc quyền AI không còn hiệu lực.',403);
         $refs=PLA_Objective_Tasks::dependency_context($task,$chain[1]['id']);
         if(is_wp_error($refs)||$refs['refs']!==($data['handoff_refs']??[])||$refs['artifact_refs']!==($data['artifact_handoff_refs']??[]))
