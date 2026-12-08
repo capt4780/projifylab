@@ -2,13 +2,13 @@
   "schema": 1,
   "scope": "AI Workspace only",
   "release": "BLOCKED",
-  "reviewed_baseline": "acd50fd0ed47ea20edc0ddb0270c6baf11430ce3",
+  "reviewed_baseline": "6e5356a59e47cda16a90af33da02d6f93d1f2053",
   "last_verified_ci": {
-    "run_id": 48022981784,
-    "commit": "acd50fd0ed47ea20edc0ddb0270c6baf11430ce3",
+    "run_id": 48032015395,
+    "commit": "6e5356a59e47cda16a90af33da02d6f93d1f2053",
     "conclusion": "success",
-    "url": "https://github.com/capt4780/projifylab/actions/runs/48022981784",
-    "note": "CI #128 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium, recovery and packaging (artifact 16150063383); consent-bound exact excerpts across knowledge layers and selected conversation/Drive sources with mocked providers. No live provider or production acceptance."
+    "url": "https://github.com/capt4780/projifylab/actions/runs/48032015395",
+    "note": "CI #130 passed lint, WordPress/MariaDB REST, upgrade, responsive Chromium including project tool controls, recovery and packaging (artifact 16155391033). Scoped grants and revocation tested with mocked providers; no live provider or production acceptance."
   },
   "requirements": [
     {
@@ -73,8 +73,8 @@
       "id": "PLA-003",
       "name": "AI Workforce",
       "status": "PARTIAL",
-      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini (CI #81); ứng viên ghi chú kiến thức riêng theo R/dự án, pin phiên bản và đồng ý thực thi riêng (CI #82); ứng viên ma trận RACI-VS theo dự án, quan hệ quản lý/phối hợp, gợi ý quyền theo mã chức danh; quyền RACI-VS của Objective, hội thoại và cuộc họp, ghim ma trận/roster, lọc vai trò trên UI, chặn retry và loại phản hồi khi thu hồi quyền (CI #102–103); mở rộng 17 nhóm chức danh/34 bài cố định; gợi ý theo mã đầy đủ, không suy đoán tiền tố, đối soát đúng hồ sơ và bộ đề (CI #121); tìm sâu từ khóa trong 1–3 tài liệu Drive riêng đã ghim, xác nhận đọc, đối soát byte/văn bản và quyền, tối đa 3 đoạn/tệp có vị trí ký tự, không gọi AI/lưu văn bản hoặc tự chọn nguồn (CI #123)",
-      "remaining": "Quyền ở các luồng chuyên biệt còn lại, quan hệ thực thi nâng cao, retrieval tài liệu lớn/semantic, benchmark chuyên ngành sâu và API thật",
+      "implemented": "UUID, mã bất biến, profile tám tab, Evolution hồ sơ; phân công R/V theo chuyên môn và tải dự án; đối soát bằng chứng hoạt động AI (CI #80); ứng viên 5 bộ đề chức danh giả lập, chấm máy chủ và phản biện chéo GPT/Gemini (CI #81); ứng viên ghi chú kiến thức riêng theo R/dự án, pin phiên bản và đồng ý thực thi riêng (CI #82); ứng viên ma trận RACI-VS theo dự án, quan hệ quản lý/phối hợp, gợi ý quyền theo mã chức danh; quyền RACI-VS của Objective, hội thoại và cuộc họp, ghim ma trận/roster, lọc vai trò trên UI, chặn retry và loại phản hồi khi thu hồi quyền (CI #102–103); mở rộng 17 nhóm chức danh/34 bài cố định; gợi ý theo mã đầy đủ, không suy đoán tiền tố, đối soát đúng hồ sơ và bộ đề (CI #121); tìm sâu từ khóa trong 1–3 tài liệu Drive riêng đã ghim, xác nhận đọc, đối soát byte/văn bản và quyền, tối đa 3 đoạn/tệp có vị trí ký tự, không gọi AI/lưu văn bản hoặc tự chọn nguồn (CI #123); báo cáo chuyên môn/công cụ theo bằng chứng lịch sử và 17 nhóm bài thử, đối chiếu kiến thức đa tầng có consent (CI #126–128); ma trận công cụ dự án với 4 capability giao quyền hồ sơ × R × quyền dự án, chặn dự án khác, mặc định deny công cụ khi bật ma trận; pin revision/roster từ lúc tạo kế hoạch/tác vụ qua kiểm định và đề xuất công cụ, vô hiệu khi đổi quyền hoặc bật/tắt rồi cấp lại; UI chỉnh quyền và kiểm thử browser (CI #130)",
+      "remaining": "Nghiệm thu live provider, benchmark chuyên ngành trên dữ liệu thật, retrieval semantic toàn kho và tài liệu lớn; quan hệ tổ chức không tự kế thừa quyền. Khi bật ma trận, cấu hình cũ chưa chọn tool mặc định không có quyền công cụ; tác vụ pin cũ cần lập lại nếu ma trận đổi.",
       "checkpoints": [
         {
           "name": "Immutable staff code and UUID",
@@ -94,7 +94,7 @@
         },
         {
           "name": "Complete role-specific permissions, knowledge and expertise evaluation",
-          "status": "OPEN"
+          "status": "IMPLEMENTED"
         }
       ]
     },
