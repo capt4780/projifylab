@@ -1107,10 +1107,17 @@ async function openWorkforceBenchmark(id){
     const options=arr=>arr.map(m=>`<option value="${attr(m)}">${esc(m)}</option>`).join('');
     const titles=Object.fromEntries(v.suites.map(x=>[x.track,x.title]));
     const busyRun=v.runs.some(r=>['queued','running'].includes(r.state));
+    const assessment=v.assessment||{},assessmentLabels={no_track:'Chưa có bộ đề đúng mã chức danh',no_current_evidence:'Chưa có kết quả đúng phiên bản hồ sơ trong 10 lượt gần nhất',invalid_evidence:'Bằng chứng không nhất quán',observed_gap:'Phát hiện điểm cần rà soát',synthetic_pass:'Đạt trên bộ đề giả lập'};
+    const gapLabels={exercise_errors:'Có câu sai hoặc thiếu',review_unconfirmed:'Phản biện chưa khớp hoặc không hợp lệ',none_observed:'Không thấy lỗi trong bộ đề'};
+
     show('Bài thử chuyên môn · '+person.data.code,`<div class="stack"><p class="muted">Bài tập giả lập theo nhóm chức danh, gắn với hồ sơ do chủ sở hữu chọn. Không gửi hồ sơ, dữ liệu doanh nghiệp hoặc công việc thật. Chỉ đo đúng/sai trên 2 bài cố định; không chứng minh năng lực toàn diện, không thay đổi điểm hoặc điều phối.</p>
+    <p class="muted">${v.suites.length} nhóm chức danh · ${v.recommended_track?'Bộ đề gợi ý: '+esc(titles[v.recommended_track]):'Mã chức danh chưa có bộ đề tương ứng; chọn thủ công, không xem là xác minh chức danh.'}</p><section class="card stack"><h3>Đối soát bằng chứng chuyên môn</h3><strong>${esc(assessmentLabels[assessment.state]||'Chưa có dữ liệu')}</strong>
+    ${assessment.run?detail('Lượt đối soát','#'+assessment.run):''}
+    ${(assessment.models||[]).map(m=>detail(m.model,m.passed+'/'+m.total+' trường đúng · '+gapLabels[m.gap])).join('')}
+    <p class="muted">Chỉ nhận kết quả đã hoàn tất, đúng mã chức danh và snapshot hồ sơ; không tự đổi model, quyền hoặc điểm chuyên môn. Chưa đủ bằng chứng không có nghĩa là chuyên môn yếu.</p></section>
     <h3>Bộ đề phiên bản ${esc(v.suite)}</h3>${v.suites.map(s=>`<details class="card"><summary>${esc(s.title)} · 2 bài</summary><ol>${s.prompts.map(p=>`<li>${esc(p)}</li>`).join('')}</ol></details>`).join('')}
     ${gpt.length&&gemini.length&&!busyRun?`<form id="workforce-benchmark-form" class="stack card" data-agent="${v.agent}" data-enterprise="${v.enterprise}" data-key="${crypto.randomUUID()}">
-    <label class="field">Nhóm bài thử<select name="track">${v.suites.map(s=>`<option value="${attr(s.track)}" ${person.data.code?.startsWith('PLA-'+s.track)?'selected':''}>${esc(s.title)}</option>`).join('')}</select></label>
+    <label class="field">Nhóm bài thử<select name="track">${v.suites.map(s=>`<option value="${attr(s.track)}" ${v.recommended_track===s.track?'selected':''}>${esc(s.title)}</option>`).join('')}</select></label>
     <label class="field">ChatGPT<select name="model_a">${options(gpt)}</select></label><label class="field">Gemini<select name="model_b">${options(gemini)}</select></label>
     <label class="checkline"><input type="checkbox" name="confirm" required> Đồng ý tối đa ${v.calls} lượt gọi có thể phát sinh phí: 4 lượt giải bài và 2 lượt phản biện chéo.</label><button class="btn primary" type="submit">Xếp hàng bài thử</button></form>`:`<p class="muted">${busyRun?'Đang có bài thử chờ hoặc chạy.':'Cần cấu hình cả ChatGPT và Gemini.'}</p>`}
     <div class="row"><h3>Lịch sử 10 lượt mới nhất</h3>${btn('Tải lại','workforce-benchmark','history','outline',v.agent)}${btn('Kho bài thử','benchmark-history','history','outline',v.agent+':active:0')}</div>

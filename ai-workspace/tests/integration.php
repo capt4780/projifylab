@@ -2400,8 +2400,15 @@ try {
     $wb_agent=PLA_Core::create('agent',$wb_ent,'Private role WB_SENTINEL',['code'=>'PLA-DEV99','skills'=>['WB_SENTINEL']]);
     $wb_path='/workforce-benchmark/'.$wb_agent;$wb_scope=['enterprise'=>$wb_ent];
     $wb_preview=ok(request('GET',$wb_path,[],$wb_scope));
-    verify(count($wb_preview['suites'])===5&&$wb_preview['calls']===6&&$wb_preview['runs']===[]&&
-        !str_contains(wp_json_encode($wb_preview),'expected'),'PLA-003 five versioned exercise tracks, preview omits answer key');
+    verify($wb_preview['assessment']['state']==='no_current_evidence','PLA-011 missing evidence is not a failed capability');
+    verify(count($wb_preview['suites'])===17&&$wb_preview['recommended_track']==='DEV'&&$wb_preview['calls']===6&&$wb_preview['runs']===[]&&
+        !str_contains(wp_json_encode($wb_preview),'expected'),'PLA-003 seventeen versioned exercise tracks, preview omits answer key');
+    foreach(PLA_Setup_Catalog::catalog() as $entry)foreach($entry['roles'] as $role){
+        $track=$role['group'];
+        verify(isset(PLA_Workforce_Benchmark::suites()[$track])&&PLA_Workforce_Benchmark::track(['data'=>['code'=>'PLA-'.$track.'01']])===$track,
+            'PLA-002 every curated catalog role has an exact synthetic exercise track');
+    }
+    verify(PLA_Workforce_Benchmark::track(['data'=>['code'=>'PLA-DEVOPS01']])===null,'PLA-003 never infer role by prefix');
     foreach(PLA_Workforce_Benchmark::suites() as $suite)foreach($suite['cases'] as $case){
         verify(!array_filter(PLA_Workforce_Benchmark::grade($case['expected'],$case),fn($c)=>!$c['pass']),'PLA-003 deterministic correct fixture per role case');
     }
@@ -2441,6 +2448,16 @@ try {
     verify($wb_calls[0]['messages']===$wb_calls[1]['messages']&&$wb_calls[2]['messages']===$wb_calls[3]['messages']&&
         !str_contains(wp_json_encode($wb_calls),'WB_SENTINEL')&&!str_contains(wp_json_encode($wb_calls),'WB_UNTRUSTED_STRING')&&
         !str_contains(wp_json_encode($wb_calls),'expected'),'PLA-003 matched prompts; no private profile, answer key, or arbitrary output sent');
+    $wb_report=ok(request('GET',$wb_path,[],$wb_scope))['assessment'];
+    verify($wb_report['state']==='observed_gap'&&$wb_report['run']===$wb_run['id']&&count($wb_report['models'])===2&&
+        in_array('exercise_errors',array_column($wb_report['models'],'gap'),true),'PLA-011 current exact role evidence identifies observed synthetic errors');
+    $wb_tampered=PLA_Workforce_Benchmark::describe(PLA_Core::get($wb_run['id']));
+    $wb_tampered['data']['results'][0]['checks']['n']['pass']=false;
+    verify(PLA_Workforce_Benchmark::assessment(PLA_Core::get($wb_agent),[$wb_tampered])['state']==='invalid_evidence',
+        'PLA-011 tampered grade is not accepted as evidence');
+    $wb_stale=PLA_Core::get($wb_agent);$wb_stale['data']['skills']=['changed'];
+    verify(PLA_Workforce_Benchmark::assessment($wb_stale,[$wb_tampered])['state']==='no_current_evidence',
+        'PLA-011 changed profile cannot inherit previous evidence');
     verify(!PLA_Workforce_Benchmark::step($wb_run['id'])&&count($wb_calls)===6&&PLA_Core::get($wb_agent)===$wb_before&&
         get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'PLA-003 no replay, no profile or routing mutation');
     $wb_new=fn()=>ok(request('POST',$wb_path,array_replace($wb_body,['request_key'=>wp_generate_uuid4()])));
