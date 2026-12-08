@@ -426,6 +426,10 @@ async function openKnowledgeSnapshots(id,before=0){
     const v=knowledgeSnapshotView={id,args,r};
     show('Bản sao kiến thức trên Drive',`<div class="stack"><h3>${esc(r.current.title)} · v${r.current.version}</h3>
         <small>Lưu nội dung, nguồn và phiên bản dưới dạng JSON bất biến. Không xóa hồ sơ cục bộ, không lưu runtime hay quyền chia sẻ AI.</small>
+        <article class="card"><h3>Đồng bộ tự động</h3><small>${r.auto_sync.enabled?(r.auto_sync.connection_valid?'Đã bật · Phiên bản kế tiếp: '+r.auto_sync.next_version+' · '+({waiting:'Đang chờ',retry:'Cần thử lại',verified:'Đã kiểm chứng'}[r.auto_sync.last_status]||''):'Đã dừng do kết nối Drive thay đổi'):'Chưa bật'}</small>
+        <form id="knowledge-snapshot-policy" class="stack"><label class="checkline"><input name="enabled" type="checkbox" ${r.auto_sync.enabled&&r.auto_sync.connection_valid?'checked':''}> Tự động lưu phiên bản hiện tại và mọi phiên bản tiếp theo của hồ sơ này lên Drive khi đang hoạt động</label>
+        <small>Tắt quyền sẽ ngừng gửi dữ liệu mới; không xóa bản sao đã có. Kết nối Drive thay đổi cần xác nhận lại. Không thay đổi quyền chia sẻ AI.</small>
+        <label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận thay đổi quyền tự động</label><button type="submit" class="btn outline">Lưu quyền đồng bộ</button></form></article>
         <form id="knowledge-snapshot-save" class="stack"><label class="checkline"><input name="confirm" type="checkbox" required> Đồng ý lưu nội dung hiện tại vào Google Drive đã kết nối</label><button type="submit" class="btn primary">Lưu và kiểm chứng bản sao</button></form>
         ${r.items.map(n=>`<article class="card"><strong>v${n.data.version} · ${n.state==='active'?'Đã kiểm chứng':'Chờ đối soát'}</strong><small style="overflow-wrap:anywhere">SHA-256: ${esc(n.data.sha256)}</small>${n.state==='active'?btn('Đọc bản sao và khôi phục','knowledge-snapshot-read','history','outline',n.id):'<small>Lưu lại cùng phiên bản để đối soát nếu lần trước bị gián đoạn.</small>'}</article>`).join('')||'<p>Chưa có bản sao.</p>'}
         ${r.next?btn('Trang tiếp','knowledge-snapshots','history','outline',id+':'+r.next):''}${btn('Về lịch sử','record-history','history','outline',id)}</div>`);
@@ -1658,6 +1662,13 @@ case 'svg-toggle':case 'svg-front':case 'svg-back':
     updateSvgLayer(document.getElementById('advanced-artifact'),Number(id),a);return true;
 case 'research':if(!confirm('Chạy một yêu cầu AI phân tích lỗi và đề xuất cải tiến?'))return true;await api('research','POST',{});await refresh();render();toast('Đã lưu đề xuất từ AI.');return true;case 'approve-proposal':case 'reject-proposal':await api('proposal-review/'+id,'POST',{decision:a==='approve-proposal'?'approved':'rejected',digest:find('proposal',id)?.approval_digest});await refresh();render();return true;case 'task-detail':taskDetail(id);return true;case 'cancel-task':await api('task/'+id,'PATCH',{action:'cancel'});await refresh();taskDetail(id);return true;case 'retry-task':if(!confirm('Bạn đã kiểm tra lịch sử OpenRouter và chấp nhận khả năng phát sinh thêm chi phí khi thử lại?'))return true;await api('retry/'+id,'POST',{acknowledge_uncertain:true});await refresh();close();return true;case 'workflow-status':await api('workflow-status/'+id,'POST',{});await refresh();taskDetail(id);return true;case 'simulation':simulationForm();return true;case 'customer-simulations':await openCustomerSimulations();return true;case 'customer-detail':customerSimulationDetail(id);return true;}return false;}
 async function advancedSubmit(f,d,submitter){switch(f.dataset.form||f.id){
+case 'knowledge-snapshot-policy':{
+    const v=knowledgeSnapshotView;if(!knowledgeSnapshotCurrent(v))throw Error('Phạm vi đã đổi.');
+    const pending=modal;
+    await api('knowledge-snapshots/'+v.id,'POST',{...v.args,action:'policy',head_digest:v.r.current.digest,revision:v.r.auto_sync.revision,enabled:!!d.enabled,confirm:!!d.confirm});
+    if(modal===pending&&knowledgeSnapshotCurrent(v))await openKnowledgeSnapshots(v.id);
+    toast('Đã lưu quyền đồng bộ.');return true;
+}
 case 'knowledge-snapshot-save':
 case 'knowledge-snapshot-restore':{
     const v=knowledgeSnapshotView;if(!knowledgeSnapshotCurrent(v))throw Error('Phạm vi đã đổi.');

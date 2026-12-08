@@ -473,10 +473,13 @@ final class PLA_Core {
                 update_option('pla_worker_memory_turn',$turn,false);
                 // At most one remote job per tick; reserve every fourth busy tick for pending memory.
                 if (!$id || $turn===0) {
-                    $pending=PLA_Memory_Store::next_pending();
-                    if ($pending) {
-                        self::sync($pending);
-                        $memory_turn=true;
+                    $knowledge_first=((int)get_option('pla_worker_knowledge_turn',0)+1)%2;
+                    update_option('pla_worker_knowledge_turn',$knowledge_first,false);
+                    if($knowledge_first&&PLA_Advanced::knowledge_sync_tick())$memory_turn=true;
+                    if(!$memory_turn){
+                        $pending=PLA_Memory_Store::next_pending();
+                        if($pending){self::sync($pending);$memory_turn=true;}
+                        elseif(!$knowledge_first)$memory_turn=PLA_Advanced::knowledge_sync_tick();
                     }
                 }
             }

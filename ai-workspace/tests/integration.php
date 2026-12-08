@@ -550,6 +550,57 @@ try {
     wp_set_current_user($other);verify(request('GET',$know_route,[],$know_scope)->get_status()===403,'PLA-014 knowledge snapshot owner boundary');wp_set_current_user($owner);
     PLA_Core::update($know,PLA_Core::get($know)['data'],'archived');
     PLA_Core::update($know_company,PLA_Core::get($know_company)['data'],'archived');
+    // Automatic knowledge sync is opt-in, preserves intermediate versions, and rotates after failure.
+    $prior_refresh=PLA_Core::config()['google_refresh']??null;
+    PLA_Core::put_secret('google_refresh','knowledge-fixture-refresh');
+    $auto=PLA_Core::create('memory',$project,'Knowledge automatic fixture',['version'=>1,'content'=>'First revision','share_ai'=>false]);
+    $auto_route='/knowledge-snapshots/'.$auto;$auto_scope=['project'=>$project,'enterprise'=>0];
+    $auto_head=ok(request('GET',$auto_route,[],$auto_scope));
+    $auto_start=$upload_attempts;
+    verify(!$auto_head['auto_sync']['enabled']&&!PLA_Advanced::knowledge_sync_tick()&&$upload_attempts===$auto_start,'PLA-006 auto sync off by default');
+    $auto_enable=$auto_scope+['action'=>'policy','head_digest'=>$auto_head['current']['digest'],'revision'=>0,'enabled'=>true,'confirm'=>true];
+    verify(request('POST',$auto_route,array_replace($auto_enable,['confirm'=>false]))->get_status()===403&&
+        request('POST',$auto_route,array_replace($auto_enable,['project'=>$foreign_project]))->get_status()===404,
+        'PLA-006 auto sync requires explicit scoped owner confirmation');
+    $auto_policy=ok(request('POST',$auto_route,$auto_enable));
+    verify($auto_policy['enabled']&&$auto_policy['next_version']===1&&!isset($auto_policy['connection'])&&$upload_attempts===$auto_start&&
+        request('POST',$auto_route,$auto_enable)->get_status()===409,'PLA-006 durable auto grant, no token disclosure, rejects stale policy revision');
+    for($v=1;$v<=2;$v++)ok(request('POST','/records',['kind'=>'memory','id'=>$auto,'project'=>$project,'version'=>$v,'title'=>'Knowledge automatic fixture','content'=>'Revision '.($v+1),'share_ai'=>false]));
+    $auto_other=PLA_Core::create('memory',$enterprise,'Other automatic fixture',['version'=>1,'content'=>'Independent company source','share_ai'=>false]);
+    $auto_other_route='/knowledge-snapshots/'.$auto_other;$auto_other_scope=['project'=>0,'enterprise'=>$enterprise];
+    $auto_other_head=ok(request('GET',$auto_other_route,[],$auto_other_scope))['current'];
+    ok(request('POST',$auto_other_route,$auto_other_scope+['action'=>'policy','head_digest'=>$auto_other_head['digest'],'revision'=>0,'enabled'=>true,'confirm'=>true]));
+    update_option('pla_knowledge_sync_cursor',0,false);$drive_mode='offline';
+    verify(PLA_Advanced::knowledge_sync_tick()&&ok(request('GET',$auto_route,[],$auto_scope))['auto_sync']['next_version']===1&&
+        ok(request('GET',$auto_route,[],$auto_scope))['auto_sync']['last_status']==='retry'&&$upload_attempts===$auto_start,
+        'PLA-006 outage keeps exact earliest unsynced version queued');
+    $drive_mode='online';
+    verify(PLA_Advanced::knowledge_sync_tick()&&ok(request('GET',$auto_other_route,[],$auto_other_scope))['auto_sync']['next_version']===2,
+        'PLA-006 failing record does not starve another enterprise-scoped backup');
+    for($v=1;$v<=3;$v++){update_option('pla_knowledge_sync_cursor',0,false);verify(PLA_Advanced::knowledge_sync_tick(),'PLA-006 automatic worker archives revision '.$v);}
+    $auto_list=ok(request('GET',$auto_route,[],$auto_scope));
+    verify($auto_list['auto_sync']['next_version']===4&&array_column(array_column($auto_list['items'],'data'),'version')===[3,2,1]&&
+        $upload_attempts===$auto_start+4,'PLA-006 automatic sync verifies every intervening revision exactly once');
+    $auto_contents=[];foreach($auto_list['items'] as $n)$auto_contents[]=json_decode($drive_files[$n['data']['drive_id']],true)['content'];
+    verify($auto_contents===['Revision 3','Revision 2','First revision']&&!PLA_Core::get($auto)['data']['share_ai'],
+        'PLA-006 immutable original versions without silently granting AI access');
+    update_option('pla_knowledge_sync_cursor',0,false);verify(!PLA_Advanced::knowledge_sync_tick()&&$upload_attempts===$auto_start+4,'PLA-006 caught-up policies make no remote upload');
+    ok(request('POST','/records',['kind'=>'memory','id'=>$auto,'project'=>$project,'version'=>3,'title'=>'Knowledge automatic fixture','content'=>'Never exported revision','share_ai'=>false]));
+    PLA_Core::put_secret('google_refresh','different-drive-fixture');
+    update_option('pla_knowledge_sync_cursor',0,false);
+    verify(!PLA_Advanced::knowledge_sync_tick()&&!ok(request('GET',$auto_route,[],$auto_scope))['auto_sync']['connection_valid']&&$upload_attempts===$auto_start+4,
+        'PLA-014 changed Drive connection invalidates automatic grant');
+    PLA_Core::put_secret('google_refresh','knowledge-fixture-refresh');
+    $auto_now=ok(request('GET',$auto_route,[],$auto_scope));
+    $auto_disable=$auto_scope+['action'=>'policy','head_digest'=>$auto_now['current']['digest'],'revision'=>$auto_now['auto_sync']['revision'],'enabled'=>false,'confirm'=>true];
+    ok(request('POST',$auto_route,$auto_disable));update_option('pla_knowledge_sync_cursor',0,false);
+    verify(!PLA_Advanced::knowledge_sync_tick()&&$upload_attempts===$auto_start+4&&count(ok(request('GET',$auto_route,[],$auto_scope))['items'])===3,
+        'PLA-014 revocation stops new writes and retains existing backups');
+    wp_set_current_user($other);verify(request('POST',$auto_route,$auto_disable)->get_status()===403,'PLA-014 auto sync grant owner only');wp_set_current_user($owner);
+    PLA_Core::update($auto,PLA_Core::get($auto)['data'],'archived');
+    PLA_Core::update($auto_other,PLA_Core::get($auto_other)['data'],'archived');
+    $cfg_restore=PLA_Core::config();if($prior_refresh===null)unset($cfg_restore['google_refresh']);else $cfg_restore['google_refresh']=$prior_refresh;
+    update_option('pla_config',$cfg_restore,false);delete_option('pla_knowledge_sync_cursor');
     remove_filter('pre_http_request',$know_fixture,21);
     $content = "{ \"unit\": \"verified\" }\n";
     $artifact = ok(request('POST','/artifact',['project'=>$project,'title'=>'Verified data','format'=>'json','content'=>$content]));
