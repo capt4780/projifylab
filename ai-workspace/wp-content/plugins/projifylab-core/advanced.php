@@ -6,6 +6,7 @@ final class PLA_Advanced {
     static function reg(){
         PLA_Core::route('/knowledge-conflicts','GET',[self::class,'knowledge_conflicts']);
         PLA_Core::route('/knowledge-compare','POST',[self::class,'knowledge_compare']);
+        PLA_Core::route('/knowledge-snapshots/(?P<id>\d+)','GET,POST',[self::class,'knowledge_snapshots']);
         PLA_Core::route('/record-history/(?P<id>\d+)','GET,POST',[self::class,'record_history']);
         PLA_Core::route('/artifact/(?P<id>\d+)/restore','POST',[self::class,'artifact_restore']);
         PLA_Core::route('/office/(?P<id>\d+)/recheck','POST',[PLA_Office::class,'recheck']);
@@ -289,6 +290,130 @@ final class PLA_Advanced {
             return PLA_Core::get($id);
         }));
         if(!is_wp_error($result))PLA_Context_Search::invalidate($scope_id,$id);
+        return $result;
+    }
+
+    // Immutable content-only copies. The local record remains authoritative until a verified restore.
+    private static function knowledge_snapshot_payload(array $node,int $project,int $enterprise):array {
+        $d=$node['data'];
+        return ['format'=>'projifylab.knowledge.v1','record'=>$node['id'],'kind'=>$node['kind'],
+            'project'=>$project,'enterprise'=>$enterprise,'version'=>(int)($d['version']??0),
+            'title'=>$node['title'],'content'=>$d['content']??'','source'=>$d['source']??'',
+            'locked'=>!empty($d['locked']),'state'=>$node['state']];
+    }
+    private static function knowledge_snapshot_read(string $token,array $n) {
+        $d=$n['data'];
+        if(!is_string($d['drive_id']??null)||!preg_match('/^[A-Za-z0-9_-]{1,200}$/D',$d['drive_id'])||
+            !is_string($d['sha256']??null)||!preg_match('/^[a-f0-9]{64}$/D',$d['sha256']))return PLA_Core::err('Chỉ mục Drive không hợp lệ.',422);
+        $raw=PLA_Core::request('https://www.googleapis.com/drive/v3/files/'.rawurlencode($d['drive_id']).'?alt=media','GET',
+            ['Authorization'=>'Bearer '.$token],null,20,false,256*1024+1);
+        if(is_wp_error($raw))return $raw;
+        if(!is_string($raw)||strlen($raw)>256*1024||!hash_equals($d['sha256'],hash('sha256',$raw)))return PLA_Core::err('Checksum bản sao Drive không khớp.',422);
+        return $raw;
+    }
+    static function knowledge_snapshots($r) {
+        global $wpdb;
+        $id=(int)$r['id'];$project=(int)$r->get_param('project');$enterprise=(int)$r->get_param('enterprise');
+        $node=PLA_Core::get($id);
+        if(!self::history_scope($node,$project,$enterprise)||!in_array($node['kind'],PLA_Context_Search::KINDS,true))
+            return PLA_Core::err('Không tìm thấy hồ sơ trong phạm vi.',404);
+        $scope_id=$enterprise?:$project;$company=$enterprise?:self::project($project)[1]['id'];
+        $table=PLA_Core::table();
+        if($r->get_method()==='GET'){
+            $before=max(0,(int)$r->get_param('before'));
+            $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE kind='knowledge_snapshot' AND parent=%d AND (%d=0 OR id<%d) ORDER BY id DESC LIMIT 21",$id,$before,$before),ARRAY_A);
+            if($wpdb->last_error||!is_array($rows))return PLA_Workspace::write_error();
+            $items=array_map(fn($row)=>PLA_Core::row($row),array_slice($rows,0,20));
+            return ['current'=>self::history_item($node),'items'=>$items,'next'=>count($rows)>20?end($items)['id']:null];
+        }
+        $x=$r->get_json_params()??[];$action=$x['action']??null;
+        if(!in_array($action,['save','read','restore'],true))return PLA_Core::err('Thao tác không hợp lệ.',422);
+        if(($x['confirm']??null)!==true&&$action!=='read')return PLA_Core::err('Cần xác nhận riêng thao tác Drive.',403);
+        $result=PLA_Workspace::locked('records:'.$scope_id,function()use($id,$project,$enterprise,$company,$x,$action,$table,$wpdb){
+            $current=PLA_Core::get($id);
+            if(!self::history_scope($current,$project,$enterprise))return PLA_Core::err('Phạm vi đã đổi.',404);
+            $head=self::history_item($current);
+            $matches=function()use($id,$project,$enterprise,$head,$company){
+                $fresh=PLA_Core::get($id);$chain=$project?self::project($project):null;
+                return self::history_scope($fresh,$project,$enterprise)&&(!$project||($chain&&$chain[1]['id']===$company))&&hash_equals($head['digest'],self::history_item($fresh)['digest']);
+            };
+            if($action!=='read'&&(!is_string($x['head_digest']??null)||!hash_equals($head['digest'],$x['head_digest'])))
+                return PLA_Core::err('Hồ sơ đã đổi; tải lại trước khi thao tác.',409);
+            if($action==='save'){
+                $payload=self::knowledge_snapshot_payload($current,$project,$company);
+                $raw=wp_json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+                if(!$payload['version']||!is_string($raw)||strlen($raw)>256*1024)return PLA_Core::err('Hồ sơ vượt giới hạn hoặc thiếu phiên bản.',422);
+                $sha=hash('sha256',$raw);
+                $row=$wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE kind='knowledge_snapshot' AND parent=%d AND title=%s ORDER BY id DESC LIMIT 1",$id,'Knowledge v'.$payload['version']),ARRAY_A);
+                if($wpdb->last_error)return PLA_Workspace::write_error();
+                $n=PLA_Core::row($row);
+                if($n&&(($n['data']['sha256']??null)!==$sha||!in_array($n['state'],['pending','active'],true)))return PLA_Core::err('Phiên bản đã có một bản sao khác; không ghi đè.',409);
+                $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+                if(!$n){
+                    $folder=PLA_Core::drive_folder($token,PLA_Core::get($company),$project?PLA_Core::get($project):null,$matches);
+                    if(is_wp_error($folder))return $folder;
+                    if(!$matches())return PLA_Core::err('Hồ sơ đã đổi.',409);
+                    $generated=PLA_Core::drive($token,'drive/v3/files/generateIds?count=1&space=drive');
+                    if(is_wp_error($generated))return $generated;
+                    $file=$generated['ids'][0]??null;
+                    if(!is_string($file)||!preg_match('/^[A-Za-z0-9_-]{1,200}$/D',$file))return PLA_Core::err('Drive không cấp ID hợp lệ.',502);
+                    $sid=PLA_Core::create('knowledge_snapshot',$id,'Knowledge v'.$payload['version'],
+                        ['version'=>$payload['version'],'project'=>$project,'enterprise'=>$company,'kind'=>$current['kind'],'drive_id'=>$file,'folder'=>$folder,'sha256'=>$sha],'pending');
+                    if(!$sid)return PLA_Workspace::write_error();$n=PLA_Core::get($sid);
+                }
+                $d=$n['data'];
+                if(($d['project']??null)!==$project||($d['enterprise']??null)!==$company||($d['kind']??null)!==$current['kind']||($d['version']??null)!==$payload['version'])return PLA_Core::err('Chỉ mục không đúng phạm vi.',422);
+                $remote=self::knowledge_snapshot_read($token,$n);
+                if(is_wp_error($remote)&&($remote->get_error_data()['remote_status']??null)===404&&$n['state']==='pending'){
+                    if(!$matches())return PLA_Core::err('Hồ sơ đã đổi.',409);
+                    $write=PLA_Core::drive_file($token,'KNOW-'.$id.'-v'.$payload['version'].'.json','application/json',$raw,$d['folder'],'',$d['drive_id']);
+                    if(is_wp_error($write)&&empty($write->get_error_data()['uncertain'])&&($write->get_error_data()['remote_status']??null)!==409)return $write;
+                    $remote=self::knowledge_snapshot_read($token,$n);
+                }
+                if(is_wp_error($remote))return $remote;
+                if(!$matches())return PLA_Core::err('Hồ sơ đã đổi; bản sao chưa được xác nhận.',409);
+                if($n['state']==='active')return $n;
+                $d['verified_at']=gmdate('c');
+                return PLA_Workspace::transaction(function()use($n,$d,$matches,$id){
+                    if(!$matches())return PLA_Core::err('Hồ sơ đã đổi.',409);
+                    if(!PLA_Core::update($n['id'],$d,'active')||!PLA_Workspace::audit('knowledge.snapshot',$id,['snapshot'=>$n['id'],'version'=>$d['version'],'sha256'=>$d['sha256']]))return PLA_Workspace::write_error();
+                    return PLA_Core::get($n['id']);
+                });
+            }
+            $sid=$x['snapshot']??null;$n=is_int($sid)?PLA_Core::get($sid):null;
+            if(!$n||$n['kind']!=='knowledge_snapshot'||$n['parent']!==$id||$n['state']!=='active')return PLA_Core::err('Bản sao không thuộc hồ sơ.',404);
+            $d=$n['data'];
+            if(($d['project']??null)!==$project||($d['enterprise']??null)!==$company||($d['kind']??null)!==$current['kind'])
+                return PLA_Core::err('Bản sao không đúng phạm vi.',422);
+            if(!is_string($d['sha256']??null)||!is_string($x['sha256']??null)||!hash_equals($d['sha256'],$x['sha256']))return PLA_Core::err('Bản sao đã đổi.',409);
+            $token=PLA_Core::google_token();if(is_wp_error($token))return $token;
+            $raw=self::knowledge_snapshot_read($token,$n);if(is_wp_error($raw))return $raw;
+            $v=json_decode($raw,true);
+            if(!is_array($v)||($v['format']??null)!=='projifylab.knowledge.v1'||($v['record']??null)!==$id||
+                ($v['project']??null)!==$project||($v['enterprise']??null)!==$company||($v['kind']??null)!==$current['kind']||
+                ($v['version']??null)!==$d['version']||!is_string($v['title']??null)||!is_string($v['content']??null)||
+                !is_string($v['source']??null)||trim($v['title'])===''||mb_strlen($v['title'])>240||mb_strlen($v['content'])>20000||mb_strlen($v['source'])>500||
+                !is_bool($v['locked']??null)||!in_array($v['state']??null,['active','archived'],true))
+                return PLA_Core::err('Bản sao Drive sai định dạng hoặc phạm vi.',422);
+            if(!$matches()||PLA_Core::get($sid)!==$n)return PLA_Core::err('Hồ sơ hoặc bản sao đã đổi.',409);
+            if($action==='read')return ['verified'=>true,'snapshot'=>$sid,'sha256'=>$d['sha256'],'record'=>$v];
+            $reason=PLA_Core::text($x['reason']??'',400);
+            if(!$reason)return PLA_Core::err('Cần lý do khôi phục.',422);
+            $locked=$current['kind']==='requirement'&&($head['locked']||$v['locked']);
+            if($locked&&($x['approve_locked']??null)!==true)return PLA_Core::err('Cần phê duyệt yêu cầu khóa.',409);
+            if($v['version']>$head['version'])return PLA_Core::err('Phiên bản Drive không hợp lệ.',409);
+            return PLA_Workspace::transaction(function()use($id,$current,$head,$v,$sid,$reason,$locked,$matches){
+                $fresh=PLA_Core::get_for_update($id);
+                if(!$fresh||!$matches())return PLA_Core::err('Hồ sơ đã đổi.',409);
+                $data=['content'=>$v['content'],'source'=>$v['source'],'reason'=>$reason,'author'=>get_current_user_id(),
+                    'version'=>$head['version']+1,'locked'=>$locked,'share_ai'=>false,'restored_from'=>['knowledge_snapshot'=>$sid,'version'=>$v['version']]];
+                if(!PLA_Core::create('record_version',$id,$current['title'],$current['data']+['previous_state'=>$current['state']],'archived')||
+                    !PLA_Core::update($id,$data,$current['state'],$v['title'])||
+                    !PLA_Workspace::audit('knowledge.snapshot_restored',$id,['snapshot'=>$sid,'version'=>$data['version'],'reason'=>$reason]))return PLA_Workspace::write_error();
+                return PLA_Core::get($id);
+            });
+        });
+        if($action==='restore'&&!is_wp_error($result))PLA_Context_Search::invalidate($scope_id,$id);
         return $result;
     }
 

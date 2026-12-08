@@ -403,7 +403,7 @@ async function openRecordHistory(id,before=0){
     const details=v=>`<small>v${v.version} · ${v.state==='active'?'Đang hiệu lực':'Lưu trữ'} · ${v.shared?'Đã cho phép AI':'Không chia sẻ AI'}${v.locked?' · Đã khóa':''}</small><p class="record-snippet">${esc(v.content)}</p>${v.source?'<small>Nguồn: '+esc(v.source)+'</small>':''}`;
     show('Lịch sử phiên bản',`<div class="stack">
         <small>Khôi phục nội dung cũ thành phiên bản mới, giữ lịch sử và trạng thái hiện tại. Không tự bật chia sẻ AI, không phục hồi runtime chưa kiểm thử.</small>
-        <article class="card"><h3>Hiện tại · ${esc(current.title)}</h3>${details(current)}</article>
+        <article class="card"><h3>Hiện tại · ${esc(current.title)}</h3>${details(current)}${result.can_restore?btn('Bản sao Google Drive','knowledge-snapshots','history','outline',id):''}</article>
         ${result.versions.map(v=>`<article class="card"><h3>${esc(v.title)}</h3>${details(v)}
         ${result.can_restore?`<form class="stack" data-form="record-restore" data-id="${id}" data-project="${project}" data-enterprise="${enterprise}" data-base="${current.version}" data-head="${attr(current.digest)}" data-source="${v.id}" data-digest="${attr(v.digest)}">
         <label class="field">Lý do khôi phục<input name="reason" required maxlength="400"></label>
@@ -413,6 +413,37 @@ async function openRecordHistory(id,before=0){
         ${result.can_restore?'':'<small>Lịch tự động hóa chỉ được xem lịch sử; sửa lịch bằng chức năng riêng.</small>'}
         ${result.next?btn('Trang tiếp','record-history-next','history','outline',id+':'+result.next):''}
     </div>`);
+}
+let knowledgeSnapshotView=null;
+async function openKnowledgeSnapshots(id,before=0){
+    const node=['decision','requirement','skill','memory'].map(k=>find(k,id)).find(Boolean);
+    if(!node)throw Error('Không tìm thấy hồ sơ.');
+    const enterprise=node.kind==='memory'&&node.parent===eid?eid:0,project=enterprise?0:pid;
+    if(node.parent!==(enterprise||project))throw Error('Phạm vi đã đổi.');
+    const pending=modal,args={project,enterprise};
+    const r=await api('knowledge-snapshots/'+id+'?'+new URLSearchParams({...args,before}));
+    if(modal!==pending||(project&&pid!==project)||(enterprise&&eid!==enterprise))return;
+    const v=knowledgeSnapshotView={id,args,r};
+    show('Bản sao kiến thức trên Drive',`<div class="stack"><h3>${esc(r.current.title)} · v${r.current.version}</h3>
+        <small>Lưu nội dung, nguồn và phiên bản dưới dạng JSON bất biến. Không xóa hồ sơ cục bộ, không lưu runtime hay quyền chia sẻ AI.</small>
+        <form id="knowledge-snapshot-save" class="stack"><label class="checkline"><input name="confirm" type="checkbox" required> Đồng ý lưu nội dung hiện tại vào Google Drive đã kết nối</label><button type="submit" class="btn primary">Lưu và kiểm chứng bản sao</button></form>
+        ${r.items.map(n=>`<article class="card"><strong>v${n.data.version} · ${n.state==='active'?'Đã kiểm chứng':'Chờ đối soát'}</strong><small style="overflow-wrap:anywhere">SHA-256: ${esc(n.data.sha256)}</small>${n.state==='active'?btn('Đọc bản sao và khôi phục','knowledge-snapshot-read','history','outline',n.id):'<small>Lưu lại cùng phiên bản để đối soát nếu lần trước bị gián đoạn.</small>'}</article>`).join('')||'<p>Chưa có bản sao.</p>'}
+        ${r.next?btn('Trang tiếp','knowledge-snapshots','history','outline',id+':'+r.next):''}${btn('Về lịch sử','record-history','history','outline',id)}</div>`);
+}
+function knowledgeSnapshotCurrent(v){return v&&(!v.args.project||v.args.project===pid)&&(!v.args.enterprise||v.args.enterprise===eid);}
+async function openKnowledgeSnapshot(id){
+    const v=knowledgeSnapshotView;if(!knowledgeSnapshotCurrent(v))throw Error('Phạm vi đã đổi.');
+    const n=v.r.items.find(n=>n.id===id&&n.state==='active');if(!n)throw Error('Bản sao không khả dụng.');
+    const pending=modal;
+    const r=await api('knowledge-snapshots/'+v.id,'POST',{...v.args,action:'read',snapshot:id,sha256:n.data.sha256});
+    if(modal!==pending||!knowledgeSnapshotCurrent(v))return;
+    v.selected=r;
+    show('Bản sao Drive đã kiểm chứng',`<div class="stack"><h3>${esc(r.record.title)} · v${r.record.version}</h3><pre class="artifact-pre">${esc(r.record.content)}</pre>
+        <small>SHA-256: ${esc(r.sha256)} · Khôi phục thành phiên bản mới, không tự bật quyền chia sẻ AI.</small>
+        <form id="knowledge-snapshot-restore" class="stack"><label class="field">Lý do<input name="reason" maxlength="400" required></label>
+        ${v.r.current.locked||r.record.locked?'<label class="checkline"><input name="approve_locked" type="checkbox" required> Phê duyệt thay đổi yêu cầu đã khóa</label>':''}
+        <label class="checkline"><input name="confirm" type="checkbox" required> Xác nhận khôi phục nội dung</label><button class="btn primary" type="submit">Khôi phục phiên bản mới</button></form>
+        ${btn('Về bản sao Drive','knowledge-snapshots','history','outline',v.id)}</div>`);
 }
 async function openTaskLifecycle(scope='project',state='active',before=0){
     const project=scope==='global'?0:pid;
@@ -1451,6 +1482,8 @@ case 'setup-catalog-preview':await openSetupCatalog(String(id));return true;
 case 'setup-catalog-apply':applySetupCatalog(String(id));return true;
 case 'setup-catalog-back':setupCatalogSelection=null;setupRender();return true;
 case 'record-history':await openRecordHistory(Number(id));return true;
+case 'knowledge-snapshots':{const [record,before=0]=String(id).split(':').map(Number);await openKnowledgeSnapshots(record,before);return true;}
+case 'knowledge-snapshot-read':await openKnowledgeSnapshot(Number(id));return true;
 case 'record-history-next':{const [record,before]=String(id).split(':').map(Number);await openRecordHistory(record,before);return true;}
 case 'brand-catalog':await openBrandCatalog();return true;
 case 'brand-version-read':{const [catalog,version]=String(id).split(':').map(Number);await openBrandVersion(catalog,version);return true;}
@@ -1625,6 +1658,19 @@ case 'svg-toggle':case 'svg-front':case 'svg-back':
     updateSvgLayer(document.getElementById('advanced-artifact'),Number(id),a);return true;
 case 'research':if(!confirm('Chạy một yêu cầu AI phân tích lỗi và đề xuất cải tiến?'))return true;await api('research','POST',{});await refresh();render();toast('Đã lưu đề xuất từ AI.');return true;case 'approve-proposal':case 'reject-proposal':await api('proposal-review/'+id,'POST',{decision:a==='approve-proposal'?'approved':'rejected',digest:find('proposal',id)?.approval_digest});await refresh();render();return true;case 'task-detail':taskDetail(id);return true;case 'cancel-task':await api('task/'+id,'PATCH',{action:'cancel'});await refresh();taskDetail(id);return true;case 'retry-task':if(!confirm('Bạn đã kiểm tra lịch sử OpenRouter và chấp nhận khả năng phát sinh thêm chi phí khi thử lại?'))return true;await api('retry/'+id,'POST',{acknowledge_uncertain:true});await refresh();close();return true;case 'workflow-status':await api('workflow-status/'+id,'POST',{});await refresh();taskDetail(id);return true;case 'simulation':simulationForm();return true;case 'customer-simulations':await openCustomerSimulations();return true;case 'customer-detail':customerSimulationDetail(id);return true;}return false;}
 async function advancedSubmit(f,d,submitter){switch(f.dataset.form||f.id){
+case 'knowledge-snapshot-save':
+case 'knowledge-snapshot-restore':{
+    const v=knowledgeSnapshotView;if(!knowledgeSnapshotCurrent(v))throw Error('Phạm vi đã đổi.');
+    const restore=f.id==='knowledge-snapshot-restore';
+    if(restore&&!v.selected)throw Error('Đọc bản sao trước khi khôi phục.');
+    const args={...v.args,action:restore?'restore':'save',head_digest:v.r.current.digest,confirm:!!d.confirm};
+    if(restore)Object.assign(args,{snapshot:v.selected.snapshot,sha256:v.selected.sha256,reason:d.reason,approve_locked:!!d.approve_locked});
+    const pending=modal;
+    await api('knowledge-snapshots/'+v.id,'POST',args);
+    if(restore)await refresh();
+    if(modal===pending&&knowledgeSnapshotCurrent(v))await openKnowledgeSnapshots(v.id);
+    toast(restore?'Đã khôi phục thành phiên bản mới.':'Đã kiểm chứng bản sao Drive.');return true;
+}
 case 'record-restore':{
     const project=Number(f.dataset.project),enterprise=Number(f.dataset.enterprise),id=Number(f.dataset.id);
     if((project&&pid!==project)||(enterprise&&eid!==enterprise))throw Error('Phạm vi đã đổi.');

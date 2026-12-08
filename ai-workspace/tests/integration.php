@@ -501,6 +501,56 @@ try {
     verify(request('POST','/memory-segments/'.$conversation,['segment'=>$wrong_segment])->get_status()===422,'PLA-006 matching checksum cannot override archive enterprise scope');
     $drive_files['segment-fixture'] .= 'changed';
     verify(request('POST','/memory-segments/'.$conversation,['segment'=>$segment])->get_status() === 422, 'PLA-006 altered Drive content cannot be restored');
+    // PLA-006 knowledge snapshots are immutable, scoped, verified after upload and reversible.
+    $know_seq=0;
+    $know_fixture=function($pre,$args,$url)use(&$know_seq){
+        if($url!=='https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive')return $pre;
+        return ['response'=>['code'=>200],'headers'=>[],'body'=>wp_json_encode(['ids'=>['know-fixture-'.(++$know_seq)]])];
+    };
+    add_filter('pre_http_request',$know_fixture,21,3);
+    $know=PLA_Core::create('requirement',$project,'Knowledge backup fixture',['version'=>1,'content'=>'Original locked policy','source'=>'Fixture','locked'=>true,'share_ai'=>true]);
+    $know_route='/knowledge-snapshots/'.$know;$know_scope=['project'=>$project,'enterprise'=>0];
+    $know_head=ok(request('GET',$know_route,[],$know_scope))['current'];
+    $know_save=$know_scope+['action'=>'save','head_digest'=>$know_head['digest'],'confirm'=>true];
+    $know_uploads=$upload_attempts;
+    verify(request('POST',$know_route,array_replace($know_save,['confirm'=>false]))->get_status()===403&&
+        request('POST',$know_route,array_replace($know_save,['head_digest'=>str_repeat('0',64)]))->get_status()===409&&
+        request('GET',$know_route,[],['project'=>$foreign_project])->get_status()===404&&$upload_attempts===$know_uploads,
+        'PLA-006 knowledge backup confirms scope and version before remote write');
+    $drive_mode='offline';
+    verify(request('POST',$know_route,$know_save)->is_error()&&PLA_Core::get($know)['data']['content']==='Original locked policy','PLA-006 knowledge outage preserves active local record');
+    $drive_mode='online';
+    $know_snapshot=ok(request('POST',$know_route,$know_save));$know_id=$know_snapshot['id'];$know_meta=$know_snapshot['data'];
+    verify($know_snapshot['state']==='active'&&$upload_attempts===$know_uploads+1&&hash('sha256',$drive_files[$know_meta['drive_id']])===$know_meta['sha256']&&
+        ok(request('POST',$know_route,$know_save))['id']===$know_id&&$upload_attempts===$know_uploads+1,
+        'PLA-006 knowledge snapshot reconciles ambiguous upload; repeat uses same verified immutable file');
+    $know_read=$know_scope+['action'=>'read','snapshot'=>$know_id,'sha256'=>$know_meta['sha256']];
+    $know_value=ok(request('POST',$know_route,$know_read));
+    verify($know_value['verified']&&$know_value['record']['content']==='Original locked policy'&&$know_value['record']['locked']&&
+        !isset($know_value['record']['share_ai']),'PLA-006 verified content excludes operational sharing permissions');
+    $know_remote=$drive_files[$know_meta['drive_id']];
+    $drive_files[$know_meta['drive_id']].='tamper';
+    verify(request('POST',$know_route,$know_read)->get_status()===422,'PLA-006 rejects modified knowledge bytes');
+    $drive_files[$know_meta['drive_id']]=$know_remote;
+    $know_v2=ok(request('POST','/records',['kind'=>'requirement','id'=>$know,'project'=>$project,'version'=>1,'title'=>'Knowledge backup fixture','content'=>'New locked policy','locked'=>true,'share_ai'=>true,'approve_replacement'=>true,'reason'=>'Fixture change']));
+    $know_head2=ok(request('GET',$know_route,[],$know_scope))['current'];
+    $know_restore=array_replace($know_read,['action'=>'restore','head_digest'=>$know_head2['digest'],'confirm'=>true,'reason'=>'Recover verified content']);
+    verify(request('POST',$know_route,$know_restore)->get_status()===409&&PLA_Core::get($know)['data']['version']===2,'PLA-006 Drive restore may not bypass requirement lock');
+    $know_restored=ok(request('POST',$know_route,$know_restore+['approve_locked'=>true]));
+    verify($know_restored['data']['version']===3&&$know_restored['data']['content']==='Original locked policy'&&$know_restored['data']['locked']&&!$know_restored['data']['share_ai']&&
+        request('POST',$know_route,$know_restore+['approve_locked'=>true])->get_status()===409&&$drive_files[$know_meta['drive_id']]===$know_remote,
+        'PLA-006 restore creates new version, keeps snapshot immutable, rejects stale replay and disables AI sharing');
+    $know_company=PLA_Core::create('memory',$enterprise,'Company backup fixture',['version'=>1,'content'=>'Enterprise source','share_ai'=>false]);
+    $company_route='/knowledge-snapshots/'.$know_company;$company_scope=['project'=>0,'enterprise'=>$enterprise];
+    $company_head=ok(request('GET',$company_route,[],$company_scope))['current'];
+    $company_snapshot=ok(request('POST',$company_route,$company_scope+['action'=>'save','head_digest'=>$company_head['digest'],'confirm'=>true]));
+    verify($company_snapshot['data']['project']===0&&$company_snapshot['data']['enterprise']===$enterprise&&
+        $company_snapshot['data']['folder']===PLA_Core::get($enterprise)['data']['drive_folder']&&
+        request('GET',$company_route,[],['project'=>$project])->get_status()===404,'PLA-006 enterprise backup stored in enterprise folder, not sibling project');
+    wp_set_current_user($other);verify(request('GET',$know_route,[],$know_scope)->get_status()===403,'PLA-014 knowledge snapshot owner boundary');wp_set_current_user($owner);
+    PLA_Core::update($know,PLA_Core::get($know)['data'],'archived');
+    PLA_Core::update($know_company,PLA_Core::get($know_company)['data'],'archived');
+    remove_filter('pre_http_request',$know_fixture,21);
     $content = "{ \"unit\": \"verified\" }\n";
     $artifact = ok(request('POST','/artifact',['project'=>$project,'title'=>'Verified data','format'=>'json','content'=>$content]));
     $artifact_id = $artifact['id'];
