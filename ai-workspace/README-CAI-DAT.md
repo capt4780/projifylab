@@ -357,6 +357,10 @@ Kho kiến thức / Sản phẩm → Quản lý lưu trữ. Chọn tệp Drive, 
 
 Mỗi quyết định, yêu cầu, SOP, bộ nhớ và lịch có nút Lịch sử phiên bản. Đọc 10 phiên bản mỗi trang, không gửi AI. Khôi phục nội dung quyết định/yêu cầu/SOP/bộ nhớ thành revision mới, bảo toàn phiên bản trước, giữ trạng thái hiện tại, tắt quyền chia sẻ AI, loại runtime cũ; yêu cầu khóa giữ khóa và cần phê duyệt bổ sung. Lịch tự động hóa chỉ xem lịch sử, thay đổi lịch qua trình sửa riêng. Không thay đổi audit hoặc chứng nhận chất lượng của tác vụ đã chạy.
 
+### Tìm sâu trong tài liệu riêng Drive
+
+Nhân sự AI → Hồ sơ → Kiến thức → Tìm sâu trong tài liệu Drive. Chủ sở hữu chọn 1–3 tham chiếu đang được cấp quyền và xác nhận đọc; máy chủ đối soát pin, phạm vi, metadata, checksum byte và checksum văn bản trích xuất trước khi trả tối đa 3 đoạn/tệp, 600 ký tự/đoạn. Tìm từ khóa không dấu, báo vị trí ký tự theo văn bản trích xuất (không phải trang gốc). Nếu phiên bản/quyền thay đổi, từ chối toàn bộ kết quả. Không gọi AI, không lưu nội dung Drive, không tự chọn nguồn cho tác vụ.
+
 ### Intelligent Setup — mẫu ngành cục bộ
 
 Bước Tổ chức → Mẫu chức danh theo ngành: 6 mẫu khởi điểm (dịch vụ tổng hợp, nha khoa/phòng khám, bán lẻ/thương mại điện tử, giáo dục/đào tạo, phần mềm, agency). Xem chức danh, SOP, đội dự án và giả định; chọn áp dụng vào bản nháp, xác nhận nếu thay thế đề xuất đã có. Có thể chỉnh sửa, bỏ hoặc thêm chức danh/dự án trước khi xác nhận tạo doanh nghiệp. Không gửi dữ liệu tới AI, không tự kích hoạt, không xác nhận cơ cấu mẫu là dữ kiện hay chứng nhận ngành. Nha khoa chỉ đề xuất vai trò hành chính/truyền thông, không chẩn đoán hay điều trị. Lưu provenance ID/version của mẫu khởi điểm trong enterprise.
@@ -364,6 +368,8 @@ Bước Tổ chức → Mẫu chức danh theo ngành: 6 mẫu khởi điểm (d
 ### Intelligent Setup — tài liệu nguồn
 
 Ở bước Thông tin, chọn TXT/CSV/MD UTF-8 tối đa 128 KB hoặc DOCX/XLSX/PPTX OOXML tối đa 1 MB, xác nhận quyền đọc. WordPress kiểm tra định dạng và trích văn bản tối đa 15.000 ký tự; giới hạn giải nén/XML và từ chối macro/XXE, không chạy công thức hay mã. Tệp gốc không được lưu hoặc gửi AI bởi bước này; bản nháp lưu trích đoạn và metadata checksum nguồn (không phải xác minh tính chân thực). Tệp quá giới hạn trích xuất Office bị từ chối; chưa hỗ trợ OCR, PDF/ảnh, biểu đồ/bố cục hay định dạng Office cũ. Khi đồng ý AI phân tích, chia ngân sách tối đa 6.500 ký tự trích đoạn cho tối đa 10 nguồn, mỗi nguồn tối đa 2.000 ký tự, gắn ref S1…S10 và cờ partial. Không cắt chuỗi JSON đã tuần tự hóa; nếu toàn ngữ cảnh vượt 20.000 ký tự, yêu cầu rút gọn dữ liệu. Nguồn và giả định không phải dữ kiện đã thẩm định.
+
+PDF/PNG/JPG/WEBP tối đa 1 MB có luồng riêng: chọn model ChatGPT/Gemini cụ thể trong Cài đặt, xác nhận quyền đọc và đồng ý gửi nguyên tệp tới OpenRouter cho đúng một lượt phiên âm có thể phát sinh phí. Kiểm tra cấu trúc PDF hoặc định dạng và kích thước ảnh, model phải hỗ trợ file/image; không dùng Auto, không fallback. Tôn trọng dừng thực thi và hạn mức hiện hành. Kết quả chỉ là phiên âm AI chưa kiểm chứng (luôn đánh dấu trích đoạn có thể thiếu), lưu SHA-256 tệp gốc và model trong nguồn; không lưu byte gốc trong nguồn hoặc gửi nguyên tệp ở bước phân tích doanh nghiệp sau đó. Kiểm tra lại nội dung trước khi duyệt; không bảo đảm OCR đầy đủ hoặc chính xác.
 
 ### Quyền RACI-VS trong hội thoại và cuộc họp
 Khi chủ sở hữu bật ma trận dự án, @nhân sự và hội thoại nhanh cần quyền R; hội thoại nhóm cần R, A và V độc lập với R. Máy chủ lọc cả phân vai do model đề xuất; C/I chỉ giữ ID được cấp quyền, S vẫn dành cho chủ sở hữu. Cuộc họp cần R cho người phát biểu và A+V cho điều phối viên. Mỗi yêu cầu ghim phiên bản ma trận và danh sách nhân sự; đổi quyền/đội ngũ sẽ dừng tác vụ cũ trước lần gửi tiếp theo hoặc loại phản hồi chưa được lưu. Tác vụ gián đoạn cần tạo yêu cầu mới; không tự mở rộng quyền. Dự án chưa bật ma trận giữ chế độ phân công cũ.

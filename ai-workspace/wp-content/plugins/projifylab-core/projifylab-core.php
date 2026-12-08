@@ -177,7 +177,9 @@ final class PLA_Core {
                     'url'=>esc_url_raw($source['url']??'',['https']),
                     'excerpt'=>self::text($source['excerpt']??'',15000),
                     'format'=>self::text($source['format']??'',16),'source_sha256'=>is_string($source['source_sha256']??null)&&preg_match('/^[a-f0-9]{64}$/D',$source['source_sha256'])?$source['source_sha256']:'',
-                    'excerpt_truncated'=>!empty($source['excerpt_truncated']),'verified'=>false,
+                    'excerpt_truncated'=>!empty($source['excerpt_truncated'])||isset(PLA_Chat_Context::NATIVE[self::text($source['format']??'',16)]),'verified'=>false,
+                    'extraction'=>isset(PLA_Chat_Context::NATIVE[self::text($source['format']??'',16)])?'unverified_native_transcription':'unverified_text_excerpt',
+                    'extraction_model'=>self::text($source['extraction_model']??'',200),
                 ];
             }
             $data['website'] = esc_url_raw($input['website'] ?? '', ['http', 'https']);

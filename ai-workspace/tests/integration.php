@@ -2830,6 +2830,27 @@ try {
     verify(PLA_Core::get($blocked)['state']==='failed'&&count($native_calls)===2,'PLA-004 incompatible model fails before generation without fallback');
     $badview=ok(request('POST','/chat',array_replace($base,['request_key'=>wp_generate_uuid4(),'attachment_refs'=>[array_replace($or,['view_sha256'=>str_repeat('0',64)])]])))['task'];PLA_Core::run($badview);
     verify(PLA_Core::get($badview)['state']==='failed'&&count($native_calls)===2,'PLA-004 wrong extracted-view digest blocks AI');
+    // Intelligent Setup native transcription is separate consent and exact model.
+    $sn_cfg=PLA_Core::config();update_option('pla_config',array_replace($sn_cfg,['model'=>'openai/gpt-4.1-mini']),false);
+    $native_modes=['text','image','file'];$sn_before=count($native_calls);
+    $sn_pdf=['name'=>'setup.pdf','base64'=>base64_encode($pdf),'authorized'=>true,'model'=>'openai/gpt-4.1-mini'];
+    verify(request('POST','/setup-document',$sn_pdf)->get_status()===403&&
+        request('POST','/setup-document',array_replace($sn_pdf,['native_confirm'=>true,'model'=>'openrouter/auto']))->get_status()===422&&
+        count($native_calls)===$sn_before,'PLA-002 native setup requires separate original-byte consent and exact configured model');
+    $sn=ok(request('POST','/setup-document',$sn_pdf+['native_confirm'=>true]));
+    $sn_payload=$native_calls[$sn_before];
+    verify($sn['excerpt']==='Synthetic interpretation only'&&$sn['verified']===false&&$sn['excerpt_truncated']===true&&
+        $sn['extraction']==='ai_transcription_unverified'&&$sn['source_sha256']===hash('sha256',$pdf)&&
+        $sn_payload['plugins'][0]['pdf']['engine']==='native'&&
+        $sn_payload['messages'][1]['content'][2]['file']['file_data']==='data:application/pdf;base64,'.base64_encode($pdf)&&
+        !str_contains(wp_json_encode($sn),base64_encode($pdf)),'PLA-002 one native PDF generation with unverified excerpt and exact source digest');
+    $sn_image=ok(request('POST','/setup-document',array_replace($sn_pdf,['name'=>'fixture.png','base64'=>base64_encode($raster),'native_confirm'=>true])));
+    verify($sn_image['format']==='png'&&$native_calls[$sn_before+1]['messages'][1]['content'][2]['image_url']['url']==='data:image/png;base64,'.base64_encode($raster),
+        'PLA-002 exact image bytes for vision transcription');
+    $native_modes=['text'];verify(request('POST','/setup-document',$sn_pdf+['native_confirm'=>true])->get_status()===422&&count($native_calls)===$sn_before+2,
+        'PLA-002 unsupported model rejects before generation');
+    wp_set_current_user($other);verify(request('POST','/setup-document',$sn_pdf+['native_confirm'=>true])->get_status()===403,'PLA-014 native setup owner only');wp_set_current_user($owner);
+    update_option('pla_config',$sn_cfg,false);
     remove_filter('pre_http_request',$native_mock,16);delete_transient('pla_google_access');
     update_option('pla_advanced',$ac_cfg,false);
     update_option('pla_advanced',$optimization_old,false);
@@ -2954,6 +2975,27 @@ try {
     $kr_drive=ok(request('POST',$kr_path,$kn_scope+['query'=>'Drive handbook']));
     verify($kr_drive['recommendations'][0]['pin']===$kd_note['pin']&&[$kd_reads,$kd_calls]===$kr_before&&
         !str_contains(wp_json_encode($kr_drive),$kd_body),'PLA-003 metadata-only Drive discovery, zero external calls');
+    $kd_search=$kn_path.'/search-drive';
+    $kd_search_body=$kn_scope+['query'=>'SENTINEL','pins'=>[$kd_note['pin']],'confirm_read'=>true];
+    $reads_before=$kd_reads;
+    verify(request('POST',$kd_search,array_replace($kd_search_body,['confirm_read'=>false]))->get_status()===403&&
+        request('POST',$kd_search,array_replace($kd_search_body,['pins'=>[$kr1['pin']]]))->get_status()===422&&
+        request('POST','/agent-knowledge/'.$kn_other.'/search-drive',$kd_search_body)->get_status()===409&&$kd_reads===$reads_before,
+        'PLA-003 deep search requires consent, Drive-only pins and exact staff scope before read');
+    $kd_found=ok(request('POST',$kd_search,$kd_search_body));
+    verify(count($kd_found['results'])===1&&$kd_found['results'][0]['pin']===$kd_note['pin']&&
+        $kd_found['results'][0]['passages'][0]['excerpt']===$kd_body&&$kd_reads===$reads_before+1&&$kd_calls===0&&
+        PLA_Core::get($kd_note['pin']['id'])['data']['content']==='','PLA-003 deep search matches actual pinned Drive text without AI or persisted text');
+    $kd_unicode=str_repeat('x ',300).'Chăm sóc khách hàng '.str_repeat('z ',300);
+    $kd_passages=PLA_Agent_Knowledge::passages($kd_unicode,PLA_Agent_Knowledge::terms('CHAM SOC'));
+    verify(count($kd_passages)>=1&&count($kd_passages)<=3&&$kd_passages[0]['score']===2&&mb_strlen($kd_passages[0]['excerpt'])<=600&&
+        mb_substr($kd_unicode,$kd_passages[0]['start'],$kd_passages[0]['end']-$kd_passages[0]['start'])===$kd_passages[0]['excerpt'],'PLA-003 bounded accent-insensitive passages with exact UTF-8 character offsets');
+    $kd_nohit=ok(request('POST',$kd_search,array_replace($kd_search_body,['query'=>'absent phrase'])));
+    verify($kd_nohit['results'][0]['passages']===[],'PLA-003 no match does not fabricate evidence');
+    $kd_original=$kd_body;$kd_body=str_repeat('Z',strlen($kd_body));
+    verify(request('POST',$kd_search,$kd_search_body)->get_status()===409,'PLA-003 same-length Drive revision blocks search');
+    $kd_body=$kd_original;
+    wp_set_current_user($other);verify(request('POST',$kd_search,$kd_search_body)->get_status()===403,'PLA-014 deep search owner only');wp_set_current_user($owner);
     verify(is_wp_error(PLA_Agent_Knowledge::resolve([$kr_exp['pin']],$kn_agent,$kn_project,$kn_ent))&&
         request('POST','/task-plan',array_replace($kn_task,['knowledge_refs'=>[$kr_exp['pin']]]))->get_status()===409,
         'PLA-003 expired reference cannot execute even when explicitly shared');

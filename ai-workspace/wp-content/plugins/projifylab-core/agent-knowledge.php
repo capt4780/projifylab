@@ -9,6 +9,7 @@ final class PLA_Agent_Knowledge {
         PLA_Core::route('/agent-knowledge/(?P<agent>\d+)','GET,POST',[self::class,'endpoint']);
         PLA_Core::route('/agent-knowledge/(?P<agent>\d+)/drive-preview','GET',[self::class,'preview']);
         PLA_Core::route('/agent-knowledge/(?P<agent>\d+)/recommend','POST',[self::class,'recommend']);
+        PLA_Core::route('/agent-knowledge/(?P<agent>\d+)/search-drive','POST',[self::class,'search_drive']);
     }
     static function scope(int $agent,int $project,int $enterprise):bool {
         $p=PLA_Core::get($project);$e=PLA_Core::get($enterprise);
@@ -101,6 +102,49 @@ final class PLA_Agent_Knowledge {
             if(count($out)>=10)break;
         }
         return ['agent'=>$a,'project'=>$p,'enterprise'=>$e,'recommendations'=>$out,'excluded'=>$excluded,'method'=>'local-keyword-v1'];
+    }
+    /** Search exact owner-selected Drive pins, not the whole Drive or other staff.
+     *  No model calls, no indexing, no raw content stored. Coordinates refer
+     *  to characters in the pinned extracted UTF-8 view, not original pages.
+     */
+    static function passages(string $content,array $terms):array {
+        $length=mb_strlen($content,'UTF-8');$hits=[];
+        for($start=0;$start<$length;$start+=450){
+            $excerpt=mb_substr($content,$start,600,'UTF-8');
+            $matched=array_values(array_intersect($terms,self::terms($excerpt)));
+            if($matched)$hits[]=['start'=>$start,'end'=>$start+mb_strlen($excerpt,'UTF-8'),'excerpt'=>$excerpt,'matched'=>$matched,'score'=>count($matched)];
+        }
+        usort($hits,fn($l,$r)=>($r['score']<=>$l['score'])?:($l['start']<=>$r['start']));
+        $out=[];
+        foreach($hits as $hit){
+            if(array_filter($out,fn($prev)=>$hit['start']<$prev['end']&&$prev['start']<$hit['end']))continue;
+            $out[]=$hit;if(count($out)===3)break;
+        }
+        return $out;
+    }
+    static function search_drive($r) {
+        $x=$r->get_json_params()??[];$a=(int)$r['agent'];$p=(int)($x['project']??0);$e=(int)($x['enterprise']??0);
+        if(!self::scope($a,$p,$e))return PLA_Core::err('Phạm vi không hợp lệ.',404);
+        if(($x['confirm_read']??null)!==true)return PLA_Core::err('Cần xác nhận đọc đúng các tài liệu Drive đã chọn.',403);
+        if(!is_string($x['query']??null)||mb_strlen($x['query'])>600)return PLA_Core::err('Mô tả tìm kiếm tối đa 600 ký tự.',422);
+        $terms=array_slice(self::terms($x['query']),0,40);$pins=$x['pins']??null;
+        if(!$terms||!is_array($pins)||!$pins)return PLA_Core::err('Chọn từ khóa và từ 1 đến 3 tài liệu Drive.',422);
+        $resolved=self::resolve($pins,$a,$p,$e);
+        if(is_wp_error($resolved))return $resolved;
+        foreach($resolved as $item)if(!isset($item['drive']))return PLA_Core::err('Chỉ tìm sâu trong tài liệu Drive đã ghim.',422);
+        $out=[];$token=null;
+        foreach($resolved as $index=>$item){
+            // Recheck all pins before each external read; no partial output on
+            // invalidation, even if an earlier source returned successfully.
+            if(self::resolve($pins,$a,$p,$e)!==$resolved)return PLA_Core::err('Quyền hoặc phiên bản đã đổi.',409);
+            $token=$token??PLA_Core::google_token();if(is_wp_error($token))return $token;
+            $v=self::read_reference($p,$item['drive']['id'],$token);
+            if(is_wp_error($v)||$v['reference']!==$item['drive'])return PLA_Core::err('Tài liệu Drive đã đổi hoặc không đọc được; xem lại phiên bản.',409);
+            if(self::resolve($pins,$a,$p,$e)!==$resolved)return PLA_Core::err('Quyền hoặc phiên bản đã đổi.',409);
+            $out[]=['pin'=>$pins[$index],'title'=>$item['title'],'format'=>$v['format'],'view_sha256'=>$v['reference']['view_sha256'],
+                'characters'=>mb_strlen($v['content'],'UTF-8'),'passages'=>self::passages($v['content'],$terms)];
+        }
+        return ['agent'=>$a,'project'=>$p,'enterprise'=>$e,'results'=>$out,'method'=>'exact-pinned-drive-keyword-v1','basis'=>'bounded_unverified_local_excerpts'];
     }
     static function drive_metadata(int $project,int $id) {
         $node=PLA_Core::get($id);$m=PLA_Chat_Context::project_metadata($project,$id);
