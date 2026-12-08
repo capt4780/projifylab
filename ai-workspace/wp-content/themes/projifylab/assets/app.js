@@ -436,12 +436,12 @@ async function openTaskLifecycle(scope='project',state='active',before=0){
 async function openResourceLifecycle(kind='artifact',state='active',before=0){
     const project=pid;
     if(!project)return;
-    const labels={artifact:'Sản phẩm',file:'Tệp Drive',brand_asset:'Thương hiệu',code_bundle:'Gói mã nguồn',github_snapshot:'Snapshot GitHub',github_build:'Build GitHub',source_candidate:'Ứng viên mã',model_trial:'Thử nghiệm AI',model_route:'Chính sách model'};
+    const labels={artifact:'Sản phẩm',file:'Tệp Drive',brand_asset:'Thương hiệu',code_bundle:'Gói mã nguồn',github_snapshot:'Snapshot GitHub',github_build:'Build GitHub',source_candidate:'Ứng viên mã',model_trial:'Thử nghiệm AI',model_route:'Chính sách model',performance_plan:'Kế hoạch tối ưu',customer_simulation:'Mô phỏng khách hàng'};
     if(!labels[kind]||!['active','archived'].includes(state))throw Error('Phạm vi không hợp lệ.');
     const result=await api('resource-lifecycle?'+new URLSearchParams({project,kind,state,before}));
     if(pid!==project)return;
     const target=state==='active'?'archived':'active';
-    const history=['github_snapshot','github_build','source_candidate','model_trial','model_route'].includes(kind);
+    const history=['github_snapshot','github_build','source_candidate','model_trial','model_route','performance_plan','customer_simulation'].includes(kind);
     show('Quản lý lưu trữ',`<div class="stack">
         <small>${history?'Chỉ lưu trữ hiển thị: giữ nguyên trạng thái, lịch sử và quyền tham chiếu bằng chứng. Không xóa GitHub, không chạy lại workflow, thử nghiệm hoặc tác vụ. Build có lần chạy mới sẽ tự hiện. Chính sách model đang áp dụng không được lưu trữ; khôi phục chính sách đã ngừng không bật lại điều phối.':'Chỉ đổi trạng thái trong ProjifyLab, không xóa file hoặc phiên bản trên Drive. Khi lưu trữ, tài nguyên không được dùng cho tác vụ mới. Khôi phục có thể cho phép các tham chiếu đã được cấp quyền trước đó hoạt động lại; nội dung Drive vẫn cần xác minh khi sử dụng. Riêng gói mã nguồn yêu cầu mở lại và cấp quyền chỉnh sửa mới sau khôi phục.'}</small>
         <div class="row wraprow">${Object.entries(labels).map(([k,label])=>btn(label,'resource-open','',kind===k?'primary':'outline',k+':'+state+':0')).join('')}</div>
@@ -451,7 +451,8 @@ async function openResourceLifecycle(kind='artifact',state='active',before=0){
             <label class="field">Lý do<input name="reason" required maxlength="400"></label>
             <label class="checkline"><input name="confirm" type="checkbox" required> Tôi xác nhận ${target==='active'?'khôi phục':'lưu trữ'} mục này</label>
             <button class="btn outline" type="submit">${target==='active'?'Khôi phục':'Lưu trữ'}</button>
-        </form>`}</article>`).join('')||'<p>Không có mục trong trang này.</p>'}
+        </form>`}
+        ${state==='active'&&item.can_close?`<form class="stack" data-form="history-close" data-project="${project}" data-id="${item.id}" data-kind="${kind}" data-state="${state}" data-before="${before}" data-digest="${attr(item.digest)}"><small>${item.execution_state==='awaiting_advocate'?'Đóng mô phỏng mà không gửi phản biện.':'Xác nhận gián đoạn; không xác nhận chi phí hoặc tự gửi lại AI.'}</small><label class="field">Lý do<input name="reason" required maxlength="400"></label><label class="checkline"><input name="confirm" type="checkbox" required> Tôi xác nhận đóng workflow</label><button class="btn outline" type="submit">Đóng workflow</button></form>`:''}</article>`).join('')||'<p>Không có mục trong trang này.</p>'}
         <div class="row wraprow">${before?btn('Trang đầu','resource-open','history','outline',kind+':'+state+':0'):''}${result.next?btn('Trang tiếp','resource-open','chevron','outline',kind+':'+state+':'+result.next):''}</div>
     </div>`);
 }
@@ -638,7 +639,7 @@ async function openPerformance(days=30){
     <section class="card stack"><h3>Dữ liệu phân tích · ${days} ngày</h3>${detail('Tác vụ trong mẫu',e.sample.tasks)}${detail('Lượt model',e.usage.calls)}${detail('Số model có thể dùng',e.configured_models.length)}${detail('Thời điểm quan sát',new Date(r.as_of).toLocaleString('vi-VN'))}
     ${performanceEvidence(e)}
     ${e.sample.tasks&&e.configured_models.length?`<form id="performance-create-form" class="stack"><small>Chỉ gửi số liệu tổng hợp, mã nhân sự AI và ID model đã lọc tới OpenRouter; không gửi tên dự án, nội dung tác vụ hoặc log lỗi. Một lượt phân tích có thể tính phí. Không tự gửi lại cùng mẫu.</small><label class="checkline"><input type="checkbox" name="share_aggregates" required> Tôi đồng ý gửi đúng số liệu trên để AI phân tích.</label><button type="submit" class="btn primary">Tạo đề xuất tối ưu</button></form>`:'<small>Cần có mẫu tác vụ và cấu hình model ChatGPT/Gemini cụ thể.</small>'}</section>
-    <h3>Kế hoạch tối ưu gần đây</h3>
+    <h3>Kế hoạch tối ưu gần đây</h3>${btn('Kho kế hoạch tối ưu','resource-open','history','outline','performance_plan:active:0')}
     ${r.reports.map(p=>`<section class="card stack"><strong>#${p.id} · ${esc(performanceState[p.state]||p.state)}</strong><small>${esc(p.data.observed_at)} · ${p.data.days} ngày · ${esc(p.data.model||p.data.requested_model||'')}</small>${p.data.analysis?`<div>${esc(p.data.analysis.summary)}</div>${btn('Xem đề xuất và bằng chứng','performance-detail','search','outline',p.id)}`:'<small>Chưa xác nhận kết quả; không tự gửi lại.</small>'}</section>`).join('')||'<small>Chưa có đề xuất.</small>'}
     ${btn('Thử nghiệm A/B & điều phối model','trial-open','activity','primary',days)}
     ${btn('Quay lại sức khỏe vận hành','performance-back','activity','outline',days)}</div>`);
@@ -680,7 +681,7 @@ function trialDecision(action,id){
     show('Xác nhận quyết định A/B',`<form id="trial-decision-form" data-id="${r.id}" data-digest="${attr(r.digest)}" data-action="${action}" class="stack"><small>${esc(message)}</small>${area('Lý do','reason','')}<label class="checkline"><input type="checkbox" name="confirm" required> Xác nhận đúng bằng chứng và phạm vi.</label><button type="submit" class="btn primary">Xác nhận</button></form>`);
 }
 let customerSimulationView=null;
-const customerStates={running:'Lượt mô phỏng đã gửi / chưa xác nhận',awaiting_advocate:'Chờ phản biện độc lập',review_running:'Lượt phản biện đã gửi / chưa xác nhận',reviewed:'Đã phản biện',interrupted:'Gián đoạn · không tự gửi lại'};
+const customerStates={closed:'Đã đóng · không phản biện',running:'Lượt mô phỏng đã gửi / chưa xác nhận',awaiting_advocate:'Chờ phản biện độc lập',review_running:'Lượt phản biện đã gửi / chưa xác nhận',reviewed:'Đã phản biện',interrupted:'Gián đoạn · không tự gửi lại'};
 const customerVerdicts={needs_validation:'Cần thu thập bằng chứng',revise:'Cần chỉnh giả thuyết',test_candidate:'Có thể cân nhắc thử nghiệm thực tế'};
 async function openCustomerSimulations(){
     const enterprise=eid,project=pid;if(!enterprise||!project){toast('Chọn dự án trước.');return;}
@@ -696,7 +697,7 @@ async function openCustomerSimulations(){
     <label class="field">Model mô phỏng<select name="author">${options(first)}</select></label><label class="field">Model phản biện khác nhà cung cấp<select name="advocate">${options(other)}</select></label>
     <label class="checkline"><input type="checkbox" name="confirm" required> Đồng ý gửi dữ liệu đã nhập tới OpenRouter cho một lượt mô phỏng có thể tính phí. Phản biện cần xác nhận riêng.</label>
     <button class="btn primary" type="submit">Tạo mô phỏng</button></form>`:'<small>Cần thiết lập hai model ChatGPT và Gemini cụ thể trước.</small>'}
-    <h3>Lịch sử mô phỏng của dự án</h3>${r.sessions.map(p=>`<section class="card stack"><strong>#${p.id} · ${esc(customerStates[p.state]||p.state)}</strong><div>${esc(p.data.input.scenario)}</div>${p.data.simulation?btn('Xem giả thuyết & phản biện','customer-detail','search','outline',p.id):'<small>Chưa xác nhận phản hồi.</small>'}</section>`).join('')||'<small>Chưa có phiên mô phỏng.</small>'}</div>`);
+    <h3>Lịch sử mô phỏng của dự án</h3>${btn('Kho mô phỏng','resource-open','history','outline','customer_simulation:active:0')}${r.sessions.map(p=>`<section class="card stack"><strong>#${p.id} · ${esc(customerStates[p.state]||p.state)}</strong><div>${esc(p.data.input.scenario)}</div>${p.data.simulation?btn('Xem giả thuyết & phản biện','customer-detail','search','outline',p.id):'<small>Chưa xác nhận phản hồi.</small>'}</section>`).join('')||'<small>Chưa có phiên mô phỏng.</small>'}</div>`);
 }
 function customerSimulationDetail(id){
     const v=customerSimulationView,p=v?.sessions.find(x=>x.id===Number(id));if(!p||v.project!==pid||v.enterprise!==eid)return;
@@ -1490,6 +1491,12 @@ case 'source-abandon':{
     await api('source-candidates/'+Number(f.dataset.id)+'/abandon','POST',{project,digest:f.dataset.digest,reason:d.reason,confirm:!!d.confirm});
     if(pid===project)await openSourceCandidates(project);
     toast('Đã đóng ứng viên; không gửi lại yêu cầu GitHub.');return true;
+}
+case 'history-close':{
+    const project=Number(f.dataset.project);if(pid!==project)throw Error('Phạm vi đã đổi.');
+    await api('resource-lifecycle/'+Number(f.dataset.id)+'/close','POST',{project,reason:d.reason,confirm:!!d.confirm,digest:f.dataset.digest});
+    if(pid===project)await openResourceLifecycle(f.dataset.kind,f.dataset.state,Number(f.dataset.before));
+    toast('Đã đóng workflow; không gửi lại AI.');return true;
 }
 case 'resource-transition':{
     const project=Number(f.dataset.project);

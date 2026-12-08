@@ -2258,6 +2258,12 @@ try {
     $model_transition=function($id,$digest,$state='archived')use($op_project){
         return request('POST','/resource-lifecycle/'.$id,['project'=>$op_project,'state'=>$state,'digest'=>$digest,'reason'=>'Model history fixture','confirm'=>true]);
     };
+    $plan_before=PLA_Core::get($accepted['id']);
+    $plan_archive=ok($model_transition($accepted['id'],$model_life('performance_plan',$accepted['id'])['digest']));
+    $plan_hidden=PLA_Performance_Optimization::describe(PLA_Core::get($accepted['id']));
+    verify($plan_archive['execution_state']==='accepted'&&!in_array($accepted['id'],array_column(ok(request('GET','/performance-optimization',[],$op_scope))['reports'],'id'),true)&&
+        request('POST','/model-trials',array_replace($trial_input,['plan_digest'=>$plan_hidden['digest']]))->get_status()===422&&count($trial_calls)===0,
+        'PLA-001 archived performance plan hides and blocks new trial but preserves approved state');
     verify($model_transition($trial['id'],$model_life('model_trial',$trial['id'])['digest'])->get_status()===409,
         'PLA-001 queued model trial cannot be archived');
     verify(request('POST',$tr_dec,$tr_approve)->get_status()===409,'A/B cannot activate incomplete trial');
@@ -2269,6 +2275,11 @@ try {
     verify(!PLA_Model_Trials::step($trial['id'])&&count($trial_calls)===6,'A/B never replays completed trials');
     foreach([0,2,4] as $i)verify($trial_calls[$i]['input']===$trial_calls[$i+1]['input']&&$trial_calls[$i]['model']!==$trial_calls[$i+1]['model']&&$trial_calls[$i]['system']===PLA_Objective_Planner::SYSTEM,'A/B identical paired inputs and actual planner schema');
     verify(array_column($trial_calls,'model')===['openai/gpt-4.1-mini','google/gemini-2.5-flash','google/gemini-2.5-flash','openai/gpt-4.1-mini','openai/gpt-4.1-mini','google/gemini-2.5-flash'],'A/B alternates ordering by case');
+    ok($model_transition($accepted['id'],$plan_archive['digest'],'active'));
+    $plan_restored=PLA_Performance_Optimization::describe(PLA_Core::get($accepted['id']));
+    verify(PLA_Model_Trials::evidence_digest($plan_restored['data'])===$accepted['digest']&&PLA_Core::get($accepted['id'])['updated']===$plan_before['updated']&&
+        request('POST','/model-trials',$trial_input)->get_status()===422&&ok(request('POST','/model-trials',array_replace($trial_input,['plan_digest'=>$plan_restored['digest']])))['id']===$trial['id']&&count($trial_calls)===6,
+        'PLA-001 plan restore preserves existing trial evidence and request idempotency but rejects stale form');
     $done_trial=PLA_Model_Trials::describe($live_trial);$ts=$done_trial['data']['summary'];
     verify($ts['baseline']['passed']===2&&$ts['candidate']['passed']===3&&$ts['recommend_candidate']&&$ts['candidate']['tokens']===300,'A/B independent actual schema and constraints grading');
     $before_trial_archive=PLA_Core::get($trial['id']);
@@ -2461,6 +2472,44 @@ try {
     verify(request('GET','/customer-simulations',[],['enterprise'=>$foreign,'project'=>$op_project])->get_status()===404&&ok(request('GET','/customer-simulations',[],['enterprise'=>$enterprise,'project'=>$project]))['sessions']===[],'PLA-010 simulation isolation across projects');
     wp_set_current_user($other);verify(request('GET','/customer-simulations',[],$sim_scope)->get_status()===403,'PLA-010 owner-only simulation');wp_set_current_user($owner);
     verify(get_option('pla_advanced')===$op_policy&&get_option('pla_config')===$op_base,'PLA-010 simulation does not change global policy');
+    // Archived and interrupted synchronous workflows preserve their evidence and never resend.
+    $close_workflow=function($id,$digest)use($op_project){
+        return request('POST','/resource-lifecycle/'.$id.'/close',['project'=>$op_project,'digest'=>$digest,'reason'=>'Owner closed fixture','confirm'=>true]);
+    };
+    $sim_archive=ok($model_transition($sim['id'],$model_life('customer_simulation',$sim['id'])['digest']));
+    verify($sim_archive['execution_state']==='reviewed'&&!in_array($sim['id'],array_column(ok(request('GET','/customer-simulations',[],$sim_scope))['sessions'],'id'),true)&&
+        request('POST','/customer-simulations',$sim_input)->get_status()===409&&request('POST',$sim_review,$sim_approve)->get_status()===409&&count($sim_calls)===5,
+        'PLA-001 archived reviewed simulation blocks old submissions and stays hidden');
+    ok($model_transition($sim['id'],$sim_archive['digest'],'active'));
+    verify(PLA_Model_Trials::evidence_digest(PLA_Core::get($sim['id'])['data'])===$sim_done['digest']&&count($sim_calls)===5,'PLA-001 reviewed simulation restored without changing evidence or AI calls');
+    $lost_sim=$model_life('customer_simulation',$sim2['id']);
+    verify($lost_sim['can_close']&&!$lost_sim['can_archive']&&$model_transition($sim2['id'],$lost_sim['digest'])->get_status()===409,'PLA-001 interrupted simulation requires acknowledgement before archive');
+    $ack_sim=ok($close_workflow($sim2['id'],$lost_sim['digest']));
+    verify(PLA_Core::get($sim2['id'])['data']['interruption_ack']['effect']==='no_replay_or_cost_confirmation'&&$close_workflow($sim2['id'],$lost_sim['digest'])->get_status()===409,'PLA-001 interrupted simulation acknowledgement is not cost confirmation');
+    $arch_sim2=ok($model_transition($sim2['id'],$ack_sim['digest']));
+    ok($model_transition($sim2['id'],$arch_sim2['digest'],'active'));
+    verify(request('POST','/customer-simulations/'.$sim2['id'].'/advocate',$sim_approve2)->get_status()===409&&count($sim_calls)===5,'PLA-001 restored interruption cannot replay advocate');
+    $incomplete=$sim['data'];$incomplete['intent']='author';
+    $stale_sim=PLA_Core::create('customer_simulation',$op_project,'Stale simulation',$incomplete,'running');
+    $fresh_sim=$model_life('customer_simulation',$stale_sim);
+    verify(!$fresh_sim['can_close']&&$close_workflow($stale_sim,$fresh_sim['digest'])->get_status()===409,'PLA-001 fresh running workflow cannot be closed');
+    $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$stale_sim]);
+    $stale_summary=$model_life('customer_simulation',$stale_sim);
+    $stale_closed=ok($close_workflow($stale_sim,$stale_summary['digest']));
+    verify($stale_closed['execution_state']==='interrupted'&&PLA_Core::get($stale_sim)['data']['intent']==='author'&&count($sim_calls)===5,'PLA-001 stale lost checkpoint closed without external call');
+    $unreviewed=PLA_Core::create('customer_simulation',$op_project,'Unreviewed simulation',$sim['data'],'awaiting_advocate');
+    $waiting=$model_life('customer_simulation',$unreviewed);
+    verify(!$waiting['can_archive']&&$waiting['can_close'],'PLA-001 awaiting advocate must explicitly close before archive');
+    $closed=ok($close_workflow($unreviewed,$waiting['digest']));
+    $closed_archive=ok($model_transition($unreviewed,$closed['digest']));
+    ok($model_transition($unreviewed,$closed_archive['digest'],'active'));
+    verify(PLA_Core::get($unreviewed)['state']==='closed'&&request('POST','/customer-simulations/'.$unreviewed.'/advocate',$sim_scope+['digest'=>PLA_Customer_Simulation::describe(PLA_Core::get($unreviewed))['digest'],'confirm'=>true])->get_status()===409&&count($sim_calls)===5,'PLA-001 closed simulation stays closed after restore');
+    $lost_plan=PLA_Core::create('performance_plan',$op_project,'Stale performance analysis',$op_report['data'],'running');
+    $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$lost_plan]);
+    $lost_plan_ack=ok($close_workflow($lost_plan,$model_life('performance_plan',$lost_plan)['digest']));
+    $lost_plan_archive=ok($model_transition($lost_plan,$lost_plan_ack['digest']));
+    ok($model_transition($lost_plan,$lost_plan_archive['digest'],'active'));
+    verify(PLA_Core::get($lost_plan)['state']==='interrupted'&&PLA_Core::get($lost_plan)['data']['interruption_ack']['effect']==='no_replay_or_cost_confirmation'&&count($sim_calls)===5,'PLA-001 stale performance workflow can close and archive without replay');
     remove_filter('pre_http_request',$sim_mock,15);
     // Meeting: independent first-round opinions, bounded rebuttals, separate moderator, recorded owner decision.
     $mp_project=PLA_Core::create('project',$enterprise,'Meeting fixture');

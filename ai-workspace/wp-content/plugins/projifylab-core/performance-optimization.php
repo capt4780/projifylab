@@ -73,7 +73,7 @@ final class PLA_Performance_Optimization {
         $scope=self::scoped($enterprise,$project);if(is_wp_error($scope))return $scope;
         if($get){
             $preview=self::evidence($enterprise,$project,$days);if(is_wp_error($preview))return $preview;
-            return $preview+['reports'=>array_map([self::class,'describe'],PLA_Core::rows('performance_plan',$project,10)),'authority'=>'advisory_only'];
+            return $preview+['reports'=>array_map([self::class,'describe'],PLA_Workspace::visible_history('performance_plan',$project,10)),'authority'=>'advisory_only'];
         }
         if(($x['share_aggregates']??null)!==true||!is_string($x['digest']??null))return PLA_Core::err('Cần xác nhận chia sẻ đúng bản thống kê tổng hợp với AI.',403);
         if(!preg_match('/^[a-f0-9]{64}$/D',$x['digest']))return PLA_Core::err('Digest không hợp lệ.',422);
@@ -85,7 +85,7 @@ final class PLA_Performance_Optimization {
             if($wpdb->last_error)return PLA_Workspace::write_error();
             if($old){
                 if($old['kind']!=='performance_plan'||($old['data']['evidence_digest']??null)!==$x['digest']||($old['data']['days']??null)!==$days)return PLA_Core::err('Xung đột yêu cầu.',409);
-                if(in_array($old['state'],['pending','accepted','rejected'],true))return self::describe($old);
+                if(!PLA_Workspace::history_archived($old)&&in_array($old['state'],['pending','accepted','rejected'],true))return self::describe($old);
                 return PLA_Core::err('Yêu cầu đã gửi hoặc gián đoạn; không tự gọi lại AI.',409);
             }
             $preview=self::evidence($enterprise,$project,$days);if(is_wp_error($preview))return $preview;

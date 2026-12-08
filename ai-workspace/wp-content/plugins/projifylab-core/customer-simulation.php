@@ -69,7 +69,7 @@ final class PLA_Customer_Simulation {
         $get=$r->get_method()==='GET';$x=$get?$r->get_query_params():($r->get_json_params()??[]);
         $enterprise=(int)($x['enterprise']??0);$project=(int)($x['project']??0);
         $scope=PLA_Performance_Optimization::scoped($enterprise,$project);if(is_wp_error($scope))return $scope;
-        if($get)return ['models'=>PLA_Model_Trials::models(),'sessions'=>array_map([self::class,'describe'],PLA_Core::rows('customer_simulation',$project,10)),'basis'=>'synthetic_not_real_customer'];
+        if($get)return ['models'=>PLA_Model_Trials::models(),'sessions'=>array_map([self::class,'describe'],PLA_Workspace::visible_history('customer_simulation',$project,10)),'basis'=>'synthetic_not_real_customer'];
         if(($x['confirm']??null)!==true)return PLA_Core::err('Cần xác nhận chia sẻ dữ liệu giả lập với AI cho một lượt có thể tính phí.',403);
         $key=$x['request_key']??null;$author=$x['author']??null;$advocate=$x['advocate']??null;
         if(!is_string($key)||!wp_is_uuid($key,4)||!is_string($author)||!is_string($advocate))return PLA_Core::err('Mã yêu cầu và model không hợp lệ.',422);
@@ -82,7 +82,7 @@ final class PLA_Customer_Simulation {
             if($wpdb->last_error)return PLA_Workspace::write_error();
             if($old){
                 if($old['kind']!=='customer_simulation'||($old['data']['input_digest']??null)!==$hash)return PLA_Core::err('Mã yêu cầu đã dùng cho nội dung khác.',409);
-                if(in_array($old['state'],['awaiting_advocate','reviewed'],true))return self::describe($old);
+                if(!PLA_Workspace::history_archived($old)&&in_array($old['state'],['awaiting_advocate','reviewed'],true))return self::describe($old);
                 return PLA_Core::err('Lượt mô phỏng đã gửi hoặc mất xác nhận; không tự gửi lại.',409);
             }
             $live=self::live($enterprise,$project,$author,$advocate);if(is_wp_error($live))return $live;
@@ -130,6 +130,7 @@ final class PLA_Customer_Simulation {
             $p=PLA_Core::get($id);
             if(!$p||$p['kind']!=='customer_simulation'||$p['parent']!==$project||($p['data']['enterprise']??null)!==$enterprise)return PLA_Core::err('Không tìm thấy mô phỏng trong phạm vi.',404);
             $d=$p['data'];
+            if(PLA_Workspace::history_archived($p))return PLA_Core::err('Mô phỏng đã lưu trữ.',409);
             if($p['state']==='reviewed'&&($d['review_input_digest']??null)===$x['digest'])return self::describe($p);
             if($p['state']!=='awaiting_advocate'||!hash_equals(PLA_Evolution::hash($d),$x['digest']))return PLA_Core::err('Mô phỏng đã thay đổi hoặc lượt phản biện đã gửi; không tự gửi lại.',409);
             $live=self::live($enterprise,$project,$d['author_requested'],$d['advocate_requested']);if(is_wp_error($live))return $live;

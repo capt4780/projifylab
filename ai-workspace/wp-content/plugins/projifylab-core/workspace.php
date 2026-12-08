@@ -19,6 +19,7 @@ final class PLA_Workspace {
         PLA_Core::route('/task-lifecycle/(?P<id>\d+)', 'POST', [self::class, 'task_transition']);
         PLA_Core::route('/resource-lifecycle', 'GET', [self::class, 'resource_list']);
         PLA_Core::route('/resource-lifecycle/(?P<id>\d+)', 'POST', [self::class, 'resource_transition']);
+        PLA_Core::route('/resource-lifecycle/(?P<id>\d+)/close', 'POST', [self::class, 'history_close']);
     }
 
     static function scope(array $node, bool $include_inactive = false): ?array {
@@ -364,7 +365,7 @@ final class PLA_Workspace {
     }
 
     // Evidence must retain its operational state and immutable references.
-    private const HISTORY_KINDS = ['github_snapshot','github_build','source_candidate','model_trial','model_route'];
+    private const HISTORY_KINDS = ['github_snapshot','github_build','source_candidate','model_trial','model_route','performance_plan','customer_simulation'];
     static function history_archived(array $n):bool {
         return ($n['data']['history_archive']['archived']??false)===true;
     }
@@ -375,8 +376,19 @@ final class PLA_Workspace {
             'source_candidate'=>in_array($n['state'],['published','rejected','failed'],true),
             'model_trial'=>in_array($n['state'],['done','cancelled'],true)||($n['state']==='interrupted'&&!empty($n['data']['interruption_ack']['actor'])),
             'model_route'=>in_array($n['state'],['rolled_back','suspended'],true),
+            'performance_plan'=>in_array($n['state'],['accepted','rejected'],true)||($n['state']==='interrupted'&&!empty($n['data']['interruption_ack']['actor'])),
+            'customer_simulation'=>in_array($n['state'],['reviewed','closed'],true)||($n['state']==='interrupted'&&!empty($n['data']['interruption_ack']['actor'])),
             default=>false
         };
+    }
+    // A crashed synchronous worker cannot be replayed. The same project lock
+    // excludes a still-running request; the delay protects uncertain checkpoints.
+    private static function history_closable(array $n):bool {
+        if(!in_array($n['kind'],['performance_plan','customer_simulation'],true)||self::history_archived($n))return false;
+        if($n['kind']==='customer_simulation'&&$n['state']==='awaiting_advocate')return true;
+        if($n['state']==='interrupted')return empty($n['data']['interruption_ack']);
+        $time=strtotime($n['updated'].' UTC');
+        return in_array($n['state'],['running','review_running'],true)&&$time!==false&&$time<=time()-120;
     }
     private static function history_in_scope(array $n,int $project):bool {
         if(!in_array($n['kind'],self::HISTORY_KINDS,true)||!PLA_Advanced::project($project))return false;
@@ -394,7 +406,7 @@ final class PLA_Workspace {
         $d=$n['data'];
         return ['id'=>$n['id'],'kind'=>$n['kind'],'title'=>$n['title'],'state'=>self::history_archived($n)?'archived':'active',
             'mode'=>'history','execution_state'=>$n['kind']==='github_build'?($d['status']??$n['state']):$n['state'],
-            'can_archive'=>self::history_archivable($n),'category'=>$d['repo']??($d['candidate']??($d['model']??'')),'version'=>0,'office_status'=>'',
+            'can_archive'=>self::history_archivable($n),'can_close'=>self::history_closable($n),'category'=>$d['repo']??($d['candidate']??($d['model']??'')),'version'=>0,'office_status'=>'',
             'lifecycle_revision'=>(int)($d['history_archive']['revision']??0),
             'digest'=>hash('sha256',wp_json_encode([$n['id'],$n['parent'],$n['kind'],$n['state'],$n['title'],$d]))];
     }
@@ -415,9 +427,11 @@ final class PLA_Workspace {
             'github_snapshot'=>'github-snapshot:'.$project,
             'github_build'=>'github-build:'.$node['parent'].':'.(int)($node['data']['run_id']??0),
             'source_candidate'=>'source:'.$id,
-            'model_trial','model_route'=>'model-trial:'.$project
+            'model_trial','model_route'=>'model-trial:'.$project,
+            'performance_plan'=>'performance-plan:'.$project,
+            'customer_simulation'=>'customer-simulation:'.$project
         };
-        return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
+        $change=fn()=>self::locked($lock,fn()=>self::transaction(function()use($id,$project,$target,$reason,$digest){
             global $wpdb;
             $n=PLA_Core::get_for_update($id);
             if(!$n||!self::history_in_scope($n,$project))return PLA_Core::err('Phạm vi không còn hiệu lực.',404);
@@ -429,6 +443,33 @@ final class PLA_Workspace {
             // Only presentation metadata, no remote calls, state changes or replay.
             $ok=$wpdb->update(PLA_Core::table(),['payload'=>wp_json_encode($d,JSON_UNESCAPED_UNICODE)],['id'=>$id]);
             if($ok!==1||!self::audit($archive?'history.archived':'history.restored',$id,['project'=>$project,'kind'=>$n['kind'],'revision'=>$revision,'reason'=>$reason]))return self::write_error();
+            return self::history_summary(PLA_Core::get($id));
+        }));
+        return $node['kind']==='performance_plan'?self::locked('model-trial:'.$project,$change):$change();
+    }
+
+    static function history_close($r) {
+        $id=(int)$r['id'];$x=$r->get_json_params()??[];$project=(int)($x['project']??0);
+        $n=PLA_Core::get($id);
+        if(!$n||!in_array($n['kind'],['performance_plan','customer_simulation'],true)||!self::history_in_scope($n,$project))
+            return PLA_Core::err('Không tìm thấy workflow trong dự án.',404);
+        $reason=is_string($x['reason']??null)?PLA_Core::text($x['reason'],400):'';
+        $digest=$x['digest']??null;
+        if(!$reason||($x['confirm']??null)!==true||!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))
+            return PLA_Core::err('Cần lý do, bản đối soát và xác nhận.',422);
+        $lock=($n['kind']==='performance_plan'?'performance-plan:':'customer-simulation:').$project;
+        return self::locked($lock,fn()=>self::transaction(function()use($id,$project,$reason,$digest){
+            $n=PLA_Core::get_for_update($id);
+            if(!$n||!self::history_in_scope($n,$project))return PLA_Core::err('Phạm vi không còn hiệu lực.',404);
+            if(!hash_equals(self::history_summary($n)['digest'],$digest)||!self::history_closable($n))return PLA_Core::err('Workflow đã đổi hoặc còn đang xử lý.',409);
+            $d=$n['data'];$state=$n['state']==='awaiting_advocate'?'closed':'interrupted';
+            $record=['reason'=>$reason,'actor'=>get_current_user_id(),'at'=>gmdate('c')];
+            if($state==='closed')$d['closure']=$record+['effect'=>'no_advocate_call'];
+            else {
+                if($n['state']!=='interrupted')$d['failure']='checkpoint_unconfirmed';
+                $d['interruption_ack']=$record+['effect'=>'no_replay_or_cost_confirmation'];
+            }
+            if(!PLA_Core::update($id,$d,$state)||!self::audit('history.closed',$id,['kind'=>$n['kind'],'state'=>$state,'reason'=>$reason]))return self::write_error();
             return self::history_summary(PLA_Core::get($id));
         }));
     }
