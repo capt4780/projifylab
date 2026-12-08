@@ -14,22 +14,91 @@ final class PLA_Setup_Sources {
         $name=sanitize_file_name($name);$format=strtolower(pathinfo($name,PATHINFO_EXTENSION));
         if($format==='jpeg')$format='jpg';
         $native=isset(PLA_Chat_Context::NATIVE[$format]);
-        if(!$native&&!in_array($format,['txt','csv','md','docx','xlsx','pptx'],true))return PLA_Core::err('Chỉ hỗ trợ TXT, CSV, Markdown, DOCX, XLSX, PPTX, PDF, PNG, JPG, WEBP.',422);
-        $bytes=base64_decode($encoded,true);$office=in_array($format,['docx','xlsx','pptx'],true);
-        if(!is_string($bytes)||!strlen($bytes)||strlen($bytes)>(($office||$native)?1048576:128000))return PLA_Core::err('Tài liệu vượt giới hạn hoặc không hợp lệ.',422);
+        $office=in_array($format,PLA_Chat_Office::TYPES,true);$odf=isset(self::ODF[$format]);
+        if(!$native&&!$office&&!$odf&&!in_array($format,['txt','csv','tsv','md','json','html','htm'],true))
+            return PLA_Core::err('Định dạng không hỗ trợ; xuất sang văn bản, OOXML, OpenDocument hoặc PDF.',422);
+        $offset=$input['offset']??0;
+        if(!is_int($offset)||$offset<0||$offset>128000||($native&&$offset!==0))return PLA_Core::err('Vị trí đoạn trích không hợp lệ.',422);
+        $bytes=base64_decode($encoded,true);
+        if(!is_string($bytes)||!strlen($bytes)||strlen($bytes)>(($office||$odf||$native)?1048576:128000))return PLA_Core::err('Tài liệu vượt giới hạn hoặc không hợp lệ.',422);
         if($native)return self::native_document($input,$name,$format,$bytes);
-        if($office){
-            $content=PLA_Chat_Office::extract($bytes,$format);
-            if(is_wp_error($content))return $content;
-        }else{
-            if(!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))return PLA_Core::err('Cần văn bản UTF-8 hợp lệ.',422);
-            $content=$bytes;
-        }
-        $length=mb_strlen($content,'UTF-8');
-        $excerpt=PLA_Core::text($content,15000);
+        if($office)$content=PLA_Chat_Office::extract($bytes,$format,128000);
+        elseif($odf)$content=self::odf($bytes,$format);
+        else $content=self::local_text($bytes,$format);
+        if(is_wp_error($content))return $content;
+        $content=PLA_Core::text($content,128000);$length=mb_strlen($content,'UTF-8');
+        if(!$length||$offset>=$length)return PLA_Core::err('Không có văn bản tại vị trí đoạn trích.',422);
+        $excerpt=mb_substr($content,$offset,15000,'UTF-8');
         if(!trim($excerpt))return PLA_Core::err('Không có văn bản đọc được.',422);
         return ['title'=>PLA_Core::text($name,180),'url'=>'','excerpt'=>$excerpt,'format'=>$format,
-            'source_sha256'=>hash('sha256',$bytes),'characters'=>$length,'excerpt_truncated'=>$length>15000,'verified'=>false];
+            'source_sha256'=>hash('sha256',$bytes),'excerpt_sha256'=>hash('sha256',$excerpt),'characters'=>$length,
+            'excerpt_offset'=>$offset,'excerpt_end'=>$offset+mb_strlen($excerpt,'UTF-8'),
+            'excerpt_truncated'=>$offset>0||$offset+mb_strlen($excerpt,'UTF-8')<$length,'verified'=>false];
+    }
+
+    const ODF=['odt'=>'application/vnd.oasis.opendocument.text','ods'=>'application/vnd.oasis.opendocument.spreadsheet','odp'=>'application/vnd.oasis.opendocument.presentation'];
+    static function local_text(string $bytes,string $format) {
+        // A BOM is the only basis for interpreting UTF-16; reject invalid sequences.
+        if(str_starts_with($bytes,"\xEF\xBB\xBF"))$bytes=substr($bytes,3);
+        elseif(str_starts_with($bytes,"\xFF\xFE")||str_starts_with($bytes,"\xFE\xFF")){
+            $encoding=str_starts_with($bytes,"\xFF\xFE")?'UTF-16LE':'UTF-16BE';$bytes=substr($bytes,2);
+            if(strlen($bytes)%2||!mb_check_encoding($bytes,$encoding))return PLA_Core::err('UTF-16 không hợp lệ.',422);
+            $bytes=mb_convert_encoding($bytes,'UTF-8',$encoding);
+        }
+        if(!mb_check_encoding($bytes,'UTF-8')||str_contains($bytes,"\0"))return PLA_Core::err('Cần UTF-8 hoặc UTF-16 có BOM hợp lệ.',422);
+        if($format==='json'){
+            try{json_decode($bytes,true,128,JSON_THROW_ON_ERROR);}catch(Throwable $e){return PLA_Core::err('JSON không hợp lệ.',422);}
+        }
+        if(in_array($format,['html','htm'],true)){
+            if(!class_exists('DOMDocument'))return PLA_Core::err('Hosting thiếu trình đọc HTML.',503);
+            $doc=new DOMDocument();if(!@$doc->loadHTML('<?xml encoding="UTF-8">'.$bytes,LIBXML_NONET|LIBXML_COMPACT))return PLA_Core::err('HTML không hợp lệ.',422);
+            $x=new DOMXPath($doc);
+            foreach($x->query('//script|//style|//iframe|//object|//embed|//form|//noscript|//template|//head') as $n)if($n->parentNode)$n->parentNode->removeChild($n);
+            $bytes=$x->evaluate('string(//body)');
+        }
+        return $bytes;
+    }
+    // Only content.xml is parsed; no extraction to disk, macros, links, formulas or repeated-cell expansion.
+    static function odf(string $bytes,string $format) {
+        if(!class_exists('ZipArchive')||!class_exists('DOMDocument')||!str_starts_with($bytes,"PK\x03\x04"))return PLA_Chat_Office::error();
+        $path=tempnam(sys_get_temp_dir(),'pla-odf-');if(!$path)return PLA_Chat_Office::error();
+        $z=new ZipArchive();$opened=false;
+        try{
+            if(file_put_contents($path,$bytes)!==strlen($bytes)||$z->open($path,ZipArchive::RDONLY)!==true)return PLA_Chat_Office::error();
+            $opened=true;if($z->numFiles>512)return PLA_Chat_Office::error();$names=[];$total=0;
+            for($i=0;$i<$z->numFiles;$i++){
+                $q=$z->statIndex($i);if(!$q)return PLA_Chat_Office::error();$name=$q['name'];$total+=$q['size'];
+                if($total>8388608||$q['size']>4194304||isset($names[$name])||str_contains($name,'\\')||str_starts_with($name,'/')||
+                    preg_match('~(^|/)\.\.(/|$)|^(?:Basic|Scripts|Object[ 0-9])~i',$name)||!empty($q['encryption_method']))return PLA_Chat_Office::error();
+                $names[$name]=true;
+            }
+            if(!isset($names['mimetype'],$names['content.xml'])||$z->getFromName('mimetype',256)!==self::ODF[$format])return PLA_Chat_Office::error();
+            if(isset($names['META-INF/manifest.xml'])){
+                $manifest=PLA_Chat_Office::xml($z,'META-INF/manifest.xml');
+                if(is_wp_error($manifest)||$manifest->query('//*[local-name()="encryption-data"]')->length)return PLA_Chat_Office::error();
+            }
+            $x=PLA_Chat_Office::xml($z,'content.xml');if(is_wp_error($x))return $x;
+            $x->registerNamespace('o','urn:oasis:names:tc:opendocument:xmlns:office:1.0');
+            $x->registerNamespace('t','urn:oasis:names:tc:opendocument:xmlns:text:1.0');
+            $x->registerNamespace('tb','urn:oasis:names:tc:opendocument:xmlns:table:1.0');
+            $body=['odt'=>'text','ods'=>'spreadsheet','odp'=>'presentation'][$format];
+            $root=$x->query('/o:document-content/o:body/o:'.$body);if($root->length!==1)return PLA_Chat_Office::error();
+            $out='';$append=function($line)use(&$out){$out.=$line."\n";return strlen($out)<=128000;};
+            if($format==='ods'){
+                foreach($x->query('.//tb:table-row',$root->item(0)) as $row){
+                    $repeat=$row->getAttributeNS('urn:oasis:names:tc:opendocument:xmlns:table:1.0','number-rows-repeated');
+                    if($repeat!==''&&!$append('[row repeat: '.$repeat.']'))return PLA_Chat_Office::error();
+                    foreach($x->query('./tb:table-cell',$row) as $cell){
+                        $line=trim($cell->textContent);$formula=$cell->getAttributeNS('urn:oasis:names:tc:opendocument:xmlns:table:1.0','formula');
+                        if($formula!=='' )$line.=' [formula: '.$formula.'; cached text only]';
+                        $repeat=$cell->getAttributeNS('urn:oasis:names:tc:opendocument:xmlns:table:1.0','number-columns-repeated');
+                        if($line!==''&&!$append($line.($repeat!==''?' [column repeat: '.$repeat.']':'')))return PLA_Chat_Office::error();
+                    }
+                }
+            }else foreach($x->query('.//t:p|.//t:h',$root->item(0)) as $node)if(trim($node->textContent)!==''&&!$append($node->textContent))return PLA_Chat_Office::error();
+            return trim($out)!==''?$out:PLA_Chat_Office::error();
+        }catch(Throwable $e){return PLA_Chat_Office::error();}
+        finally{if($opened)$z->close();@unlink($path);}
     }
 
     // One explicit owner-authorized native extraction. No original bytes are
@@ -70,7 +139,8 @@ final class PLA_Setup_Sources {
             $excerpt=PLA_Core::text($source['excerpt'],$budget);
             $result['source_excerpts'][]=['ref'=>'S'.($index+1),'title'=>PLA_Core::text($source['title']??'',100),
                 'url'=>mb_substr(esc_url_raw(is_string($source['url']??null)?$source['url']:'',['https']),0,200),'untrusted_excerpt'=>$excerpt,
-                'partial'=>!empty($source['excerpt_truncated'])||mb_strlen($source['excerpt'])>mb_strlen($excerpt)||isset(PLA_Chat_Context::NATIVE[PLA_Core::text($source['format']??'',16)]),'verified'=>false,
+                'excerpt_offset'=>is_int($source['excerpt_offset']??null)?max(0,min(128000,$source['excerpt_offset'])):0,
+                'excerpt_sha256'=>hash('sha256',$excerpt),'partial'=>!empty($source['excerpt_truncated'])||mb_strlen($source['excerpt'])>mb_strlen($excerpt)||isset(PLA_Chat_Context::NATIVE[PLA_Core::text($source['format']??'',16)]),'verified'=>false,
                 'extraction'=>isset(PLA_Chat_Context::NATIVE[PLA_Core::text($source['format']??'',16)])?'unverified_native_transcription':'unverified_text_excerpt'];
         }
         return $result;

@@ -176,6 +176,8 @@ final class PLA_Core {
                     'title'=>self::text($source['title'],180),
                     'url'=>esc_url_raw($source['url']??'',['https']),
                     'excerpt'=>self::text($source['excerpt']??'',15000),
+                    'excerpt_sha256'=>hash('sha256',self::text($source['excerpt']??'',15000)),
+                    'excerpt_offset'=>is_int($source['excerpt_offset']??null)?max(0,min(128000,$source['excerpt_offset'])):0,
                     'format'=>self::text($source['format']??'',16),'source_sha256'=>is_string($source['source_sha256']??null)&&preg_match('/^[a-f0-9]{64}$/D',$source['source_sha256'])?$source['source_sha256']:'',
                     'excerpt_truncated'=>!empty($source['excerpt_truncated'])||isset(PLA_Chat_Context::NATIVE[self::text($source['format']??'',16)]),'verified'=>false,
                     'extraction'=>isset(PLA_Chat_Context::NATIVE[self::text($source['format']??'',16)])?'unverified_native_transcription':'unverified_text_excerpt',
@@ -185,9 +187,9 @@ final class PLA_Core {
             $data['website'] = esc_url_raw($input['website'] ?? '', ['http', 'https']);
             $data['ai_allowed'] = ($input['ai_allowed'] ?? null) === true;
             $template=$input['template']??null;
-            if(is_array($template)&&is_string($template['id']??null)&&($template['version']??null)===PLA_Setup_Catalog::VERSION){
+            if(is_array($template)&&is_string($template['id']??null)&&(($template['version']??null)===PLA_Setup_Catalog::VERSION||(($template['version']??null)==='1.0'&&in_array($template['id'],['general','dental','retail','education','software','agency'],true)))){
                 $catalog=PLA_Setup_Catalog::catalog();
-                if(isset($catalog[$template['id']]))$data['setup_template']=['id'=>$template['id'],'version'=>PLA_Setup_Catalog::VERSION,'basis'=>'editable_starting_hypothesis'];
+                if(isset($catalog[$template['id']]))$data['setup_template']=['id'=>$template['id'],'version'=>$template['version'],'basis'=>'editable_starting_hypothesis'];
             }
             $enterprise = self::create('enterprise', 0, $name, $data);
             if (!$enterprise) return PLA_Workspace::write_error();

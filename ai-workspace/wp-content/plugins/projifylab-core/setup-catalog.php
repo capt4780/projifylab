@@ -3,7 +3,7 @@ if (!defined('ABSPATH')) exit;
 
 /** Owner-selected starting hypotheses, not evidence of the organization's existing workforce. */
 final class PLA_Setup_Catalog {
-    const VERSION='1.0';
+    const VERSION='1.1';
     static function register():void {
         PLA_Core::route('/setup-role-catalog','GET',[self::class,'read']);
     }
@@ -61,10 +61,36 @@ final class PLA_Setup_Catalog {
             'projects'=>[self::project('Chiến dịch khách hàng','Brief, nội dung, phân phối và kiểm định thương hiệu.',array_merge($shared,[$account['role'],$creative['role'],$marketing['role']])),
                 self::project('Quản trị chất lượng dịch vụ','Theo dõi yêu cầu, tiến độ, phản hồi và ngân sách.',array_merge($shared,[$cx['role'],$operations['role'],$finance['role']]))],
             'assumptions'=>['Chưa có brief, tài sản thương hiệu, hợp đồng hay quyền xuất bản.']];
+        $mfg=self::role('Điều phối chất lượng sản xuất','MFG','Sản xuất','Đối chiếu kế hoạch, năng suất và tiêu chí kiểm định; không điều khiển máy hoặc tự duyệt sản phẩm.',['Kế hoạch sản xuất','Theo dõi lỗi','Kiểm định lô'],['Đối soát số liệu lô','Đề xuất xử lý sai lệch có phê duyệt']);
+        $entries['manufacturing']=['label'=>'Sản xuất / gia công','roles'=>array_merge($base,[$mfg,$operations,$retail,$sec]),
+            'projects'=>[self::project('Kế hoạch và chất lượng sản xuất','Đối chiếu sản lượng, lỗi và tiêu chí nghiệm thu.',array_merge($shared,[$mfg['role'],$operations['role']])),
+                self::project('Vật tư và năng lực','Theo dõi tồn kho, tải và chi phí giả định.',array_merge($shared,[$retail['role'],$finance['role']]))],
+            'assumptions'=>['Chưa xác minh thiết bị, quy trình an toàn, tiêu chuẩn sản phẩm hoặc số liệu lô. AI không điều khiển thiết bị.']];
+        $log=self::role('Điều phối logistics','LOG','Logistics','Lập phương án phân bổ và theo dõi giao nhận theo dữ liệu được cấp; không tự đặt vận chuyển.',['Theo dõi giao nhận','Phân bổ năng lực','Đối soát vận đơn'],['Kiểm tra điều kiện giao','Báo ngoại lệ và giới hạn']);
+        $entries['logistics']=['label'=>'Logistics / phân phối','roles'=>array_merge($base,[$log,$retail,$operations,$cx]),
+            'projects'=>[self::project('Điều phối giao nhận','Theo dõi trạng thái và điều kiện vận đơn.',array_merge($shared,[$log['role'],$operations['role']])),
+                self::project('Tồn kho và dịch vụ','Đối soát tồn, chi phí và phản hồi.',array_merge($shared,[$retail['role'],$cx['role'],$finance['role']]))],
+            'assumptions'=>['Chưa có vận đơn, tải trọng, tuyến đường hoặc quyền đặt dịch vụ.']];
+        $hos=self::role('Điều phối dịch vụ lưu trú','HOS','Dịch vụ','Theo dõi công suất và yêu cầu dịch vụ trên dữ liệu giả lập; không tự xác nhận đặt phòng hoặc thanh toán.',['Công suất phòng','Quy trình phục vụ','Quản lý yêu cầu'],['Đối chiếu phòng khả dụng','Chuyển yêu cầu ngoại lệ cho người quản lý']);
+        $entries['hospitality']=['label'=>'Lưu trú / dịch vụ khách hàng','roles'=>array_merge($base,[$hos,$cx,$marketing,$operations]),
+            'projects'=>[self::project('Công suất và quy trình phục vụ','Đối chiếu trạng thái phòng và chất lượng dịch vụ.',array_merge($shared,[$hos['role'],$operations['role']])),
+                self::project('Trải nghiệm và truyền thông','Theo dõi phản hồi và nội dung đã duyệt.',array_merge($shared,[$cx['role'],$marketing['role']]))],
+            'assumptions'=>['Chưa xác minh phòng, đặt chỗ, bảng giá hoặc dữ liệu khách lưu trú.']];
+        $legal=self::role('Kiểm soát hồ sơ nội bộ','LEG','Tuân thủ','Đối chiếu hồ sơ với quy trình nội bộ cung cấp; không tư vấn pháp lý hoặc thay người có thẩm quyền.',['Danh mục hồ sơ','Kiểm tra phê duyệt','Quản lý phiên bản'],['Báo thiếu căn cứ','Chuyển quyết định cho người có thẩm quyền']);
+        $hr=self::role('Điều phối hồ sơ nhân sự','HR','Nhân sự','Tổng hợp yêu cầu đào tạo và hồ sơ được phép; không tự đánh giá, tuyển dụng hoặc quyết định quyền lợi cá nhân.',['Hồ sơ đào tạo','Quy trình tiếp nhận','Bảo mật dữ liệu'],['Đối chiếu hồ sơ theo tiêu chí đã duyệt','Báo thiếu dữ kiện và chuyển quyết định']);
+        $entries['professional']=['label'=>'Dịch vụ chuyên nghiệp / nội bộ','roles'=>array_merge($base,[$legal,$hr,$account,$operations]),
+            'projects'=>[self::project('Quản lý hồ sơ và yêu cầu','Kiểm tra quy trình phê duyệt, phạm vi và hồ sơ.',array_merge($shared,[$legal['role'],$account['role']])),
+                self::project('Đào tạo và vận hành nội bộ','Tổng hợp dữ kiện đào tạo và SOP nội bộ.',array_merge($shared,[$hr['role'],$operations['role']]))],
+            'assumptions'=>['Chưa có quy định, hợp đồng, hồ sơ nhân sự hoặc quyền xử lý dữ liệu cá nhân. Không thay chuyên gia có thẩm quyền.']];
         return $entries;
     }
     static function read($request) {
         $catalog=self::catalog();$id=$request->get_param('industry');
+        $suites=PLA_Workforce_Benchmark::suites();
+        foreach($catalog as &$entry){foreach($entry['roles'] as &$role){
+            $group=$role['group'];$role['exercise_track']=isset($suites[$group])?$group:null;
+            $role['exercise_cases']=count($suites[$group]['cases']??[]);
+        }unset($role);}unset($entry);
         if($id===null||$id==='')return ['version'=>self::VERSION,'industries'=>array_map(fn($key,$entry)=>['id'=>$key,'label'=>$entry['label'],'roles'=>count($entry['roles']),'projects'=>count($entry['projects'])],array_keys($catalog),array_values($catalog))];
         if(!is_string($id)||!isset($catalog[$id]))return PLA_Core::err('Không tìm thấy ngành mẫu.',404);
         return ['version'=>self::VERSION,'id'=>$id,'basis'=>'curated_starting_hypothesis','template'=>$catalog[$id]];

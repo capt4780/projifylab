@@ -26,7 +26,8 @@ final class PLA_Chat_Office {
         $names=array_values(array_filter($names,fn($n)=>preg_match($pattern,$n)));
         natsort($names);return array_values($names);
     }
-    static function extract(string $bytes,string $format){
+    static function extract(string $bytes,string $format,int $max_text=self::MAX_TEXT){
+        if($max_text<1||$max_text>128000)return self::error();
         if(!class_exists('ZipArchive')||!class_exists('DOMDocument')||!in_array($format,self::TYPES,true)||strlen($bytes)>self::MAX_BYTES||!str_starts_with($bytes,"PK\x03\x04"))return self::error();
         $path=tempnam(sys_get_temp_dir(),'pla-office-');if(!$path)return self::error();
         $z=new ZipArchive();$opened=false;
@@ -47,7 +48,7 @@ final class PLA_Chat_Office {
             $type=['docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml','xlsx'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml','pptx'=>'application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml'][$format];
             $valid=false;foreach($ct->query('//*[local-name()="Override"]') as $c)if($c->getAttribute('PartName')==='/'.$main&&$c->getAttribute('ContentType')===$type)$valid=true;
             if(!$valid||!isset($names[$main]))return self::error();
-            $out='';$append=function(string $line)use(&$out){$out.=$line."\n";return strlen($out)<=self::MAX_TEXT;};
+            $out='';$append=function(string $line)use(&$out,$max_text){$out.=$line."\n";return strlen($out)<=$max_text;};
             if($format==='docx'){
                 $parts=array_merge([$main],self::natural(array_keys($names),'~^word/(header\d+|footer\d+|footnotes|endnotes)\.xml$~'));
                 foreach($parts as $part){

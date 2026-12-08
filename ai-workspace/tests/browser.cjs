@@ -747,11 +747,18 @@ async function checkLayout(page, label) {
         await setupDialog.locator('[name="name"]').fill('Template fixture');
         page.once('dialog',dialog=>dialog.accept());
         await setupDialog.locator('#setup-document').setInputFiles({name:'setup-fixture.txt',mimeType:'text/plain',buffer:Buffer.from('Setup authorized local excerpt')});
+        await setupDialog.locator('.card').filter({hasText:'setup-fixture.txt'}).getByText('Xem đoạn trích',{exact:true}).click();
         await setupDialog.getByText('Setup authorized local excerpt',{exact:true}).waitFor();
+        await setupDialog.locator('#setup-document-offset').fill('7');
+        page.once('dialog',dialog=>dialog.accept());
+        await setupDialog.locator('#setup-document').setInputFiles({name:'setup-offset.txt',mimeType:'text/plain',buffer:Buffer.from('prefix LATE_EXCERPT')});
+        await setupDialog.locator('.card').filter({hasText:'setup-offset.txt'}).getByText('Xem đoạn trích',{exact:true}).click();
+        await setupDialog.getByText('LATE_EXCERPT',{exact:true}).waitFor();
         await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
         await setupDialog.getByRole('button',{name:'AI gợi ý câu hỏi'}).waitFor();
         await setupDialog.getByRole('button',{name:'Tiếp tục'}).click();
         await setupDialog.getByRole('button',{name:'Mẫu chức danh theo ngành'}).click();
+        await setupDialog.getByText('Logistics / phân phối',{exact:true}).waitFor();
         await setupDialog.locator('.card').filter({hasText:'Nha khoa / phòng khám'}).getByRole('button',{name:'Xem mẫu'}).click();
         await setupDialog.getByRole('button',{name:'Dùng mẫu này'}).waitFor();
         await page.setViewportSize({width:390,height:844});

@@ -40,13 +40,13 @@ verify(request('GET','/state', [], [], false)->get_status() === 403, 'PLA-014 ex
 $catalog_calls=0;$catalog_intercept=function($pre,$args,$url)use(&$catalog_calls){$catalog_calls++;return new WP_Error('catalog_http','Catalog must be local');};
 add_filter('pre_http_request',$catalog_intercept,99,3);
 $industry_list=ok(request('GET','/setup-role-catalog'));
-verify(count($industry_list['industries'])===6&&$industry_list['version']==='1.0','PLA-002 curated role catalog includes six industries');
+verify(count($industry_list['industries'])===10&&$industry_list['version']==='1.1','PLA-002 curated role catalog includes ten industries');
 foreach($industry_list['industries'] as $industry){
     $entry=ok(request('GET','/setup-role-catalog',[],['industry'=>$industry['id']]));
     $template=$entry['template'];$titles=array_column($template['roles'],'role');
     verify(count($titles)===count(array_unique($titles))&&$entry['basis']==='curated_starting_hypothesis'&&count($template['assumptions'])>0,
         'PLA-002 unique roles and explicit assumptions '.$industry['id']);
-    foreach($template['roles'] as $role)verify(preg_match('/^[A-Z]{1,5}$/D',$role['group'])&&$role['jd']&&$role['sop']&&$role['skills']&&$role['duties'],
+    foreach($template['roles'] as $role)verify(preg_match('/^[A-Z]{1,5}$/D',$role['group'])&&$role['jd']&&$role['sop']&&$role['skills']&&$role['duties']&&$role['exercise_track']===$role['group']&&$role['exercise_cases']===2,
         'PLA-002 valid role template '.$role['group']);
     foreach($template['projects'] as $proposal)verify(count($proposal['team_roles'])>=2&&!array_diff($proposal['team_roles'],$titles),
         'PLA-002 project team refers to actual template roles');
@@ -68,6 +68,19 @@ verify(request('POST','/setup-document',array_replace($doc_args,['authorized'=>f
     'PLA-002 setup document rejects unapproved, unsupported or invalid content');
 $long_text=ok(request('POST','/setup-document',array_replace($doc_args,['base64'=>base64_encode(str_repeat('x',15001))])));
 verify($long_text['excerpt_truncated']&&strlen($long_text['excerpt'])===15000,'PLA-002 document excerpt limit explicitly reported');
+$offset_source=ok(request('POST','/setup-document',array_replace($doc_args,['base64'=>base64_encode(str_repeat('x',16000).' LATE_SOURCE_MARKER'),'offset'=>16000])));
+verify($offset_source['excerpt']===' LATE_SOURCE_MARKER'&&$offset_source['excerpt_offset']===16000&&$offset_source['excerpt_end']===16000+mb_strlen(' LATE_SOURCE_MARKER')&&$offset_source['excerpt_sha256']===hash('sha256',$offset_source['excerpt'])&&$offset_source['excerpt_truncated'],
+    'PLA-002 exact later excerpt offset and digest');
+$utf16="\xFF\xFE".mb_convert_encoding('Dữ liệu UTF-16','UTF-16LE','UTF-8');
+$utf_source=ok(request('POST','/setup-document',array_replace($doc_args,['base64'=>base64_encode($utf16)])));
+verify($utf_source['excerpt']==='Dữ liệu UTF-16'&&$utf_source['source_sha256']===hash('sha256',$utf16),'PLA-002 UTF-16 BOM converted without losing original provenance');
+$local_html=ok(request('POST','/setup-document',['name'=>'page.html','base64'=>base64_encode('<html><body><p>VISIBLE_MARKER</p><script>HIDDEN_SCRIPT</script><iframe src="https://example.com">HIDDEN_IFRAME</iframe></body></html>'),'authorized'=>true]));
+verify(str_contains($local_html['excerpt'],'VISIBLE_MARKER')&&!str_contains($local_html['excerpt'],'HIDDEN_'),'PLA-002 local HTML excludes active content');
+$local_json=ok(request('POST','/setup-document',['name'=>'source.json','base64'=>base64_encode('{"marker":"fixture"}'),'authorized'=>true]));
+$local_tsv=ok(request('POST','/setup-document',['name'=>'source.tsv','base64'=>base64_encode("a\tb\n1\t2"),'authorized'=>true]));
+verify(str_contains($local_json['excerpt'],'fixture')&&str_contains($local_tsv['excerpt'],'1')&&
+    request('POST','/setup-document',['name'=>'source.json','base64'=>base64_encode('{invalid'),'authorized'=>true])->get_status()===422&&
+    request('POST','/setup-document',array_replace($doc_args,['offset'=>99999]))->get_status()===422,'PLA-002 validates JSON, TSV and excerpt bounds');
 $all_sources=[];for($i=1;$i<=10;$i++)$all_sources[]=['title'=>'Source '.$i,'excerpt'=>'MARKER_'.$i.' '.str_repeat('x',2000)];
 $source_context=PLA_Setup_Sources::ai_context(['name'=>'Fixture','sources'=>$all_sources]);
 verify(count($source_context['source_excerpts'])===10&&$source_context['source_excerpts'][9]['ref']==='S10'&&
@@ -113,7 +126,7 @@ verify(request('GET','/items',[],['kind'=>'agent','parent'=>$project])->get_stat
 verify(request('PATCH','/node/'.$project,['team'=>[$foreign_agent['id']]])->get_status() === 422, 'PLA-001 cross-enterprise personnel assignment denied');
 $dental_template=ok(request('GET','/setup-role-catalog',[],['industry'=>'dental']));
 $dental_setup=['name'=>'Dental template fixture '.$unique,'industry'=>$dental_template['template']['label'],'roles'=>$dental_template['template']['roles'],
-    'projects'=>$dental_template['template']['projects'],'template'=>['id'=>'dental','version'=>'1.0'],'ai_allowed'=>false];
+    'projects'=>$dental_template['template']['projects'],'template'=>['id'=>'dental','version'=>$dental_template['version']],'ai_allowed'=>false];
 verify(request('POST','/setup',$dental_setup)->get_status()===400,'PLA-002 catalog cannot activate enterprise without owner approval');
 $dental_started=ok(request('POST','/setup',$dental_setup+['approved'=>true]));
 $dental_company=PLA_Core::get($dental_started['enterprise']);
@@ -2467,7 +2480,7 @@ try {
     $wb_path='/workforce-benchmark/'.$wb_agent;$wb_scope=['enterprise'=>$wb_ent];
     $wb_preview=ok(request('GET',$wb_path,[],$wb_scope));
     verify($wb_preview['assessment']['state']==='no_current_evidence','PLA-011 missing evidence is not a failed capability');
-    verify(count($wb_preview['suites'])===17&&$wb_preview['recommended_track']==='DEV'&&$wb_preview['calls']===6&&$wb_preview['runs']===[]&&
+    verify(count($wb_preview['suites'])===21&&$wb_preview['recommended_track']==='DEV'&&$wb_preview['calls']===6&&$wb_preview['runs']===[]&&
         !str_contains(wp_json_encode($wb_preview),'expected'),'PLA-003 seventeen versioned exercise tracks, preview omits answer key');
     foreach(PLA_Setup_Catalog::catalog() as $entry)foreach($entry['roles'] as $role){
         $track=$role['group'];
@@ -2863,6 +2876,31 @@ try {
     verify(request('POST','/setup-document',['name'=>'source.docx','base64'=>base64_encode($xxe),'authorized'=>true])->get_status()===422 &&
         request('POST','/setup-document',['name'=>'source.docx','base64'=>base64_encode($macro),'authorized'=>true])->get_status()===422,
         'PLA-002 setup Office path rejects XXE and macro package');
+    $big_setup=ok(request('POST','/setup-document',['name'=>'large.docx','base64'=>base64_encode($huge),'offset'=>15000,'authorized'=>true]));
+    verify($big_setup['excerpt_offset']===15000&&$big_setup['characters']>16000&&$big_setup['excerpt_truncated'],'PLA-002 larger Office source supports later excerpt without widening chat limits');
+    $make_odf=function($format,$xml,$extra=[]){
+        $path=tempnam(sys_get_temp_dir(),'pla-test-odf-');$z=new ZipArchive();
+        if($z->open($path,ZipArchive::CREATE|ZipArchive::OVERWRITE)!==true)throw new RuntimeException('odf fixture');
+        $z->addFromString('mimetype',PLA_Setup_Sources::ODF[$format]);$z->addFromString('content.xml',$xml);
+        foreach($extra as $name=>$data)$z->addFromString($name,$data);
+        $z->close();$bytes=file_get_contents($path);unlink($path);return $bytes;
+    };
+    $odf_prefix='<o:document-content xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:tb="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><o:body>';
+    $odf_end='</o:body></o:document-content>';
+    $odf_docs=['odt'=>$make_odf('odt',$odf_prefix.'<o:text><t:p>ODT_MARKER</t:p></o:text>'.$odf_end),
+        'ods'=>$make_odf('ods',$odf_prefix.'<o:spreadsheet><tb:table><tb:table-row><tb:table-cell tb:formula="of:=1+2"><t:p>ODS_MARKER</t:p></tb:table-cell></tb:table-row></tb:table></o:spreadsheet>'.$odf_end),
+        'odp'=>$make_odf('odp',$odf_prefix.'<o:presentation><t:p>ODP_MARKER</t:p></o:presentation>'.$odf_end)];
+    foreach($odf_docs as $format=>$bytes){
+        $got=ok(request('POST','/setup-document',['name'=>'source.'.$format,'base64'=>base64_encode($bytes),'authorized'=>true]));
+        verify(str_contains($got['excerpt'],strtoupper($format).'_MARKER')&&$got['source_sha256']===hash('sha256',$bytes)&&$got['verified']===false,
+            'PLA-002 reads OpenDocument '.$format.' without provider calls');
+    }
+    $odf_bad=$make_odf('odt','<!DOCTYPE doc [<!ENTITY x SYSTEM "file:///etc/passwd">]><doc>&x;</doc>');
+    $odf_macro=$make_odf('odt',$odf_prefix.'<o:text><t:p>example</t:p></o:text>'.$odf_end,['Basic/macro.xml'=>'macro fixture']);
+    verify(request('POST','/setup-document',['name'=>'bad.odt','base64'=>base64_encode($odf_bad),'authorized'=>true])->get_status()===422&&
+        request('POST','/setup-document',['name'=>'bad.odt','base64'=>base64_encode($odf_macro),'authorized'=>true])->get_status()===422&&
+        request('POST','/setup-document',['name'=>'bad.ods','base64'=>base64_encode($odf_docs['odt']),'authorized'=>true])->get_status()===422,
+        'PLA-002 ODF rejects XXE, macro and mismatched MIME');
     update_option('pla_advanced',array_replace($ac_cfg,['mode'=>'quick','models'=>'openai/gpt-4.1-mini','embedding_model'=>'','cross_review'=>false,'parallel_review'=>false]),false);
     $np=PLA_Core::create('project',$enterprise,'Multimodal fixture');$nc=PLA_Core::create('conversation',$np,'Office and native');
     $pdf="%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF";
