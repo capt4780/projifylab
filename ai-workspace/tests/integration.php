@@ -2385,6 +2385,28 @@ try {
     $wpdb->update(PLA_Core::table(),['updated'=>gmdate('Y-m-d H:i:s',time()-180)],['id'=>$wb_lost['id']]);
     verify(PLA_Workforce_Benchmark::step($wb_lost['id'])&&PLA_Core::get($wb_lost['id'])['state']==='interrupted'&&!PLA_Workforce_Benchmark::step($wb_lost['id'])&&count($wb_calls)===6,'PLA-003 lost checkpoint cannot replay');
     $wb_timeout=$wb_new();$wb_mode='timeout';verify(PLA_Workforce_Benchmark::step($wb_timeout['id'])&&PLA_Core::get($wb_timeout['id'])['state']==='interrupted'&&!PLA_Workforce_Benchmark::step($wb_timeout['id'])&&count($wb_calls)===7,'PLA-003 timeout does not replay');
+    $wb_history_scope=$wb_scope+['agent'=>$wb_agent];
+    $wb_history=function($id,$state='active')use($wb_history_scope){
+        return current(array_filter(ok(request('GET','/role-benchmark-history',[],$wb_history_scope+['state'=>$state]))['items'],fn($row)=>$row['id']===$id));
+    };
+    $wb_transition=function($id,$digest,$state='archived',$override=[])use($wb_history_scope){
+        return request('POST','/role-benchmark-history/'.$id,array_replace($wb_history_scope+['digest'=>$digest,'state'=>$state,'reason'=>'Fixture history','confirm'=>true],$override));
+    };
+    $wb_history_done=$wb_history($wb_run['id']);
+    verify($wb_history_done['can_archive']&&$wb_transition($wb_run['id'],$wb_history_done['digest'],'archived',['enterprise'=>$enterprise])->get_status()===404,'PLA-001 role benchmark lifecycle is enterprise and agent scoped');
+    $wb_archive=ok($wb_transition($wb_run['id'],$wb_history_done['digest']));
+    verify(!in_array($wb_run['id'],array_column(ok(request('GET',$wb_path,[],$wb_scope))['runs'],'id'),true)&&
+        $wb_transition($wb_run['id'],$wb_history_done['digest'])->get_status()===409&&request('POST',$wb_path,$wb_body)->get_status()===409&&count($wb_calls)===7,'PLA-001 hidden benchmark rejects stale requests without provider calls');
+    ok($wb_transition($wb_run['id'],$wb_archive['digest'],'active'));
+    $wb_restored=PLA_Core::get($wb_run['id']);
+    verify($wb_restored['state']==='done'&&PLA_Model_Trials::evidence_digest($wb_restored['data'])===PLA_Model_Trials::digest($wb_done)&&$wb_restored['updated']===$wb_live['updated']&&count($wb_calls)===7,'PLA-001 benchmark restore preserves evidence, timestamp and terminal state');
+    $wb_unresolved=$wb_history($wb_lost['id']);
+    verify($wb_unresolved['can_close']&&!$wb_unresolved['can_archive']&&$wb_transition($wb_lost['id'],$wb_unresolved['digest'])->get_status()===409,'PLA-001 interrupted role benchmark requires acknowledgement');
+    $wb_ack=ok($wb_transition($wb_lost['id'],$wb_unresolved['digest'],'close'));
+    verify($wb_ack['execution_state']==='interrupted'&&PLA_Core::get($wb_lost['id'])['data']['intent']===['index'=>0]&&$wb_transition($wb_lost['id'],$wb_unresolved['digest'],'close')->get_status()===409,'PLA-001 benchmark acknowledgement retains uncertain intent and rejects duplicate');
+    $wb_lost_archive=ok($wb_transition($wb_lost['id'],$wb_ack['digest']));
+    ok($wb_transition($wb_lost['id'],$wb_lost_archive['digest'],'active'));
+    verify(!PLA_Workforce_Benchmark::step($wb_lost['id'])&&count($wb_calls)===7,'PLA-001 restored interrupted benchmark never restarts');
     remove_filter('pre_http_request',$wb_mock,15);
     // Runtime guardrails: actual Objective Planner with mocked provider; no automatic reactivation.
     verify(request('POST',$tr_dec,array_replace($tr_approve,['digest'=>PLA_Model_Trials::describe(PLA_Core::get($trial['id']))['digest']]))->get_status()===409,'Guardrails require a new trial after policy rollback');
@@ -2577,6 +2599,23 @@ try {
     $partial=ok(request('POST','/meetings',array_replace($parallel_input,['request_key'=>wp_generate_uuid4()])))['task'];
     $batch_mode='partial';PLA_Core::run($partial);PLA_Core::run($partial);$pv=PLA_Core::get($partial);
     verify($pv['state']==='interrupted'&&$pv['data']['turns']===[]&&$pv['data']['parallel_batches'][0]['status']==='uncertain'&&count($batches)===3&&$pv['data']['usage']['total_tokens']===20,'PLA-005 partial parallel batch quarantined without replay and observed usage retained');
+    $mt_history=function($id,$state='active')use($mp_project){
+        return current(array_filter(ok(request('GET','/task-lifecycle',[],['project'=>$mp_project,'state'=>$state]))['items'],fn($row)=>$row['id']===$id));
+    };
+    $mt_scope=['project'=>$mp_project,'reason'=>'Fixture minutes history','confirm'=>true];
+    $mt_archive=ok(request('POST','/task-lifecycle/'.$mt,$mt_scope+['archived'=>true,'digest'=>$mt_history($mt)['digest']]));
+    ok(request('POST','/task-lifecycle/'.$mt,$mt_scope+['archived'=>false,'digest'=>$mt_archive['digest']]));
+    verify(PLA_Meetings::digest(PLA_Core::get($mt))===$mtd['digest']&&PLA_Core::get($mt)['state']==='done'&&request('POST','/meetings/'.$mt.'/review',$review)->get_status()===409,'PLA-001 restored signed meeting retains minutes and decision');
+    $mt_uncertain=$mt_history($partial);
+    verify($mt_uncertain['can_close']&&!$mt_uncertain['can_archive']&&request('POST','/task-lifecycle/'.$partial,$mt_scope+['archived'=>true,'digest'=>$mt_uncertain['digest']])->get_status()===409,'PLA-001 uncertain parallel meeting requires explicit acknowledgement');
+    verify(request('POST','/task-lifecycle/'.$partial.'/close',array_replace($mt_scope,['project'=>$foreign_project])+['digest'=>$mt_uncertain['digest']])->get_status()===404,'PLA-001 meeting closure is project scoped');
+    $mt_ack=ok(request('POST','/task-lifecycle/'.$partial.'/close',$mt_scope+['digest'=>$mt_uncertain['digest']]));
+    verify($mt_ack['state']==='interrupted'&&$mt_ack['can_archive']&&PLA_Core::get($partial)['data']['parallel_batches']===$pv['data']['parallel_batches']&&
+        PLA_Core::get($partial)['data']['usage']===$pv['data']['usage']&&request('POST','/task-lifecycle/'.$partial.'/close',$mt_scope+['digest'=>$mt_uncertain['digest']])->get_status()===409,'PLA-001 acknowledgement retains parallel batch evidence, observed usage and uncertain state');
+    $mt_partial_archive=ok(request('POST','/task-lifecycle/'.$partial,$mt_scope+['archived'=>true,'digest'=>$mt_ack['digest']]));
+    ok(request('POST','/task-lifecycle/'.$partial,$mt_scope+['archived'=>false,'digest'=>$mt_partial_archive['digest']]));
+    PLA_Core::run($partial);
+    verify(PLA_Core::get($partial)['state']==='interrupted'&&count($batches)===3&&count($meeting_calls)===7,'PLA-001 restored meeting does not replay parallel or serial model calls');
     remove_filter('pla_meeting_parallel_fixture',$parallel_meeting_fixture,10);
     update_option('pla_advanced',$meeting_cfg,false);
     $meeting_mode='timeout';

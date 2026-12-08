@@ -51,7 +51,7 @@ final class PLA_Workforce_Benchmark {
         if($get){
             $suites=[];foreach(self::suites() as $key=>$s)$suites[]=['track'=>$key,'title'=>$s['title'],'digest'=>self::suite_digest($key),'prompts'=>array_column($s['cases'],'prompt')];
             return ['agent'=>$agent,'enterprise'=>$enterprise,'suite'=>self::VERSION,'profile'=>self::profile($scope[0]),'calls'=>self::CALLS,'suites'=>$suites,'models'=>PLA_Model_Trials::models(),
-                'runs'=>array_map([self::class,'describe'],PLA_Core::rows('role_benchmark',$agent,10))];
+                'runs'=>array_map([self::class,'describe'],PLA_Workspace::visible_history('role_benchmark',$agent,10))];
         }
         $track=$x['track']??null;$a=$x['model_a']??null;$b=$x['model_b']??null;$key=$x['request_key']??null;
         if(($x['confirm']??null)!==true||!is_string($track)||!isset(self::suites()[$track])||!is_string($key)||!wp_is_uuid($key,4)||
@@ -63,7 +63,7 @@ final class PLA_Workforce_Benchmark {
             if(!hash_equals(self::profile($scope[0]),$x['profile']))return PLA_Core::err('Hồ sơ đã đổi, tải lại bộ đề.',409);
             $old=PLA_Core::row($wpdb->get_row($wpdb->prepare("SELECT * FROM $table WHERE parent=%d AND request_key=%s",$agent,$key),ARRAY_A));
             if($wpdb->last_error)return PLA_Workspace::write_error();
-            if($old)return $old['kind']==='role_benchmark'&&($old['data']['track']??null)===$track&&($old['data']['model_a']??null)===$a&&($old['data']['model_b']??null)===$b&&($old['data']['profile']??null)===$x['profile']&&($old['data']['suite_digest']??null)===$x['suite_digest']?self::describe($old):PLA_Core::err('Xung đột yêu cầu.',409);
+            if($old)return !PLA_Workspace::history_archived($old)&&$old['kind']==='role_benchmark'&&($old['data']['track']??null)===$track&&($old['data']['model_a']??null)===$a&&($old['data']['model_b']??null)===$b&&($old['data']['profile']??null)===$x['profile']&&($old['data']['suite_digest']??null)===$x['suite_digest']?self::describe($old):PLA_Core::err('Xung đột yêu cầu.',409);
             if(!PLA_Workspace::allows_ai($scope[1])||PLA_Advanced::cfg()['paused']||!PLA_Core::secret('openrouter_key'))return PLA_Core::err('Chưa cấp quyền thực thi AI.',403);
             $busy=$wpdb->get_var($wpdb->prepare("SELECT id FROM $table WHERE parent=%d AND kind='role_benchmark' AND state IN ('queued','running') LIMIT 1",$agent));
             if($wpdb->last_error)return PLA_Workspace::write_error();
