@@ -200,7 +200,7 @@ final class PLA_Memory_Store {
     // Explicit per-task reference; a different source must be an active conversation in the same project.
     static function reference(int $conversation,$input) {
         if($input===null)return null;
-        if(is_array($input)&&in_array($input['mode']??null,['auto','auto_all'],true)){
+        if(is_array($input)&&in_array($input['mode']??null,['auto','auto_all','auto_agent'],true)){
             if(count($input)!==2||($input['confirm']??null)!==true)
                 return PLA_Core::err('Cần xác nhận tìm lịch sử tự động trong dự án.',422);
             if(!PLA_Core::chain($conversation))return PLA_Core::err('Hội thoại không khả dụng.',404);
@@ -233,9 +233,9 @@ final class PLA_Memory_Store {
         if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền chia sẻ lịch sử không còn hiệu lực.',403);
         $cache=get_transient(self::cache_key($task));
         if(!is_array($cache)||($cache['fingerprint']??'')!==self::context_fingerprint($ref,$conversation))return null;
-        if(in_array($ref['mode']??'',['auto','auto_all'],true)){
+        if(in_array($ref['mode']??'',['auto','auto_all','auto_agent'],true)){
             if(($cache['schema']??null)!==self::AUTO_SCHEMA)return PLA_Core::err('Phiên tìm lịch sử cũ đã hết hiệu lực.',409);
-            $inventory=self::auto_inventory($chain[1]['id'],(int)$cache['upper'],($ref['mode']==='auto_all')?$chain[2]['id']:0);
+            $inventory=self::auto_inventory($chain[1]['id'],(int)$cache['upper'],(in_array($ref['mode'],['auto_all','auto_agent'],true))?$chain[2]['id']:0);
             if(is_wp_error($inventory))return $inventory;
             if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
             foreach($cache['sources']??[] as $source){
@@ -314,7 +314,7 @@ final class PLA_Memory_Store {
     static function prepare_auto(int $task,int $conversation,array $ref,string $query,bool $started) {
         $chain=PLA_Core::chain($conversation);
         if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền chia sẻ lịch sử không còn hiệu lực.',403);
-        $project=$chain[1]['id'];$enterprise=($ref['mode']==='auto_all')?$chain[2]['id']:0;$fingerprint=self::context_fingerprint($ref,$conversation);
+        $project=$chain[1]['id'];$enterprise=(in_array($ref['mode'],['auto_all','auto_agent'],true))?$chain[2]['id']:0;$fingerprint=self::context_fingerprint($ref,$conversation);
         $cache=get_transient(self::cache_key($task));
         if($started){
             if(!is_array($cache)||($cache['schema']??null)!==self::AUTO_SCHEMA||($cache['fingerprint']??'')!==$fingerprint||empty($cache['pending']))

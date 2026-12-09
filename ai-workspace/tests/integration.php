@@ -3395,6 +3395,41 @@ try {
     PLA_Core::run($kd_id2);PLA_Core::run($kd_id3);
     verify($kd_calls===2&&PLA_Core::get($kd_id2)['state']==='failed'&&empty(PLA_Core::get($kd_id2)['data']['draft'])&&
         PLA_Core::get($kd_id3)['state']==='failed','PLA-003 same-length Drive mutation during AI discards draft and blocks later dispatch');
+    // Chat mode: only R's authorized knowledge, no raw source persisted.
+    $kd_body=$kd_original;$kd_mutate=false;
+    $chat_kn=ok(request('POST',$kn_path,$kn_scope+['title'=>'Sentinel specialist','source'=>'Fixture','content'=>'Sentinel R exclusive evidence','share_ai'=>true]));
+    $chat_other=ok(request('POST','/agent-knowledge/'.$kn_other,$kn_scope+['title'=>'Sentinel specialist','source'=>'Fixture','content'=>'Sentinel OTHER_AGENT_PRIVATE','share_ai'=>true]));
+    $chat_private=ok(request('POST',$kn_path,$kn_scope+['title'=>'Sentinel specialist','source'=>'Fixture','content'=>'Sentinel PRIVATE_ONLY_R','share_ai'=>false]));
+    $chat_sibling=ok(request('POST',$kn_path,['enterprise'=>$kn_ent,'project'=>$kn_project2,'title'=>'Sentinel specialist','source'=>'Fixture','content'=>'Sentinel OTHER_PROJECT_ONLY','share_ai'=>true]));
+    update_option('pla_advanced',array_replace(PLA_Advanced::cfg(),['mode'=>'quick','embedding_model'=>'']),false);
+    $chat_conv=PLA_Core::create('conversation',$kn_project,'Agent auto chat',[]);
+    $chat_input=['conversation'=>$chat_conv,'agent'=>$kn_agent,'text'=>'Drive Sentinel','request_key'=>wp_generate_uuid4(),
+        'archive_reference'=>['mode'=>'auto_agent','confirm'=>true]];
+    verify(request('POST','/chat',array_replace($chat_input,['archive_reference'=>['mode'=>'auto_agent','confirm'=>false]]))->get_status()===422,'PLA-003 automatic agent context requires explicit consent');
+    $chat_task=ok(request('POST','/chat',$chat_input))['task'];$before_chat=$kd_calls;$before_reads=$kd_reads;
+    PLA_Core::run($chat_task);
+    verify($kd_calls===$before_chat&&$kd_reads===$before_reads,'PLA-003 public archive context prepared separately before R selection');
+    PLA_Core::run($chat_task);
+    verify($kd_calls===$before_chat&&PLA_Core::get($chat_task)['data']['agent_context']['scanned']===1,'PLA-003 one selected source per agent context checkpoint');
+    for($step=0;$step<5&&PLA_Core::get($chat_task)['state']==='queued';$step++)PLA_Core::run($chat_task);
+    $chat_done=PLA_Core::get($chat_task);$chat_sent=end($kd_sent);$staff=$chat_sent['context']['agent_knowledge']??[];
+    verify($kd_calls===$before_chat+1&&$chat_done['state']==='done'&&count($staff)===2&&
+        in_array($kd_body,array_column($staff,'content'),true)&&in_array('Sentinel R exclusive evidence',array_column($staff,'content'),true)&&
+        !str_contains(wp_json_encode($chat_done),'Sentinel R exclusive evidence')&&
+        get_transient(PLA_Agent_Knowledge::chat_cache_key($chat_task))===false,
+        'PLA-003 R chat gets exact verified note and Drive excerpt, excludes other agents, private, sibling; clears cache');
+    $chat_mutated=ok(request('POST','/chat',array_replace($chat_input,['request_key'=>wp_generate_uuid4()])))['task'];$before_chat=$kd_calls;$kd_mutate=true;
+    for($step=0;$step<7&&PLA_Core::get($chat_mutated)['state']==='queued';$step++)PLA_Core::run($chat_mutated);
+    verify($kd_calls===$before_chat+1&&PLA_Core::get($chat_mutated)['state']==='failed'&&
+        get_transient(PLA_Agent_Knowledge::chat_cache_key($chat_mutated))===false,'PLA-003 same-length Drive mutation during chat discards result');
+    $kd_mutate=false;$kd_body=$kd_original;
+    $chat_revoked=ok(request('POST','/chat',array_replace($chat_input,['request_key'=>wp_generate_uuid4()])))['task'];$before_chat=$kd_calls;
+    PLA_Core::run($chat_revoked);PLA_Core::run($chat_revoked);
+    $chat_node=PLA_Core::get($chat_kn['pin']['id']);PLA_Core::update($chat_node['id'],array_replace($chat_node['data'],['share_ai'=>false]));
+    PLA_Core::run($chat_revoked);
+    verify($kd_calls===$before_chat&&PLA_Core::get($chat_revoked)['state']==='failed','PLA-003 revocation of selected R note before dispatch blocks AI');
+    foreach([$chat_kn,$chat_other,$chat_private,$chat_sibling] as $note){$node=PLA_Core::get($note['pin']['id']);PLA_Core::update($node['id'],$node['data'],'archived');}
+    $kd_body=str_repeat('Z',strlen($kd_original));
     $kd_node=PLA_Core::get($kd_file);PLA_Core::update($kd_file,$kd_node['data'],'active','Renamed file');
     $kr_stale=ok(request('POST',$kr_path,$kn_scope+['query'=>'Drive handbook']));
     verify($kr_stale['excluded']['stale']===1&&!in_array($kd_note['pin'],array_column($kr_stale['recommendations'],'pin'),true),'PLA-003 changed Drive metadata excluded from discovery');

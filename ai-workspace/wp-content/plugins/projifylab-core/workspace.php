@@ -206,6 +206,14 @@ final class PLA_Workspace {
                     $data['stage']='context_invalid';$state='failed';$answer=null;
                 }
             }
+            if($current['state']!=='cancelling'&&isset($data['agent_context'])&&($answer!==null||$state==='queued')){
+                $chain=PLA_Core::chain($current['parent']);
+                if(!$chain||!PLA_Agent_Knowledge::chat_current($chain,$data)){
+                    $data['error']='Nguồn kiến thức nhân sự đã đổi hoặc hết quyền trong lúc thực thi.';
+                    unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);
+                    $data['stage']='context_invalid';$state='failed';$answer=null;
+                }
+            }
             if($current['state']!=='cancelling'&&!empty($current['data']['automation'])&&($answer!==null||$state==='queued')&&!PLA_Advanced::automation_current($current)){
                 $data['error']='Lịch tự động hóa đã dừng hoặc thay đổi trong lúc thực thi.';
                 unset($data['draft'],$data['result'],$data['plan'],$data['review'],$data['cross_review']);
@@ -231,7 +239,7 @@ final class PLA_Workspace {
                 }
             }
             if (!PLA_Core::update($id, $data, $state) || !self::audit('task.' . $state, $id, ['stage' => $data['stage'] ?? ''])) return self::write_error();
-            if(!in_array($state,['queued','running','cancelling'],true)&&!empty($data['archive_reference']))delete_transient(PLA_Memory_Store::cache_key($id));
+            if(!in_array($state,['queued','running','cancelling'],true)&&!empty($data['archive_reference'])){delete_transient(PLA_Memory_Store::cache_key($id));delete_transient(PLA_Agent_Knowledge::chat_cache_key($id));}
             return true;
         }));
     }
@@ -265,7 +273,7 @@ final class PLA_Workspace {
             if (!in_array($current['state'], $allowed, true)) return PLA_Core::err('Tác vụ đã kết thúc.', 409);
             $state = $current['state'] === 'running' ? 'cancelling' : 'cancelled';
             if (!PLA_Core::update($id, $current['data'], $state) || !self::audit('task.' . $state, $id)) return self::write_error();
-            if($state==='cancelled'&&!empty($current['data']['archive_reference']))delete_transient(PLA_Memory_Store::cache_key($id));
+            if($state==='cancelled'&&!empty($current['data']['archive_reference'])){delete_transient(PLA_Memory_Store::cache_key($id));delete_transient(PLA_Agent_Knowledge::chat_cache_key($id));}
             return PLA_Core::get($id);
         }));
     }

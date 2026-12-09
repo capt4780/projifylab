@@ -241,6 +241,100 @@ final class PLA_Agent_Knowledge {
             return self::view(PLA_Core::get($id));
         }));
     }
+    static function chat_cache_key(int $task):string {return 'pla_chat_agent_knowledge_'.$task;}
+    // Rank only the actual R's shareable notes and pinned-file metadata.
+    // A file may be selected by title/labels, but its excerpt must match
+    // the query in verified bytes; no unrelated recency fallback.
+    static function chat_pins(int $agent,int $project,int $enterprise,string $query) {
+        if(!self::scope($agent,$project,$enterprise))return PLA_Core::err('Phạm vi nhân sự đã đổi.',409);
+        $terms=array_slice(self::terms(mb_substr($query,0,1500)),0,30);$ranked=[];
+        if(!$terms)return [];
+        foreach(PLA_Core::rows('agent_knowledge',$agent,self::LIMIT) as $n){
+            if(!self::belongs($n,$agent,$project,$enterprise)||self::availability($n)!=='available')continue;
+            $d=$n['data'];$score=0;
+            foreach([[$n['title'],5],[implode(' ',$d['classification']['tags']??[]),4],[$d['source'],2],[$d['content'],1]] as [$text,$weight])
+                $score+=count(array_intersect($terms,self::terms($text)))*$weight;
+            if($score)$ranked[]=['pin'=>self::pin($n),'score'=>$score,'drive'=>isset($d['drive']),'digest'=>self::content_digest($n)];
+        }
+        usort($ranked,fn($a,$b)=>($b['score']<=>$a['score'])?:($b['pin']['id']<=>$a['pin']['id']));
+        $out=[];$seen=[];$drive=false;
+        foreach($ranked as $candidate){
+            if(isset($seen[$candidate['digest']])||($candidate['drive']&&$drive))continue;
+            $seen[$candidate['digest']]=true;$drive=$drive||$candidate['drive'];$out[]=$candidate['pin'];
+            if(count($out)===3)break;
+        }
+        return $out;
+    }
+    static function chat_current(array $chain,array $data):bool {
+        $meta=$data['agent_context']??null;
+        if(!is_array($meta))return false;
+        [$c,$p,$e]=$chain;
+        $agent=(int)($meta['agent']??0);
+        if(!$agent||$agent!==(int)($data['raci']['R']??$data['agent']??0)||!PLA_Workspace::allows_ai($e)||
+           !self::scope($agent,$p['id'],$e['id'])||!in_array($agent,PLA_Workforce_Policy::candidates($p,array_column(PLA_Advanced::roster($p,$e),'id'),'R'),true))return false;
+        return !is_wp_error(self::resolve($meta['pins']??null,$agent,$p['id'],$e['id']));
+    }
+    private static function chat_fingerprint(array $chain,array $meta):string {
+        return PLA_Memory_Store::context_fingerprint(['agent'=>$meta['agent'],'pins'=>$meta['pins']],$chain[0]['id']);
+    }
+    static function chat_prepare(int $task,array $chain,array $data,int $agent,string $query) {
+        [$c,$p,$e]=$chain;
+        $meta=$data['agent_context']??null;
+        if($meta===null){
+            $pins=self::chat_pins($agent,$p['id'],$e['id'],$query);if(is_wp_error($pins))return $pins;
+            $meta=['agent'=>$agent,'pins'=>$pins,'scanned'=>0,'total'=>count($pins),'refs'=>[],'pending'=>true];
+            $cache=['fingerprint'=>self::chat_fingerprint($chain,$meta),'records'=>[],'scanned'=>0];
+        }else{
+            $cache=get_transient(self::chat_cache_key($task));
+            if(!is_array($cache)||($cache['fingerprint']??'')!==self::chat_fingerprint($chain,$meta)||
+                ($cache['scanned']??null)!==$meta['scanned']||empty($meta['pending']))
+                return PLA_Core::err('Checkpoint kiến thức nhân sự hết hạn.',409);
+        }
+        $intent=$data;$intent['agent_context']=$meta;
+        if(!self::chat_current($chain,$intent))return PLA_Core::err('Kiến thức nhân sự hết quyền.',409);
+        $pin=$meta['pins'][$meta['scanned']]??null;
+        if($pin){
+            $resolved=self::resolve([$pin],$agent,$p['id'],$e['id']);
+            if(is_wp_error($resolved))return $resolved;
+            $hydrated=self::hydrate($resolved,$p['id']);if(is_wp_error($hydrated))return $hydrated;
+            $item=$hydrated[0];$terms=array_slice(PLA_Advanced::terms($query),0,12);
+            $window=PLA_Memory_Store::excerpt($item['content'],trim(mb_substr($query,0,1500)),$terms);
+            if(trim($window['content'])!==''&&$window['score']>0){
+                unset($window['score']);
+                $cache['records'][]=['ref'=>$item['ref'],'title'=>$item['title'],'source'=>$item['source'],'agent'=>$agent]+$window;
+            }
+            $meta['scanned']++;$cache['scanned']=$meta['scanned'];
+        }
+        $fresh=PLA_Core::chain($c['id']);$intent['agent_context']=$meta;
+        if(!$fresh||!self::chat_current($fresh,$intent)||$cache['fingerprint']!==self::chat_fingerprint($fresh,$meta))
+            return PLA_Core::err('Kiến thức hoặc quyền đã đổi khi đọc.',409);
+        $meta['pending']=$meta['scanned']<$meta['total'];$meta['refs']=array_column($cache['records'],'ref');
+        if(!set_transient(self::chat_cache_key($task),$cache,900))return PLA_Core::err('Không lưu được checkpoint kiến thức.',503);
+        return $meta;
+    }
+    // Recheck the single selected mutable Drive file before and after AI.
+    // Metadata alone cannot prove a same-length remote edit did not happen.
+    static function chat_verify_drive(array $chain,array $data):bool {
+        if(!self::chat_current($chain,$data))return false;
+        $meta=$data['agent_context'];[$c,$p,$e]=$chain;
+        $resolved=self::resolve($meta['pins'],$meta['agent'],$p['id'],$e['id']);
+        if(is_wp_error($resolved))return false;
+        foreach($resolved as $item)if(isset($item['drive'])){
+            $value=self::read_reference($p['id'],$item['drive']['id']);
+            if(is_wp_error($value)||$value['reference']!==$item['drive'])return false;
+        }
+        $fresh=PLA_Core::chain($c['id']);
+        return $fresh&&self::chat_current($fresh,$data);
+    }
+    static function chat_context(int $task,array $chain,array $data) {
+        if(!self::chat_current($chain,$data))return PLA_Core::err('Kiến thức nhân sự hết quyền.',409);
+        $meta=$data['agent_context'];$cache=get_transient(self::chat_cache_key($task));
+        if(!is_array($cache)||($cache['fingerprint']??'')!==self::chat_fingerprint($chain,$meta)||
+            ($cache['scanned']??null)!==$meta['scanned']||array_column($cache['records'],'ref')!==$meta['refs']||!empty($meta['pending']))
+            return PLA_Core::err('Ngữ cảnh nhân sự hết hạn hoặc chưa đọc đủ.',409);
+        return $cache['records'];
+    }
+
     /** Only exact, currently shareable pins belonging to the single R and scope. */
     static function resolve($pins,int $agent,int $project,int $enterprise) {
         if(!is_array($pins)||!array_is_list($pins)||count($pins)>3)return PLA_Core::err('Chọn tối đa ba nguồn kiến thức.',422);
