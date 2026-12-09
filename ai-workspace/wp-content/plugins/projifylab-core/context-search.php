@@ -164,6 +164,32 @@ final class PLA_Context_Search {
         return $result;
     }
 
+    // One small, explicitly consented batch of verified archive windows.
+    // No persistent vectors, no fallback to a different model or missing data.
+    static function archive_batch(string $query,array $windows,string $model,?string $expected_model,?int $expected_dimension,callable $current) {
+        if(!self::valid_model($model)||!$windows||count($windows)>8||trim($query)==='')
+            return PLA_Core::err('Cấu hình hoặc nhóm embedding không hợp lệ.',422);
+        $key=PLA_Core::secret('openrouter_key');if(!$key)return PLA_Core::err('Chưa kết nối OpenRouter.',409);
+        $budget=PLA_Core::ai_budget($key);if(is_wp_error($budget))return $budget;
+        $budget=PLA_Advanced::reserve();if(is_wp_error($budget))return $budget;
+        if(!$current())return PLA_Core::err('Quyền hoặc model đã đổi trước khi gửi embedding.',409);
+        $inputs=[mb_substr($query,0,1500)];
+        foreach($windows as $window)$inputs[]=mb_substr($window,0,2300);
+        $start=hrtime(true);
+        $response=PLA_Core::request('https://openrouter.ai/api/v1/embeddings','POST',
+            ['Authorization'=>'Bearer '.$key,'Content-Type'=>'application/json','X-Title'=>'ProjifyLab'],
+            wp_json_encode(['model'=>$model,'input'=>$inputs,'encoding_format'=>'float']),12,true,2*1024*1024);
+        $latency=(int)round((hrtime(true)-$start)/1e6);
+        if(is_wp_error($response))return $response;
+        $resolved=$response['model']??null;$vectors=self::decode_vectors($response['data']??[],count($inputs));
+        if(!is_string($resolved)||trim($resolved)===''||($expected_model!==null&&$resolved!==$expected_model)||!$vectors||($expected_dimension!==null&&count($vectors[0])!==$expected_dimension))
+            return PLA_Core::err('Phản hồi embedding hoặc model không nhất quán.',502);
+        $scores=[];
+        for($i=1;$i<count($vectors);$i++)$scores[]=round(self::dot($vectors[0],$vectors[$i]),4);
+        return ['model'=>$resolved,'dimension'=>count($vectors[0]),'scores'=>$scores,'usage'=>is_array($response['usage']??null)?$response['usage']:[],
+            'generation'=>is_string($response['id']??null)?$response['id']:null,'latency_ms'=>$latency];
+    }
+
     private static function keyword(string $reason, string $model, ?WP_Error $error = null): array {
         return [
             'mode'=>'keyword', 'requested_model'=>$model, 'reason'=>$reason, 'matches'=>[],

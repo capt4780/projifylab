@@ -200,10 +200,16 @@ final class PLA_Memory_Store {
     // Explicit per-task reference; a different source must be an active conversation in the same project.
     static function reference(int $conversation,$input) {
         if($input===null)return null;
-        if(is_array($input)&&in_array($input['mode']??null,['auto','auto_all','auto_agent'],true)){
-            if(count($input)!==2||($input['confirm']??null)!==true)
+        if(is_array($input)&&in_array($input['mode']??null,['auto','auto_all','auto_agent','auto_semantic'],true)){
+            if(($input['confirm']??null)!==true|| (count($input)!==2&& !($input['mode']==='auto_semantic'&&count($input)===3&&isset($input['embedding_model']))))
                 return PLA_Core::err('Cần xác nhận tìm lịch sử tự động trong dự án.',422);
             if(!PLA_Core::chain($conversation))return PLA_Core::err('Hội thoại không khả dụng.',404);
+            if($input['mode']==='auto_semantic'){
+                $model=PLA_Advanced::cfg()['embedding_model'];
+                if(!PLA_Context_Search::valid_model($model))return PLA_Core::err('Cấu hình model embedding cụ thể trước khi tìm ngữ nghĩa.',422);
+                if(isset($input['embedding_model'])&&$input['embedding_model']!==$model)return PLA_Core::err('Model embedding đã đổi.',409);
+                return ['mode'=>'auto_semantic','confirm'=>true,'embedding_model'=>$model];
+            }
             return ['mode'=>$input['mode'],'confirm'=>true];
         }
         if(!is_array($input)||($input['confirm']??null)!==true||!is_int($input['segment']??null)||
@@ -233,9 +239,11 @@ final class PLA_Memory_Store {
         if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền chia sẻ lịch sử không còn hiệu lực.',403);
         $cache=get_transient(self::cache_key($task));
         if(!is_array($cache)||($cache['fingerprint']??'')!==self::context_fingerprint($ref,$conversation))return null;
-        if(in_array($ref['mode']??'',['auto','auto_all','auto_agent'],true)){
+        if(in_array($ref['mode']??'',['auto','auto_all','auto_agent','auto_semantic'],true)){
             if(($cache['schema']??null)!==self::AUTO_SCHEMA)return PLA_Core::err('Phiên tìm lịch sử cũ đã hết hiệu lực.',409);
-            $inventory=self::auto_inventory($chain[1]['id'],(int)$cache['upper'],(in_array($ref['mode'],['auto_all','auto_agent'],true))?$chain[2]['id']:0);
+            if($ref['mode']==='auto_semantic'&&($cache['semantic_model']??null)!==PLA_Advanced::cfg()['embedding_model'])
+                return PLA_Core::err('Model embedding đã đổi.',409);
+            $inventory=self::auto_inventory($chain[1]['id'],(int)$cache['upper'],(in_array($ref['mode'],['auto_all','auto_agent','auto_semantic'],true))?$chain[2]['id']:0);
             if(is_wp_error($inventory))return $inventory;
             if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
             foreach($cache['sources']??[] as $source){
@@ -314,7 +322,8 @@ final class PLA_Memory_Store {
     static function prepare_auto(int $task,int $conversation,array $ref,string $query,bool $started) {
         $chain=PLA_Core::chain($conversation);
         if(!$chain||!PLA_Workspace::allows_ai($chain[2]))return PLA_Core::err('Quyền chia sẻ lịch sử không còn hiệu lực.',403);
-        $project=$chain[1]['id'];$enterprise=(in_array($ref['mode'],['auto_all','auto_agent'],true))?$chain[2]['id']:0;$fingerprint=self::context_fingerprint($ref,$conversation);
+        $project=$chain[1]['id'];$enterprise=(in_array($ref['mode'],['auto_all','auto_agent','auto_semantic'],true))?$chain[2]['id']:0;$fingerprint=self::context_fingerprint($ref,$conversation);
+        $semantic=$ref['mode']==='auto_semantic';$model=$semantic?($ref['embedding_model']??''):'';$embedding=null;
         $cache=get_transient(self::cache_key($task));
         if($started){
             if(!is_array($cache)||($cache['schema']??null)!==self::AUTO_SCHEMA||($cache['fingerprint']??'')!==$fingerprint||empty($cache['pending']))
@@ -323,8 +332,10 @@ final class PLA_Memory_Store {
             $inventory=self::auto_inventory($project,null,$enterprise);
             if(is_wp_error($inventory))return $inventory;
             $cache=['schema'=>self::AUTO_SCHEMA,'fingerprint'=>$fingerprint,'sources'=>[],'scanned'=>0,
-                'pending'=>true,'ranked'=>[],'upper'=>$inventory['upper'],'total'=>$inventory['total'],'before'=>null];
+                'pending'=>true,'ranked'=>[],'upper'=>$inventory['upper'],'total'=>$inventory['total'],'before'=>null,'offset'=>0,'semantic_model'=>$model,'semantic_compared'=>0,'semantic_batches'=>0];
         }
+        if($semantic&&(!PLA_Context_Search::valid_model($model)||($cache['semantic_model']??null)!==$model||$model!==PLA_Advanced::cfg()['embedding_model']))
+            return PLA_Core::err('Model embedding đã đổi hoặc chưa cấu hình.',409);
         foreach($cache['sources'] as $pin){
             $valid=self::auto_pin_current($conversation,$pin);
             if(is_wp_error($valid))return $valid;
@@ -334,7 +345,9 @@ final class PLA_Memory_Store {
         if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
         $page=self::auto_page($project,$cache['upper'],$cache['before'],$enterprise);
         if(is_wp_error($page))return $page;
+        $segment_complete=true;
         if($page){
+            $candidates=[];
             $row=$page[0];$source=(int)$row['parent'];$segment_id=(int)$row['id'];
             $query=trim(mb_substr($query,0,1500,'UTF-8'));
             $terms=array_slice(PLA_Advanced::terms($query),0,12);
@@ -343,8 +356,8 @@ final class PLA_Memory_Store {
                 if(is_wp_error($value))return $value;
                 $pin=$value['pin'];$record=$value['record'];
                 $excerpt=self::excerpt($record['content'],$query,$terms);
-                if(trim($excerpt['content'])!==''&&$excerpt['score']>=min(2,max(1,count($terms)))){
-                    $cache['ranked'][]=['ref'=>'knowledge:'.$record['record'].'@'.$record['version'].':snapshot:'.$segment_id,
+                if(trim($excerpt['content'])!==''&&($semantic||$excerpt['score']>=min(2,max(1,count($terms))))){
+                    $candidates[]=['ref'=>'knowledge:'.$record['record'].'@'.$record['version'].':snapshot:'.$segment_id,
                         'kind'=>$record['kind'],'title'=>$record['title'],'scope'=>$record['project']?'project':'enterprise',
                         'source'=>$record['source'],'locked'=>$record['locked'],'id'=>$segment_id,'pin'=>$pin]+$excerpt;
                 }
@@ -359,12 +372,44 @@ final class PLA_Memory_Store {
                 foreach($archive['messages'] as $message){
                     if(!in_array($message['role'],['user','assistant'],true))continue;
                     $excerpt=self::excerpt($message['content'],$query,$terms);
-                    if(trim($excerpt['content'])===''||$excerpt['score']<min(2,max(1,count($terms))))continue;
-                    $cache['ranked'][]=['ref'=>'archive:'.$segment_id.':message:'.$message['id'],
+                    if(trim($excerpt['content'])===''||(!$semantic&&$excerpt['score']<min(2,max(1,count($terms)))))continue;
+                    $candidates[]=['ref'=>'archive:'.$segment_id.':message:'.$message['id'],
                         'role'=>$message['role'],'source_conversation'=>$source,'created'=>$message['created'],
                         'id'=>(int)$message['id'],'pin'=>$pin]+$excerpt;
                 }
             }
+            if($semantic){
+                if(isset($cache['current_pin'])&&$cache['current_pin']!==$pin)
+                    return PLA_Core::err('Đoạn đang quét đã đổi phiên bản.',409);
+                $cache['current_pin']=$pin;
+                $offset=(int)($cache['offset']??0);$batch=array_slice($candidates,$offset,8);
+                if($batch){
+                    $valid=self::auto_pin_current($conversation,$pin);$fresh=PLA_Core::chain($conversation);
+                    if(is_wp_error($valid)||!$fresh||!PLA_Workspace::allows_ai($fresh[2])||
+                       $fingerprint!==self::context_fingerprint($ref,$conversation)||$model!==PLA_Advanced::cfg()['embedding_model'])
+                        return PLA_Core::err('Phạm vi hoặc model đã đổi trước embedding.',409);
+                    $embedding=PLA_Context_Search::archive_batch($query,array_map(fn($r)=>($r['title']??'')."\n".$r['content'],$batch),
+                        $model,$cache['resolved_model']??null,$cache['semantic_dimension']??null,
+                        function()use($conversation,$pin,$fingerprint,$ref,$model){
+                            $fresh=PLA_Core::chain($conversation);
+                            return $fresh&&PLA_Workspace::allows_ai($fresh[2])&&!is_wp_error(self::auto_pin_current($conversation,$pin))&&
+                                $fingerprint===self::context_fingerprint($ref,$conversation)&&$model===PLA_Advanced::cfg()['embedding_model'];
+                        });
+                    if(is_wp_error($embedding))return $embedding;
+                    $cache['resolved_model']=$embedding['model'];$cache['semantic_dimension']=$embedding['dimension'];$cache['semantic_batches']++;
+                    $cache['semantic_compared']+=count($batch);
+                    foreach($batch as $index=>$record){
+                        $similarity=$embedding['scores'][$index];
+                        if($similarity<0.45&&$record['score']<min(2,max(1,count($terms))))continue;
+                        $record['semantic_score']=$similarity;
+                        $record['score']+=12*max(0,$similarity);
+                        $cache['ranked'][]=$record;
+                    }
+                }
+                $cache['offset']=$offset+count($batch);
+                $segment_complete=$cache['offset']>=count($candidates);
+                if($segment_complete){$cache['offset']=0;unset($cache['current_pin']);}
+            }else $cache['ranked']=array_merge($cache['ranked'],$candidates);
             // Prefer higher relevance and then newer message. Deduplicate an
             // overlapping segment by conversation/message ID before limiting.
             usort($cache['ranked'],fn($a,$b)=>($b['score']<=>$a['score'])?:($b['id']<=>$a['id']));
@@ -375,7 +420,7 @@ final class PLA_Memory_Store {
                 $seen[$key]=true;$ranked[]=$record;
                 if(count($ranked)===6)break;
             }
-            $cache['ranked']=$ranked;$cache['scanned']++;$cache['before']=$segment_id;
+            $cache['ranked']=$ranked;if($segment_complete){$cache['scanned']++;$cache['before']=$segment_id;}
             $cache['sources']=array_values(array_column(array_column($ranked,'pin'),null,'segment'));
             // Check the just-read source even if no excerpt was retained.
             $valid=self::auto_pin_current($conversation,$pin);
@@ -386,12 +431,12 @@ final class PLA_Memory_Store {
             if(is_wp_error($valid))return $valid;
         }
         $chain=PLA_Core::chain($conversation);
-        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||$chain[1]['id']!==$project||$fingerprint!==self::context_fingerprint($ref,$conversation))
+        if(!$chain||!PLA_Workspace::allows_ai($chain[2])||$chain[1]['id']!==$project||($fingerprint!==self::context_fingerprint($ref,$conversation)||($semantic&&$model!==PLA_Advanced::cfg()['embedding_model'])))
             return PLA_Core::err('Phạm vi hoặc cấu hình đã đổi khi đọc lịch sử.',409);
         $inventory=self::auto_inventory($project,$cache['upper'],$enterprise);
         if(is_wp_error($inventory))return $inventory;
         if($inventory['total']!==$cache['total'])return PLA_Core::err('Kho lịch sử đã thay đổi trong lúc tìm.',409);
-        $cache['pending']=count($page)>1;
+        $cache['pending']=!$segment_complete||count($page)>1;
         if(!$cache['pending']){
             if($cache['scanned']!==$cache['total'])return PLA_Core::err('Không xác nhận được độ phủ kho lịch sử.',409);
             $records=$cache['ranked'];
@@ -400,9 +445,11 @@ final class PLA_Memory_Store {
             $cache['records']=$records;unset($cache['ranked']);
         }
         if(!set_transient(self::cache_key($task),$cache,900))return PLA_Core::err('Không lưu được cache lịch sử tự động.',503);
-        return ['selection'=>$enterprise?'auto_multilayer_archive_scan':'auto_project_archive_scan','pending'=>$cache['pending'],'scanned'=>$cache['scanned'],
-            'total'=>$cache['total'],'upper'=>$cache['upper'],'partial'=>$cache['pending'],'count'=>count($cache['records']??[]),
-            'refs'=>array_column($cache['records']??[],'ref')];
+        return ['selection'=>$semantic?'auto_semantic_archive_scan':($enterprise?'auto_multilayer_archive_scan':'auto_project_archive_scan'),
+            'pending'=>$cache['pending'],'scanned'=>$cache['scanned'],'total'=>$cache['total'],'upper'=>$cache['upper'],'partial'=>$cache['pending'],
+            'count'=>count($cache['records']??[]),'refs'=>array_column($cache['records']??[],'ref')]+($semantic?[
+                'semantic_compared'=>$cache['semantic_compared'],'semantic_batches'=>$cache['semantic_batches'],
+                'semantic_model'=>$cache['resolved_model']??$model,'embedding_batch'=>$embedding]:[]);
     }
 
     static function prepare_context(int $task,int $conversation,array $ref,string $query) {

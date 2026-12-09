@@ -352,10 +352,18 @@ final class PLA_Core {
                 $cached=PLA_Memory_Store::cached_context($id,$chain[0]['id'],$data['archive_reference']);
                 if(is_wp_error($cached))return PLA_Advanced::fail($id,$data,'Lịch sử Drive đã chọn không còn hợp lệ; không gửi yêu cầu AI.');
                 if($cached===null){
-                    $prepared=in_array($data['archive_reference']['mode']??'',['auto','auto_all','auto_agent'],true)
+                    $prepared=in_array($data['archive_reference']['mode']??'',['auto','auto_all','auto_agent','auto_semantic'],true)
                         ?PLA_Memory_Store::prepare_auto($id,$chain[0]['id'],$data['archive_reference'],$data['prompt']??'',isset($data['archive_context']))
                         :PLA_Memory_Store::prepare_context($id,$chain[0]['id'],$data['archive_reference'],$data['prompt']??'');
                     if(is_wp_error($prepared))return PLA_Advanced::fail($id,$data,'Không xác minh được lịch sử Drive đã chọn. Kiểm tra Drive và thử lại; không gửi yêu cầu AI.');
+                    $batch=$prepared['embedding_batch']??null;unset($prepared['embedding_batch']);
+                    if(is_array($batch)){
+                        $data['archive_embedding']=['model'=>$batch['model'],'batches'=>$prepared['semantic_batches'],
+                            'compared'=>$prepared['semantic_compared'],'last_generation'=>$batch['generation'],
+                            'latency_ms'=>($data['archive_embedding']['latency_ms']??0)+$batch['latency_ms']];
+                        foreach(['prompt_tokens','total_tokens','cost'] as $metric)if(is_numeric($batch['usage'][$metric]??null))
+                            $data['usage'][$metric]=($data['usage'][$metric]??0)+$batch['usage'][$metric];
+                    }
                     $data['archive_context']=$prepared;
                     PLA_Workspace::checkpoint($id,$data,'queued');
                     return;

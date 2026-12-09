@@ -1026,7 +1026,7 @@ try {
     // versions, private records, or sibling project records.
     $multi_heads=[];
     $multi_fixture=function($parent,$scope,$label,$share,$live_version=1)use(&$multi_heads,&$drive_files,$enterprise){
-        $content='quartzbridge directive '.$label;
+        $content='quartzbridge directive '.$label.($label==='project'?' SEMANTIC_AUTHORIZED':'');
         $head=PLA_Core::create('memory',$parent,'Multi snapshot '.$label,
             ['version'=>$live_version,'content'=>$content,'source'=>'Fixture','share_ai'=>$share]);
         $current=PLA_Core::get($head);
@@ -1069,6 +1069,37 @@ try {
     for($step=0;$step<8&&PLA_Core::get($multi_tampered)['state']==='queued';$step++)PLA_Core::run($multi_tampered);
     verify(PLA_Core::get($multi_tampered)['state']==='failed'&&$calls===$before_calls,'PLA-006 tampered knowledge blocks combined retrieval before AI dispatch');
     $drive_files[$multi_file]=$multi_raw;
+    // Archive semantic search is explicit and uses bounded batches across all
+    // verified shared sources, including a source with no matching keyword.
+    $semantic_input=['conversation'=>$archive_target,'text'=>'Who handles overnight escalation?','request_key'=>wp_generate_uuid4(),
+        'archive_reference'=>['mode'=>'auto_semantic','confirm'=>true]];
+    verify(request('POST','/chat',$semantic_input)->get_status()===422,'PLA-006 archive semantic mode requires configured embedding model');
+    ok(request('POST','/advanced-settings',['embedding_model'=>'test/embedding']));
+    verify(request('POST','/chat',array_replace($semantic_input,['archive_reference'=>['mode'=>'auto_semantic','confirm'=>false]]))->get_status()===422,
+        'PLA-006 archive embedding requires distinct consent');
+    $semantic_task=ok(request('POST','/chat',$semantic_input))['task'];$before_emb=count($embedding_requests);$before_calls=$calls;
+    PLA_Core::run($semantic_task);
+    verify($calls===$before_calls&&count($embedding_requests)===$before_emb+1&&
+        PLA_Core::get($semantic_task)['data']['archive_context']['semantic_compared']===1,'PLA-006 archive embedding prepares one verified batch per checkpoint');
+    for($step=0;$step<18&&PLA_Core::get($semantic_task)['state']==='queued';$step++)PLA_Core::run($semantic_task);
+    $semantic_result=PLA_Core::get($semantic_task);$semantic_ctx=$completion['context']['archive_history']??[];
+    $archive_batches=array_slice($embedding_requests,$before_emb,12);
+    verify($semantic_result['state']==='done'&&$calls===$before_calls+1&&$semantic_result['data']['archive_context']['scanned']===4&&
+        $semantic_result['data']['archive_embedding']['batches']===12&&$semantic_result['data']['archive_embedding']['compared']===82&&
+        count($semantic_ctx)===1&&$semantic_ctx[0]['ref']==='knowledge:'.$multi_project.'@1:snapshot:'.$multi_project_snapshot&&(float)$semantic_ctx[0]['semantic_score']===1.0&&
+        max(array_map('count',$archive_batches))<=9&&!str_contains(wp_json_encode($archive_batches),'quartzbridge directive private')&&
+        !str_contains(wp_json_encode($archive_batches),'quartzbridge directive stale')&&!str_contains(wp_json_encode($archive_batches),'quartzbridge directive sibling')&&
+        get_transient(PLA_Memory_Store::cache_key($semantic_task))===false,'PLA-006 whole archive semantic ranking finds non-keyword match, bounds batches and excludes unauthorized sources');
+    $semantic_revoked=ok(request('POST','/chat',array_replace($semantic_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    PLA_Core::run($semantic_revoked);$before_emb=count($embedding_requests);$before_calls=$calls;
+    PLA_Core::update($multi_company,array_replace($multi_company_data,['share_ai'=>false]));PLA_Core::run($semantic_revoked);
+    verify(PLA_Core::get($semantic_revoked)['state']==='failed'&&$calls===$before_calls&&count($embedding_requests)===$before_emb,
+        'PLA-014 revocation between semantic batches blocks further provider requests');
+    PLA_Core::update($multi_company,$multi_company_data);
+    $semantic_failure=ok(request('POST','/chat',array_replace($semantic_input,['request_key'=>wp_generate_uuid4()])))['task'];
+    $http_mode='embedding_rate';$before_calls=$calls;PLA_Core::run($semantic_failure);
+    verify(PLA_Core::get($semantic_failure)['state']==='failed'&&$calls===$before_calls,'PLA-006 embedding outage fails closed without pretending full coverage');
+    $http_mode='success';ok(request('POST','/advanced-settings',['embedding_model'=>'']));
     foreach($multi_heads as $head)PLA_Core::update($head,PLA_Core::get($head)['data'],'archived');
     foreach([$segment,$wrong_segment] as $bad_segment)PLA_Core::update($bad_segment,PLA_Core::get($bad_segment)['data'],'active');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
