@@ -1022,6 +1022,54 @@ try {
         get_transient(PLA_Memory_Store::cache_key($auto_revoked))===false,'PLA-014 revoked automatic archive source blocks AI');
     PLA_Core::update($archive_conv,$source_meta,'active');
     foreach($scan_segments as $scan_segment)PLA_Core::update($scan_segment,PLA_Core::get($scan_segment)['data'],'archived');
+    // Unified archive consent includes current shared knowledge only, not stale
+    // versions, private records, or sibling project records.
+    $multi_heads=[];
+    $multi_fixture=function($parent,$scope,$label,$share,$live_version=1)use(&$multi_heads,&$drive_files,$enterprise){
+        $content='quartzbridge directive '.$label;
+        $head=PLA_Core::create('memory',$parent,'Multi snapshot '.$label,
+            ['version'=>$live_version,'content'=>$content,'source'=>'Fixture','share_ai'=>$share]);
+        $current=PLA_Core::get($head);
+        $payload=['format'=>'projifylab.knowledge.v1','record'=>$head,'kind'=>'memory','project'=>$scope,'enterprise'=>$enterprise,
+            'version'=>1,'title'=>$current['title'],'content'=>$content,'source'=>'Fixture','locked'=>false,'state'=>'active'];
+        $raw=wp_json_encode($payload,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);$file='multi-fixture-'.$label;
+        $drive_files[$file]=$raw;
+        $snapshot=PLA_Core::create('knowledge_snapshot',$head,'Knowledge v1',
+            ['version'=>1,'project'=>$scope,'enterprise'=>$enterprise,'kind'=>'memory','drive_id'=>$file,
+            'sha256'=>hash('sha256',$raw),'verified_at'=>gmdate('c')],'active');
+        $multi_heads[]=$head;return [$head,$snapshot,$file];
+    };
+    [$multi_project,$multi_project_snapshot,$multi_file]=$multi_fixture($project,$project,'project',true);
+    [$multi_company,$multi_company_snapshot]=$multi_fixture($enterprise,0,'company',true);
+    $multi_fixture($project,$project,'private',false);
+    $multi_fixture($project,$project,'stale',true,2);
+    $multi_fixture($sibling,$sibling,'sibling',true);
+    $multi_input=['conversation'=>$archive_target,'text'=>'quartzbridge directive','request_key'=>wp_generate_uuid4(),
+        'archive_reference'=>['mode'=>'auto_all','confirm'=>true]];
+    verify(request('POST','/chat',array_replace($multi_input,['archive_reference'=>['mode'=>'auto_all','confirm'=>false]]))->get_status()===422,
+        'PLA-006 combined archive requires explicit new consent');
+    $multi_task=ok(request('POST','/chat',$multi_input))['task'];$before_calls=$calls;
+    PLA_Core::run($multi_task);
+    verify(PLA_Core::get($multi_task)['data']['archive_context']['total']===4&&$calls===$before_calls,
+        'PLA-006 combined inventory excludes private stale and sibling knowledge plus archived segments');
+    for($step=0;$step<8&&PLA_Core::get($multi_task)['state']==='queued';$step++)PLA_Core::run($multi_task);
+    $multi_result=PLA_Core::get($multi_task);$multi_context=$completion['context']['archive_history']??[];
+    verify($calls===$before_calls+1&&$multi_result['data']['archive_context']['scanned']===4&&count($multi_context)===2&&
+        in_array('knowledge:'.$multi_project.'@1:snapshot:'.$multi_project_snapshot,array_column($multi_context,'ref'),true)&&
+        in_array('knowledge:'.$multi_company.'@1:snapshot:'.$multi_company_snapshot,array_column($multi_context,'ref'),true)&&
+        get_transient(PLA_Memory_Store::cache_key($multi_task))===false,'PLA-006 combined context contains exact verified project and enterprise knowledge refs');
+    $multi_revoked=ok(request('POST','/chat',array_replace($multi_input,['request_key'=>wp_generate_uuid4()])))['task'];$before_calls=$calls;
+    PLA_Core::run($multi_revoked);$multi_company_data=PLA_Core::get($multi_company)['data'];
+    PLA_Core::update($multi_company,array_replace($multi_company_data,['share_ai'=>false]));PLA_Core::run($multi_revoked);
+    verify(PLA_Core::get($multi_revoked)['state']==='failed'&&$calls===$before_calls&&
+        get_transient(PLA_Memory_Store::cache_key($multi_revoked))===false,'PLA-014 combined context fails on revocation between checkpoints');
+    PLA_Core::update($multi_company,$multi_company_data);
+    $multi_raw=$drive_files[$multi_file];$drive_files[$multi_file].='tamper';
+    $multi_tampered=ok(request('POST','/chat',array_replace($multi_input,['request_key'=>wp_generate_uuid4()])))['task'];$before_calls=$calls;
+    for($step=0;$step<8&&PLA_Core::get($multi_tampered)['state']==='queued';$step++)PLA_Core::run($multi_tampered);
+    verify(PLA_Core::get($multi_tampered)['state']==='failed'&&$calls===$before_calls,'PLA-006 tampered knowledge blocks combined retrieval before AI dispatch');
+    $drive_files[$multi_file]=$multi_raw;
+    foreach($multi_heads as $head)PLA_Core::update($head,PLA_Core::get($head)['data'],'archived');
     foreach([$segment,$wrong_segment] as $bad_segment)PLA_Core::update($bad_segment,PLA_Core::get($bad_segment)['data'],'active');
     for($i=0;$i<23;$i++) PLA_Core::create('memory_segment',$archive_conv,'Pagination fixture '.$i,['verified_at'=>gmdate('c')],'active');
     $archive_page=ok(request('GET','/memory-archive/'.$archive_conv));
